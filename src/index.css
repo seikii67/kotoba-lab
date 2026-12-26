@@ -13,12 +13,43 @@
   --accent: #b0431c;
   --accent-hover: #963716;
   --accent-soft: #f8e8dd;
+  --accent-ink: #ffffff;
   --good: #2b6a4c;
   --good-soft: #e4efe9;
   --warn: #8a5a12;
   --bad: #a23a30;
   --bad-soft: #f9e8e4;
   --info: #2d5d8a;
+  --active-bg: var(--text);
+  --active-ink: var(--bg);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%235c574d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* Dark slate, after tangotype.com's default dark theme. Text and border values are
+   nudged up from the source palette where needed to keep AA contrast on the surfaces. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1a1e24;
+  --surface: #22272e;
+  --surface-2: #2b3139;
+  --line: #373e47;
+  --line-strong: #6a7481;
+  --text: #adbac7;
+  --muted: #9aa4b0;
+  --faint: #87919c;
+  --accent: #539bf5;
+  --accent-hover: #4182d6;
+  --accent-soft: #1f3349;
+  --accent-ink: #0d1117;
+  --good: #57ab5a;
+  --good-soft: #1f3427;
+  --warn: #d29922;
+  --bad: #ea6a62;
+  --bad-soft: #3a2125;
+  --info: #6cb6ff;
+  --active-bg: var(--accent);
+  --active-ink: var(--accent-ink);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%239aa4b0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 html,
@@ -157,13 +188,13 @@ input {
 .kl-btn-primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 .kl-btn-primary .kl-kbd {
-  border-color: rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
+  border-color: color-mix(in srgb, var(--accent-ink) 32%, transparent);
+  background: color-mix(in srgb, var(--accent-ink) 16%, transparent);
+  color: var(--accent-ink);
 }
 
 .kl-btn-ghost {
@@ -257,8 +288,8 @@ input {
 }
 
 .kl-seg-btn[aria-pressed="true"] {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--active-bg);
+  color: var(--active-ink);
 }
 
 .kl-seg-btn:disabled {
@@ -274,7 +305,7 @@ input {
 
 @media (hover: hover) {
   .kl-seg-btn:hover:not(:disabled):not([aria-pressed="true"]) {
-    background: rgba(33, 31, 26, 0.06);
+    background: color-mix(in srgb, var(--text) 8%, transparent);
     color: var(--text);
   }
 }
@@ -286,7 +317,7 @@ input {
   border: 1px solid var(--line-strong);
   border-radius: 9px;
   background-color: var(--surface);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%235c574d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: var(--select-chevron);
   background-repeat: no-repeat;
   background-position: right 0.6rem center;
   background-size: 16px;
@@ -300,7 +331,7 @@ input {
 .kl-search:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(176, 67, 28, 0.16);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .kl-input {
@@ -331,7 +362,7 @@ input {
 .kl-input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(176, 67, 28, 0.16);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .kl-input[data-state="correct"] {
@@ -383,7 +414,7 @@ input {
   height: 4px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(33, 31, 26, 0.1);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 .kl-progress-bar {
@@ -394,7 +425,7 @@ input {
 }
 
 .kl-alert {
-  border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--bad) 38%, var(--line));
   border-radius: 10px;
   background: var(--bad-soft);
   padding: 0.75rem 1rem;
@@ -455,7 +486,7 @@ input {
 
 .kl-rating-btn[data-suggested="true"] {
   border-color: var(--tone);
-  background: color-mix(in srgb, var(--tone) 9%, var(--surface));
+  background: color-mix(in srgb, var(--tone) 12%, var(--surface));
 }
 
 .kl-rating-btn:active:not(:disabled) {

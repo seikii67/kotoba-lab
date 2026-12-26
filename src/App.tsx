@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
 import type { CardOutcome, SessionConfig, SessionReport, StudyCard } from './types';
 import { getDeckSource } from './lib/anki';
 import { getAllStats } from './lib/db';
@@ -10,9 +11,25 @@ import SummaryView from './components/SummaryView';
 import MistakesView from './components/MistakesView';
 
 type View = 'setup' | 'typing' | 'rating' | 'summary' | 'mistakes';
+type Theme = 'dark' | 'light';
+
+const THEME_KEY = 'kotoba-lab.theme.v1';
 
 export default function App() {
   const [view, setView] = useState<View>('setup');
+  const [theme, setTheme] = useState<Theme>(() =>
+    document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+  );
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Theme still applies for this session if storage is unavailable.
+    }
+  }, [theme]);
+
   const [config, setConfig] = useState<SessionConfig | null>(null);
   const [cards, setCards] = useState<StudyCard[]>([]);
   const [outcomes, setOutcomes] = useState<CardOutcome[]>([]);
@@ -89,36 +106,47 @@ export default function App() {
             <span className="text-sm font-semibold tracking-tight">Kotoba Lab</span>
           </button>
 
-          {inSession && config ? (
-            <p className="flex min-w-0 items-center gap-2 text-sm text-[var(--muted)]">
-              <span className="truncate">{config.deckName}</span>
-              <span aria-hidden="true" className="text-[var(--faint)]">
-                ·
-              </span>
-              <span className="shrink-0 font-medium text-[var(--text)]">
-                {config.mode === 'review' ? 'Review' : 'Practice'}
-              </span>
-            </p>
-          ) : (
-            <nav className="flex items-center gap-1" aria-label="Main">
-              <button
-                type="button"
-                className="kl-nav-btn"
-                aria-current={view === 'mistakes' ? undefined : 'page'}
-                onClick={goDesk}
-              >
-                Study
-              </button>
-              <button
-                type="button"
-                className="kl-nav-btn"
-                aria-current={view === 'mistakes' ? 'page' : undefined}
-                onClick={() => setView('mistakes')}
-              >
-                Mistakes
-              </button>
-            </nav>
-          )}
+          <div className="flex min-w-0 items-center gap-2">
+            {inSession && config ? (
+              <p className="flex min-w-0 items-center gap-2 text-sm text-[var(--muted)]">
+                <span className="truncate">{config.deckName}</span>
+                <span aria-hidden="true" className="text-[var(--faint)]">
+                  ·
+                </span>
+                <span className="shrink-0 font-medium text-[var(--text)]">
+                  {config.mode === 'review' ? 'Review' : 'Practice'}
+                </span>
+              </p>
+            ) : (
+              <nav className="flex items-center gap-1" aria-label="Main">
+                <button
+                  type="button"
+                  className="kl-nav-btn"
+                  aria-current={view === 'mistakes' ? undefined : 'page'}
+                  onClick={goDesk}
+                >
+                  Study
+                </button>
+                <button
+                  type="button"
+                  className="kl-nav-btn"
+                  aria-current={view === 'mistakes' ? 'page' : undefined}
+                  onClick={() => setView('mistakes')}
+                >
+                  Mistakes
+                </button>
+              </nav>
+            )}
+            <button
+              type="button"
+              className="kl-nav-btn flex shrink-0 items-center justify-center"
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+          </div>
         </div>
       </header>
 

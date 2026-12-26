@@ -1,7 +1,7 @@
 # kotoba-lab: Project State
 
 ## Current Status
-- **Status:** `active` (v1 + flat paper redesign implemented, tested and committed)
+- **Status:** `active` (v1 + flat paper redesign + dark slate default theme with light toggle implemented, tested and committed)
 
 ## 1. Goal & Stack
 - **Goal:** Localhost desktop study app: TangoType-style Anki reading practice (type reading → retry misses) with mistake-aware weak-first ordering and optional swipe ratings sent back to Anki only after explicit confirmation.
@@ -14,7 +14,7 @@
 - Requires Anki desktop open with AnkiConnect; otherwise the setup screen offers Retry or Demo deck.
 
 ## 3. Architecture / Key Files
-- `src/App.tsx` — view state machine: setup → typing → (practice: summary | review: rating) → summary; mistakes view.
+- `src/App.tsx` — view state machine: setup → typing → (practice: summary | review: rating) → summary; mistakes view; theme state (`dark` default | `light`), persisted in `localStorage` under `kotoba-lab.theme.v1`, applied via `document.documentElement.dataset.theme`; header theme toggle button (Sun/Moon).
 - `src/types.ts` — shared types (`DeckSource`, `StudyCard`, `SessionConfig`, `StatRecord`, `SessionReport`, …).
 - `src/lib/text.ts` — `stripHtml`, `meaningPreview`, `extractReadings` (plain kana/katakana/romaji + Yomitan furigana `成績[せいせき]` + alternatives), `normalizeAnswer` (Wanakana toHiragana), `compareKana`.
 - `src/lib/mapping.ts` — per-note-type inference: expression from known names, reading only from name hints (reading/furigana/kana/…) or bracketed furigana fields, meaning from `MainDefinition`/`Meaning`/`Back`/…; `cardToStudyCard` requires kanji prompt + plausible reading (≥ 0.6× prompt length) and skips kana-only cards; `mappingKey(deck, model) = deck␟model`.
@@ -34,10 +34,10 @@
 - TypingView must keep the `<input>` DOM node stable across cards (animation key lives on the prompt wrapper only, never the panel) so `wanakana.bind` survives; keep `readOnly` toggling on the same element.
 - Grammar note types (e.g. deck `gram`, "A Dictionary of Japanese Grammar") are intentionally not typable: `Grammar Point` kana is not a reading; mapping shows reading "— None —" and Start shows an error alert.
 - Real Mining deck (live check): 18,317 unsuspended / 1,242 due today / 62 due tomorrow; note type `MLapis` → `Expression` / `ExpressionFurigana` / `MainDefinition` (ExpressionReading is empty).
-- UI copy and theme: flat warm "paper" light theme in `src/index.css` (`--bg: #f4f1e9`, `--surface: #fffdf8`, ink text `#211f1a`, vermilion accent `#b0431c`, hairline borders, `.kl-panel` = border + radius, no gradients/shadows/blur); mobile-first responsive up to 1366px desktop layout.
+- UI copy and theme: `index.html` defaults to `<html data-theme="dark">` with an inline pre-paint script restoring `kotoba-lab.theme.v1`; themes live in `src/index.css` as `:root` (light paper) and `:root[data-theme="dark"]`. Dark palette is the flat TangoType dark slate: bg `#1a1e24`, surface `#22272e`, surface-2 `#2b3139`, line `#373e47`, text `#adbac7`, blue accent `#539bf5` (dark ink `#0d1117` on primary buttons/active segment), green `#57ab5a`, amber `#d29922`, red `#ea6a62` — muted/faint/border/red nudged lighter than TangoType's source values for AA contrast. Theme-dependent bits use vars (`--accent-ink`, `--active-bg/--active-ink`, `--select-chevron`, `color-mix` focus rings); no raw rgba/hex colors in component CSS. Mobile-first responsive up to 1366px desktop layout.
 - CSS classes `.kl-chip*`, `.kl-eyebrow`, `.kl-panel-soft`, `.kl-divider`, `.animate-rise/pop/shake/float` were removed in the redesign; don't reference them.
 
 ## 5. Last Session & Next Steps
-- **Last done (2026-12-26):** Redesigned UI to flat paper theme (light palette, hairline panels, plain segmented controls, divided lists, compact "Study desk" settings grid + "Your desk" stats panel, plain text nav, one-line footer); removed glow/gradient/chip/eyebrow/float slop. Verified 29 unit tests + production build; browser-tested demo deck full review flow (romaji typing, miss + diff, typo `T`, retry round, drag/swipe with overflow-clip fix, keys/buttons, Previous, confirm list, demo send, summary), mock practice mode (4 cards, no rating), mistake book, and viewport widths 566px/1366px with zero console errors.
+- **Last done (2026-12-26):** Added dark slate color scheme modeled on tangotype.com as the default theme, with the existing light paper theme behind a header toggle (persisted in `localStorage`, restored pre-paint). Replaced hard-coded light colors (white button text, focus rings, seg hover, progress track, select chevron) with theme vars/`color-mix`. Verified 29 unit tests + build; browser-tested in dark: setup, full 10-card review session (typing, wrong + diff, `T` typo, keys rating, confirm, finish without sending, summary), mistake book, 1366px preview, toggle + reload persistence (dark↔light), zero console errors.
 - **Next:** User tries it at http://127.0.0.1:5173 with their own Anki; no follow-ups planned.
 - **Known issues:** None known. Demo-deck typing history exists only in the browser profile used for testing (IndexedDB `kotoba-lab`); real Anki schedules were not modified during testing.

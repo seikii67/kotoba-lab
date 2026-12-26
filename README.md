@@ -36,6 +36,7 @@ npm run preview  # preview the production build on http://127.0.0.1:4173 (also p
 - **Swipe rating (Review mode)** – suggested grade from the first attempt only: miss → Again, slow correct → Hard, clean correct → Good, typo-marked → Good; Easy is manual only. Swipe/drag left, down, right, up or use arrow keys / 1–4 / buttons. A confirmation screen lists every grade before anything is sent.
 - **Anki writes** – `answerCards` is only called from the confirmation button in Review mode. Practice mode and the demo deck never call it.
 - **Mistake book** – local typing history. A card is *weak* after a miss until it has three clean first tries across at least two local dates (*steady*). Typos are counted separately and do not break or build streaks.
+- **Theme** – dark slate by default (after TangoType), with the light paper theme one click away via the header toggle. Saved per browser in `localStorage`.
 
 ## Data and safety
 
