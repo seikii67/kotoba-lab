@@ -4,14 +4,20 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-kuromoji-dict.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-kuromoji-dict.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "pretest": "node scripts/copy-kuromoji-dict.mjs",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "postinstall": "node scripts/copy-kuromoji-dict.mjs"
   },
   "dependencies": {
     "dexie": "^4.4.7",
+    "kuroshiro": "^1.2.1",
+    "kuroshiro-analyzer-kuromoji": "^1.1.0",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

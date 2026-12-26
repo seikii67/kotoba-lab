@@ -1,4 +1,13 @@
-import type { Backend, CardSource, Difficulty, FieldMapping, MappingsMap, OrderMode, StudyMode } from '../types';
+import type {
+  Backend,
+  CardKind,
+  CardSource,
+  Difficulty,
+  FieldMapping,
+  MappingsMap,
+  OrderMode,
+  StudyMode,
+} from '../types';
 import { DEFAULT_JP_FONT, isJpFontId, type JpFontId } from './fonts';
 
 const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
@@ -12,6 +21,8 @@ export interface SavedPrefs {
   count: number;
   mode: StudyMode;
   difficulty: Difficulty;
+  cardType: CardKind;
+  soundEnabled: boolean;
   autoPlayAudio: boolean;
   jpFont: JpFontId;
 }
@@ -20,6 +31,7 @@ const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
 const ORDERS: OrderMode[] = ['weak-first', 'shuffle', 'deck-order'];
 const MODES: StudyMode[] = ['practice', 'review'];
 const DIFFICULTIES: Difficulty[] = ['normal', 'expert', 'master'];
+const CARD_TYPES: CardKind[] = ['word', 'sentence'];
 
 function storageAvailable(): boolean {
   return typeof localStorage !== 'undefined';
@@ -28,7 +40,13 @@ function storageAvailable(): boolean {
 function isMapping(value: unknown): value is FieldMapping {
   if (!value || typeof value !== 'object') return false;
   const entry = value as Record<string, unknown>;
-  return typeof entry.expression === 'string' && typeof entry.reading === 'string' && typeof entry.meaning === 'string';
+  if (typeof entry.expression !== 'string' || typeof entry.reading !== 'string' || typeof entry.meaning !== 'string') {
+    return false;
+  }
+  for (const optional of ['sentence', 'sentenceReading', 'sentenceMeaning', 'sentenceTarget']) {
+    if (entry[optional] !== undefined && typeof entry[optional] !== 'string') return false;
+  }
+  return true;
 }
 
 export function loadSavedMappings(): MappingsMap {
@@ -71,6 +89,8 @@ export function loadPrefs(): Partial<SavedPrefs> {
     if (DIFFICULTIES.includes(parsed.difficulty as Difficulty)) {
       prefs.difficulty = parsed.difficulty as Difficulty;
     }
+    if (CARD_TYPES.includes(parsed.cardType as CardKind)) prefs.cardType = parsed.cardType as CardKind;
+    if (typeof parsed.soundEnabled === 'boolean') prefs.soundEnabled = parsed.soundEnabled;
     // Autoplay defaults to on, including for prefs saved before the setting existed.
     prefs.autoPlayAudio = typeof parsed.autoPlayAudio === 'boolean' ? parsed.autoPlayAudio : true;
     prefs.jpFont = isJpFontId(parsed.jpFont) ? parsed.jpFont : DEFAULT_JP_FONT;

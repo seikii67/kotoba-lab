@@ -1,5 +1,12 @@
-import type { DeckSource, OrderMode, SessionConfig, StatRecord, StudyCard } from '../types';
-import { cardToStudyCard, inferMapping, mappingKey } from './mapping';
+import type { DeckSource, FieldMapping, OrderMode, SessionConfig, StatRecord, StudyCard } from '../types';
+import {
+  cardToSentenceStudyCard,
+  cardToStudyCard,
+  inferMapping,
+  inferSentenceMapping,
+  mappingKey,
+} from './mapping';
+import { enrichSentenceCard } from './sentence';
 import { fillMissingMeanings } from './dictionary';
 import { isSteady, isWeak, lastAttemptVerdict, weaknessScore, type AttemptVerdict } from './grade';
 
@@ -99,7 +106,8 @@ export async function buildSessionCards(
 
   const cards: StudyCard[] = [];
   const seenNotes = new Set<number>();
-  const resolvedMappings = new Map<string, ReturnType<typeof inferMapping>>();
+  const resolvedMappings = new Map<string, FieldMapping>();
+  const sentenceMode = config.cardType === 'sentence';
   let cursor = 0;
 
   while (cards.length < config.count && cursor < maxExamined) {
@@ -123,10 +131,22 @@ export async function buildSessionCards(
         const modelSample = infos.filter((entry) => entry.modelName === info.modelName);
         mapping = inferMapping(modelSample);
         resolvedMappings.set(key, mapping);
+      } else if (sentenceMode && !mapping.sentence) {
+        // Saved word-only mappings predate sentence fields: fill them from a sample.
+        const modelSample = infos.filter((entry) => entry.modelName === info.modelName);
+        mapping = { ...mapping, ...inferSentenceMapping(modelSample) };
+        resolvedMappings.set(key, mapping);
       }
 
-      const studyCard = cardToStudyCard(info, mapping);
-      if (studyCard) cards.push(studyCard);
+      if (sentenceMode) {
+        const built = cardToSentenceStudyCard(info, mapping);
+        if (!built) continue;
+        const ready = await enrichSentenceCard(built);
+        if (ready) cards.push(ready);
+      } else {
+        const studyCard = cardToStudyCard(info, mapping);
+        if (studyCard) cards.push(studyCard);
+      }
     }
   }
 

@@ -19,7 +19,7 @@ const NAMED_ENTITIES: Record<string, string> = {
   times: '×',
 };
 
-function decodeEntities(input: string): string {
+export function decodeEntities(input: string): string {
   return input.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, body: string) => {
     if (body[0] === '#') {
       const code = body[1]?.toLowerCase() === 'x' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);

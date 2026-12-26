@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Play, RefreshCw, Search, Send } from 'lucide-react';
+import { Check, Play, RefreshCw, Search, Send, X } from 'lucide-react';
 import type { Ease, StatRecord } from '../types';
 import { getAllStats } from '../lib/db';
 import { getDeckSource } from '../lib/anki';
@@ -152,8 +152,8 @@ export default function MistakesView({ onStart }: Props) {
           <div>
             <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Mistake book</h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--muted)]">
-              Sort by pass or fail, pick the words to send, then rate them back to Anki (Good for passed, Again for
-              failed).
+              Sort by pass or fail, then mark each word <span className="font-semibold text-[var(--good)]">Good</span>{' '}
+              (passed) or <span className="font-semibold text-[var(--bad)]">Again</span> (failed) to send back to Anki.
             </p>
           </div>
           <div className="flex items-center gap-3 text-xs text-[var(--muted)]">
@@ -311,25 +311,21 @@ export default function MistakesView({ onStart }: Props) {
                         <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
                           <button
                             type="button"
-                            className={`kl-btn kl-btn-ghost px-2.5! py-1.5! text-xs ${
-                              selected === 'pass' ? 'bg-[var(--good-soft)] text-[var(--good)] border-[var(--good)]' : ''
-                            }`}
+                            className="kl-btn kl-btn-good px-3! py-1.5! text-xs"
                             aria-pressed={selected === 'pass'}
                             onClick={() => toggleRating(stat.cardId, 'pass')}
                             title="Rate passed → Good"
                           >
-                            Pass → Good
+                            <Check size={14} /> Good
                           </button>
                           <button
                             type="button"
-                            className={`kl-btn kl-btn-ghost px-2.5! py-1.5! text-xs ${
-                              selected === 'fail' ? 'bg-[var(--bad-soft)] text-[var(--bad)] border-[var(--bad)]' : ''
-                            }`}
+                            className="kl-btn kl-btn-again px-3! py-1.5! text-xs"
                             aria-pressed={selected === 'fail'}
                             onClick={() => toggleRating(stat.cardId, 'fail')}
                             title="Rate failed → Again"
                           >
-                            Fail → Again
+                            <X size={14} /> Again
                           </button>
                         </div>
                       </li>
@@ -341,7 +337,7 @@ export default function MistakesView({ onStart }: Props) {
                   <div className="kl-panel mt-6 p-5">
                     <h2 className="mb-3 text-base font-semibold">Rate selected to Anki</h2>
                     <p className="mb-4 text-sm text-[var(--muted)]">
-                      Passed → Good, Failed → Again. Nothing changes in Anki until you confirm.
+                      Good for passed cards, Again for failed cards. Nothing changes in Anki until you confirm.
                     </p>
                     <div className="mb-4">
                       {selectedEntries.length === 0 && (
@@ -360,7 +356,7 @@ export default function MistakesView({ onStart }: Props) {
                             <div className="min-w-0 flex-1">
                               <span className="font-jp text-sm font-semibold">{stat.prompt}</span>
                               <p className="text-xs text-[var(--muted)]">
-                                {verdict} → {EaseMetaLabel(ease)}
+                                {verdict === 'pass' ? 'Good' : 'Again'} → {EaseMetaLabel(ease)}
                               </p>
                             </div>
                             <button
@@ -368,7 +364,7 @@ export default function MistakesView({ onStart }: Props) {
                               className="kl-btn kl-btn-ghost px-2! py-1! text-xs"
                               onClick={() => toggleRating(cardId, (verdict ?? 'pass') === 'pass' ? 'fail' : 'pass')}
                             >
-                              Switch to {verdict === 'pass' ? 'fail' : 'pass'}
+                              Switch to {verdict === 'pass' ? 'Again' : 'Good'}
                             </button>
                           </div>
                         );
@@ -417,19 +413,19 @@ export default function MistakesView({ onStart }: Props) {
                   </button>
                   <button
                     type="button"
-                    className="kl-btn kl-btn-ghost"
+                    className="kl-btn kl-btn-again px-3! py-2! text-sm"
                     disabled={failCount === 0}
                     onClick={() => selectByVerdict('fail')}
                   >
-                    Select failed ({failCount})
+                    Select Again ({failCount})
                   </button>
                   <button
                     type="button"
-                    className="kl-btn kl-btn-ghost"
+                    className="kl-btn kl-btn-good px-3! py-2! text-sm"
                     disabled={passCount === 0}
                     onClick={() => selectByVerdict('pass')}
                   >
-                    Select passed ({passCount})
+                    Select Good ({passCount})
                   </button>
                   {selectedEntries.length > 0 && (
                     <button

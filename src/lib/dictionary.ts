@@ -127,7 +127,11 @@ export async function fillMissingMeanings(cards: StudyCard[]): Promise<StudyCard
     while (cursor < missing.length) {
       const card = missing[cursor];
       cursor += 1;
-      const definition = await lookupJishoDefinition(card.prompt, card.accepted[0] ?? '');
+      // Sentence cards lookup the highlighted target word, not the whole sentence.
+      const word = card.kind === 'sentence' ? (card.target ?? '') : card.prompt;
+      if (!word.trim()) continue;
+      const reading = card.kind === 'sentence' ? '' : (card.accepted[0] ?? '');
+      const definition = await lookupJishoDefinition(word, reading);
       if (definition) definitions.set(card.cardId, definition);
     }
   });

@@ -58,7 +58,9 @@ export default function App() {
       const source = getDeckSource(nextConfig.backend);
       const built = await buildSessionCards(source, nextConfig, stats);
       if (built.length === 0) {
-        return 'No typable kanji cards in this pool. A card needs a kanji prompt and a reading or furigana field that parses as kana. Try another pool, check the field mapping, or pick the whole deck.';
+        return nextConfig.cardType === 'sentence'
+          ? 'No typable sentences in this pool. Check the sentence field in Field mapping, try another pool, or pick the whole deck.'
+          : 'No typable kanji cards in this pool. A card needs a kanji prompt and a reading or furigana field that parses as kana. Try another pool, check the field mapping, or pick the whole deck.';
       }
       setConfig(nextConfig);
       setCards(built);
@@ -170,6 +172,7 @@ export default function App() {
             cards={cards}
             mode={config.mode}
             difficulty={config.difficulty}
+            soundEnabled={config.soundEnabled}
             autoPlayAudio={config.autoPlayAudio}
             onComplete={handleTypingComplete}
             onExit={goDesk}

@@ -3,6 +3,7 @@ export type CardSource = 'whole' | 'due-today' | 'due-tomorrow';
 export type OrderMode = 'weak-first' | 'shuffle' | 'deck-order';
 export type StudyMode = 'practice' | 'review';
 export type Difficulty = 'normal' | 'expert' | 'master';
+export type CardKind = 'word' | 'sentence';
 export type Backend = 'anki' | 'mock';
 export type ConnectionStatus = 'checking' | 'online' | 'offline';
 
@@ -26,11 +27,33 @@ export interface FieldMapping {
   expression: string;
   reading: string;
   meaning: string;
+  /** Sentence-mode fields. Optional so existing saved word mappings stay valid. */
+  sentence?: string;
+  sentenceReading?: string;
+  sentenceMeaning?: string;
+  sentenceTarget?: string;
 }
 
 export type MappingsMap = Record<string, FieldMapping>;
 
+export interface FuriganaSegment {
+  text: string;
+  /** Kana reading when the segment carries furigana different from its text. */
+  reading?: string;
+  /** True for the card's target word inside a sentence. */
+  target?: boolean;
+}
+
+export interface SentenceData {
+  text: string;
+  /** Full kana reading of the sentence (may be empty until furigana is derived). */
+  reading: string;
+  segments: FuriganaSegment[];
+}
+
 export interface StudyCard {
+  /** Defaults to 'word' when absent (records from earlier versions). */
+  kind?: CardKind;
   cardId: number;
   noteId: number;
   deckName: string;
@@ -40,6 +63,10 @@ export interface StudyCard {
   meaning: string;
   /** Media filenames from `[sound:…]` tags that hold the word's own audio. */
   audio: string[];
+  /** Present on sentence cards. */
+  sentence?: SentenceData;
+  /** The word being learned inside the sentence, when known. */
+  target?: string;
 }
 
 export type FirstTry = 'correct' | 'miss' | 'typo';
@@ -62,6 +89,10 @@ export interface SessionConfig {
   mode: StudyMode;
   /** Typing strictness: normal keeps red input editable, expert resets, master fails on one wrong key. */
   difficulty: Difficulty;
+  /** Word drilling or full-sentence typing. */
+  cardType: CardKind;
+  /** Synthesized typing cues (key / miss / correct), timbre chosen by difficulty. */
+  soundEnabled: boolean;
   /** Play word audio automatically when the result card flips into view. */
   autoPlayAudio: boolean;
   /** Keyed by mappingKey(deckName, modelName). */

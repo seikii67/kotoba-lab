@@ -3,6 +3,7 @@ import { ArrowRight, LoaderCircle, RefreshCw, RotateCcw } from 'lucide-react';
 import type {
   AnkiCardInfo,
   Backend,
+  CardKind,
   CardSource,
   ConnectionStatus,
   Difficulty,
@@ -17,15 +18,19 @@ import { getAllStats } from '../lib/db';
 import { applyJapaneseFont, DEFAULT_JP_FONT, JP_FONTS, isJpFontId, type JpFontId } from '../lib/fonts';
 import { isSteady, isWeak } from '../lib/grade';
 import {
+  cardToSentenceStudyCard,
   cardToStudyCard,
   fieldNamesFromCards,
   inferMapping,
+  inferSentenceMapping,
   mappingKey,
   validateSavedMapping,
 } from '../lib/mapping';
 import { pickEvenly } from '../lib/session';
+import { SOUND_PROFILES } from '../lib/sounds';
 import { loadPrefs, loadSavedMappings, saveMapping, savePrefs } from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
+import SentenceSample from './SentenceSample';
 
 interface Props {
   onStart: (config: SessionConfig) => Promise<string | null>;
@@ -61,11 +66,24 @@ const DIFFICULTIES: { value: Difficulty; label: string }[] = [
   { value: 'master', label: 'Master' },
 ];
 
+const CARD_TYPES: { value: CardKind; label: string }[] = [
+  { value: 'word', label: 'Word' },
+  { value: 'sentence', label: 'Sentence' },
+];
+
 const DIFFICULTY_HINTS: Record<Difficulty, string> = {
   normal:
-    'Classic typing. A wrong key turns the input red and shakes; fix it with backspace or keep going before the word finishes.',
-  expert: 'A wrong key or wrong submit clears the input — retype the word from the start.',
-  master: 'One wrong key fails the card immediately and sends it to the retry round.',
+    'Forgiving typing. A wrong key turns the input red and shakes; fix it with backspace or keep typing before submitting. Sound profile: Soft — round sine tones.',
+  expert:
+    'Strict typing. Any wrong key clears the input completely, so you retype from the first character. Sound profile: Digital — sharp triangle and square blips.',
+  master:
+    'One strike. A single wrong key fails the card immediately and sends it to the retry round. Sound profile: Chime — bright, bell-like tones.',
+};
+
+const CARD_TYPE_HINTS: Record<CardKind, string> = {
+  word: 'Type the reading of each vocabulary word on its own.',
+  sentence:
+    'Type the reading of the whole sentence (typingdouzo style). The word you are learning stays highlighted; furigana comes from the deck or is derived automatically.',
 };
 
 interface DeskStats {
@@ -93,7 +111,9 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     prefsRef.current.count && COUNTS.includes(prefsRef.current.count) ? prefsRef.current.count : 10,
   );
   const [mode, setMode] = useState<StudyMode>(prefsRef.current.mode ?? 'review');
+  const [cardType, setCardType] = useState<CardKind>(prefsRef.current.cardType ?? 'word');
   const [difficulty, setDifficulty] = useState<Difficulty>(prefsRef.current.difficulty ?? 'normal');
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(prefsRef.current.soundEnabled ?? true);
   const [autoPlayAudio, setAutoPlayAudio] = useState<boolean>(prefsRef.current.autoPlayAudio ?? true);
   const [jpFont, setJpFont] = useState<JpFontId>(
     isJpFontId(prefsRef.current.jpFont) ? prefsRef.current.jpFont : DEFAULT_JP_FONT,
@@ -228,7 +248,12 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
           const fields = fieldNamesFromCards(group);
           const key = mappingKey(deckName, modelName);
           const validated = validateSavedMapping(mappingsRef.current[key], fields);
-          const mapping = validated ?? inferMapping(group, fields);
+          let mapping = validated ?? inferMapping(group, fields);
+          if (!mapping.sentence) {
+            // Older saved word-only mappings still need sentence roles inferred.
+            const sentenceGuess = inferSentenceMapping(group, fields);
+            if (sentenceGuess.sentence) mapping = { ...mapping, ...sentenceGuess };
+          }
           built.push({ modelName, fields, mapping, sample: group.slice(0, 2) });
         }
         setModels(built);
@@ -251,11 +276,23 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
   /* ---------- Persisted prefs ---------- */
 
   useEffect(() => {
-    const prefs = { backend, deckName, source, order, count, mode, difficulty, autoPlayAudio, jpFont };
+    const prefs = {
+      backend,
+      deckName,
+      source,
+      order,
+      count,
+      mode,
+      difficulty,
+      cardType,
+      soundEnabled,
+      autoPlayAudio,
+      jpFont,
+    };
     // Do not overwrite a saved real deck name with the mock deck name.
     if (backend === 'mock' && prefsRef.current.deckName) prefs.deckName = prefsRef.current.deckName;
     savePrefs(prefs);
-  }, [backend, deckName, source, order, count, mode, difficulty, autoPlayAudio, jpFont]);
+  }, [backend, deckName, source, order, count, mode, difficulty, cardType, soundEnabled, autoPlayAudio, jpFont]);
 
   /* ---------- Mapping edits ---------- */
 
@@ -308,6 +345,8 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
       count,
       mode,
       difficulty,
+      cardType,
+      soundEnabled,
       autoPlayAudio,
       mappings,
     };
@@ -521,85 +560,157 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                   </p>
                 </div>
 
-                {/* Difficulty */}
-                <span id="difficulty-label" className={labelCell}>
-                  Difficulty
-                </span>
-                <div>
-                  <div
-                    className="kl-seg w-full sm:w-auto sm:justify-self-start"
-                    role="group"
-                    aria-labelledby="difficulty-label"
-                  >
-                    {DIFFICULTIES.map((entry) => (
-                      <button
-                        key={entry.value}
-                        type="button"
-                        className="kl-seg-btn flex-1 sm:flex-none"
-                        aria-pressed={difficulty === entry.value}
-                        onClick={() => setDifficulty(entry.value)}
-                      >
-                        {entry.label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className={hint}>{DIFFICULTY_HINTS[difficulty]}</p>
-                </div>
-
-                {/* Autoplay audio */}
-                <span id="autoplay-label" className={labelCell}>
-                  Autoplay audio
-                </span>
-                <div>
-                  <div className="kl-seg w-full sm:w-auto sm:justify-self-start" role="group" aria-labelledby="autoplay-label">
-                    <button
-                      type="button"
-                      className="kl-seg-btn flex-1 sm:flex-none"
-                      aria-pressed={autoPlayAudio}
-                      onClick={() => setAutoPlayAudio(true)}
-                    >
-                      On
-                    </button>
-                    <button
-                      type="button"
-                      className="kl-seg-btn flex-1 sm:flex-none"
-                      aria-pressed={!autoPlayAudio}
-                      onClick={() => setAutoPlayAudio(false)}
-                    >
-                      Off
-                    </button>
-                  </div>
-                  <p className={hint}>
-                    Play word audio automatically when the result card flips into view.
-                  </p>
-                </div>
-
-                {/* Japanese font */}
-                <label htmlFor="jp-font-select" className={labelCell}>
-                  Japanese font
-                </label>
-                <div>
-                  <select
-                    id="jp-font-select"
-                    className="kl-select sm:max-w-xs"
-                    value={jpFont}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      if (!isJpFontId(next)) return;
-                      setJpFont(next);
-                      applyJapaneseFont(next);
-                    }}
-                  >
-                    {JP_FONTS.map((font) => (
-                      <option key={font.id} value={font.id}>
-                        {font.label}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="font-jp mt-2 text-base font-semibold">日本語の字形 — あいうえお 漢字</p>
-                </div>
               </>
             )}
+
+            <div className="border-t border-[var(--line)] pt-5 sm:col-span-2">
+              <h3 className="text-sm font-semibold">Typing options</h3>
+              <p className="mt-1 text-xs text-[var(--faint)]">
+                Saved in this browser and applied to every session.
+              </p>
+            </div>
+
+            {/* Card type */}
+            <span id="card-type-label" className={labelCell}>
+              Card type
+            </span>
+            <div>
+              <div
+                className="kl-seg w-full sm:w-auto sm:justify-self-start"
+                role="group"
+                aria-labelledby="card-type-label"
+              >
+                {CARD_TYPES.map((entry) => (
+                  <button
+                    key={entry.value}
+                    type="button"
+                    className="kl-seg-btn flex-1 sm:flex-none"
+                    aria-pressed={cardType === entry.value}
+                    onClick={() => setCardType(entry.value)}
+                  >
+                    {entry.label}
+                  </button>
+                ))}
+              </div>
+              <p className={hint}>{CARD_TYPE_HINTS[cardType]}</p>
+            </div>
+
+            {/* Difficulty */}
+            <span id="difficulty-label" className={labelCell}>
+              Difficulty
+            </span>
+            <div>
+              <div
+                className="kl-seg w-full sm:w-auto sm:justify-self-start"
+                role="group"
+                aria-labelledby="difficulty-label"
+              >
+                {DIFFICULTIES.map((entry) => (
+                  <button
+                    key={entry.value}
+                    type="button"
+                    className="kl-seg-btn flex-1 sm:flex-none"
+                    aria-pressed={difficulty === entry.value}
+                    onClick={() => setDifficulty(entry.value)}
+                  >
+                    {entry.label}
+                  </button>
+                ))}
+              </div>
+              <p className={hint}>{DIFFICULTY_HINTS[difficulty]}</p>
+              <p className={hint}>
+                Difficulty sets both how strict typos are and which sound profile plays.
+              </p>
+            </div>
+
+            {/* Typing sounds */}
+            <span id="sounds-label" className={labelCell}>
+              Typing sounds
+            </span>
+            <div>
+              <div
+                className="kl-seg w-full sm:w-auto sm:justify-self-start"
+                role="group"
+                aria-labelledby="sounds-label"
+              >
+                <button
+                  type="button"
+                  className="kl-seg-btn flex-1 sm:flex-none"
+                  aria-pressed={soundEnabled}
+                  onClick={() => setSoundEnabled(true)}
+                >
+                  On
+                </button>
+                <button
+                  type="button"
+                  className="kl-seg-btn flex-1 sm:flex-none"
+                  aria-pressed={!soundEnabled}
+                  onClick={() => setSoundEnabled(false)}
+                >
+                  Off
+                </button>
+              </div>
+              <p className={hint}>
+                {soundEnabled
+                  ? `Synthesized key, miss and correct cues. Current profile: ${SOUND_PROFILES[difficulty].label} — ${SOUND_PROFILES[difficulty].description} (${difficulty}).`
+                  : 'No typing cues. Word audio still plays when you press Play audio.'}
+              </p>
+            </div>
+
+            {/* Autoplay audio */}
+            <span id="autoplay-label" className={labelCell}>
+              Autoplay audio
+            </span>
+            <div>
+              <div className="kl-seg w-full sm:w-auto sm:justify-self-start" role="group" aria-labelledby="autoplay-label">
+                <button
+                  type="button"
+                  className="kl-seg-btn flex-1 sm:flex-none"
+                  aria-pressed={autoPlayAudio}
+                  onClick={() => setAutoPlayAudio(true)}
+                >
+                  On
+                </button>
+                <button
+                  type="button"
+                  className="kl-seg-btn flex-1 sm:flex-none"
+                  aria-pressed={!autoPlayAudio}
+                  onClick={() => setAutoPlayAudio(false)}
+                >
+                  Off
+                </button>
+              </div>
+              <p className={hint}>
+                {cardType === 'sentence'
+                  ? 'Play sentence audio automatically when the result card flips into view.'
+                  : 'Play word audio automatically when the result card flips into view.'}
+              </p>
+            </div>
+
+            {/* Japanese font */}
+            <label htmlFor="jp-font-select" className={labelCell}>
+              Japanese font
+            </label>
+            <div>
+              <select
+                id="jp-font-select"
+                className="kl-select sm:max-w-xs"
+                value={jpFont}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (!isJpFontId(next)) return;
+                  setJpFont(next);
+                  applyJapaneseFont(next);
+                }}
+              >
+                {JP_FONTS.map((font) => (
+                  <option key={font.id} value={font.id}>
+                    {font.label}
+                  </option>
+                ))}
+              </select>
+              <p className="font-jp mt-2 text-base font-semibold">日本語の字形 — あいうえお 漢字</p>
+            </div>
           </div>
 
           {!ankiOffline && (
@@ -675,8 +786,10 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
       <section className="kl-panel mt-5 p-5 sm:p-7" aria-label="Field mapping">
         <h2 className="text-base font-semibold">Field mapping</h2>
         <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[var(--muted)]">
-          Kotoba Lab guesses the prompt, reading and meaning fields for each note type. Check the previews; edits
-          are saved in this browser.
+          {cardType === 'sentence'
+            ? 'Sentence mode maps the sentence, its furigana or reading, a translation, and the target word to highlight. If a card has no furigana, it is derived automatically.'
+            : 'Kotoba Lab guesses the prompt, reading and meaning fields for each note type.'}{' '}
+          Check the previews; edits are saved in this browser.
         </p>
 
         <div className="mt-5">
@@ -695,8 +808,15 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
           ) : (
             <div>
               {models.map((entry) => {
-                const previews = entry.sample.map((card) => cardToStudyCard(card, entry.mapping));
+                const wordPreviews = entry.sample.map((card) => cardToStudyCard(card, entry.mapping));
+                const sentencePreviews = entry.sample.map((card) => cardToSentenceStudyCard(card, entry.mapping));
+                const previews = cardType === 'sentence' ? sentencePreviews : wordPreviews;
                 const usable = previews.filter(Boolean).length;
+                const fieldOptions = entry.fields.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ));
                 return (
                   <div key={entry.modelName} className="border-t border-[var(--line)] py-5 first:border-t-0 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -716,56 +836,112 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                       </button>
                     </div>
 
-                    <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                      <label className="block">
-                        <span className="kl-label">Prompt (kanji)</span>
-                        <select
-                          className="kl-select"
-                          value={entry.mapping.expression}
-                          onChange={(event) => updateMapping(entry.modelName, { expression: event.target.value })}
-                        >
-                          {entry.fields.map((name) => (
-                            <option key={name} value={name}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="block">
-                        <span className="kl-label">Reading / furigana</span>
-                        <select
-                          className="kl-select"
-                          value={entry.mapping.reading}
-                          onChange={(event) => updateMapping(entry.modelName, { reading: event.target.value })}
-                        >
-                          <option value="">None</option>
-                          {entry.fields.map((name) => (
-                            <option key={name} value={name}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="block">
-                        <span className="kl-label">Meaning</span>
-                        <select
-                          className="kl-select"
-                          value={entry.mapping.meaning}
-                          onChange={(event) => updateMapping(entry.modelName, { meaning: event.target.value })}
-                        >
-                          <option value="">None — fetch from Jisho</option>
-                          {entry.fields.map((name) => (
-                            <option key={name} value={name}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
+                    {cardType === 'sentence' ? (
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <label className="block">
+                          <span className="kl-label">Sentence (Japanese)</span>
+                          <select
+                            className="kl-select"
+                            value={entry.mapping.sentence ?? ''}
+                            onChange={(event) =>
+                              updateMapping(entry.modelName, {
+                                sentence: event.target.value || undefined,
+                              })
+                            }
+                          >
+                            <option value="">None — not typable</option>
+                            {fieldOptions}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="kl-label">Sentence furigana / reading</span>
+                          <select
+                            className="kl-select"
+                            value={entry.mapping.sentenceReading ?? ''}
+                            onChange={(event) =>
+                              updateMapping(entry.modelName, {
+                                sentenceReading: event.target.value || undefined,
+                              })
+                            }
+                          >
+                            <option value="">None — derive automatically</option>
+                            {fieldOptions}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="kl-label">Sentence meaning</span>
+                          <select
+                            className="kl-select"
+                            value={entry.mapping.sentenceMeaning ?? ''}
+                            onChange={(event) =>
+                              updateMapping(entry.modelName, {
+                                sentenceMeaning: event.target.value || undefined,
+                              })
+                            }
+                          >
+                            <option value="">None — use word meaning</option>
+                            {fieldOptions}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="kl-label">Highlight word</span>
+                          <select
+                            className="kl-select"
+                            value={entry.mapping.sentenceTarget ?? ''}
+                            onChange={(event) =>
+                              updateMapping(entry.modelName, {
+                                sentenceTarget: event.target.value || undefined,
+                              })
+                            }
+                          >
+                            <option value="">None</option>
+                            {fieldOptions}
+                          </select>
+                        </label>
+                      </div>
+                    ) : (
+                      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                        <label className="block">
+                          <span className="kl-label">Prompt (kanji)</span>
+                          <select
+                            className="kl-select"
+                            value={entry.mapping.expression}
+                            onChange={(event) => updateMapping(entry.modelName, { expression: event.target.value })}
+                          >
+                            {fieldOptions}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="kl-label">Reading / furigana</span>
+                          <select
+                            className="kl-select"
+                            value={entry.mapping.reading}
+                            onChange={(event) => updateMapping(entry.modelName, { reading: event.target.value })}
+                          >
+                            <option value="">None</option>
+                            {fieldOptions}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="kl-label">Meaning</span>
+                          <select
+                            className="kl-select"
+                            value={entry.mapping.meaning}
+                            onChange={(event) => updateMapping(entry.modelName, { meaning: event.target.value })}
+                          >
+                            <option value="">None — fetch from Jisho</option>
+                            {fieldOptions}
+                          </select>
+                        </label>
+                      </div>
+                    )}
 
-                    <div className="mt-3 space-y-1.5 border-t border-[var(--line)] pt-3">
+                    <div className="mt-3 space-y-2 border-t border-[var(--line)] pt-3">
                       {entry.sample.map((card, index) => {
-                        const preview = previews[index];
+                        if (cardType === 'sentence') {
+                          return <SentenceSample key={card.cardId} card={card} mapping={entry.mapping} />;
+                        }
+                        const preview = wordPreviews[index];
                         if (!preview) {
                           return (
                             <p key={card.cardId} className="text-xs text-[var(--warn)]">

@@ -17,9 +17,13 @@
   --accent-ink: #ffffff;
   --good: #2b6a4c;
   --good-soft: #e4efe9;
+  --good-solid: #2b6a4c;
+  --good-ink: #ffffff;
   --warn: #8a5a12;
   --bad: #a23a30;
   --bad-soft: #f9e8e4;
+  --bad-solid: #a23a30;
+  --bad-ink: #ffffff;
   --info: #2d5d8a;
   --active-bg: var(--text);
   --active-ink: var(--bg);
@@ -44,9 +48,13 @@
   --accent-ink: #0d1117;
   --good: #57ab5a;
   --good-soft: #1f3427;
+  --good-solid: #2f7d45;
+  --good-ink: #ffffff;
   --warn: #d29922;
   --bad: #ea6a62;
   --bad-soft: #3a2125;
+  --bad-solid: #b3372e;
+  --bad-ink: #ffffff;
   --info: #6cb6ff;
   --active-bg: var(--accent);
   --active-ink: var(--accent-ink);
@@ -189,6 +197,47 @@ input {
   padding: 0.72rem 1.15rem;
   border-radius: 10px;
   font-size: 0.95rem;
+}
+
+/* Mistake-book verdict buttons: solid green Good / solid red Again. */
+.kl-btn-good,
+.kl-btn-again {
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.kl-btn-good {
+  background: var(--good-solid);
+  color: var(--good-ink);
+}
+
+.kl-btn-again {
+  background: var(--bad-solid);
+  color: var(--bad-ink);
+}
+
+.kl-btn-good[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--good);
+}
+
+.kl-btn-again[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--bad);
+}
+
+.kl-btn.kl-btn-good:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--good-solid) 84%, black);
+  color: var(--good-ink);
+}
+
+.kl-btn.kl-btn-again:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bad-solid) 84%, black);
+  color: var(--bad-ink);
 }
 
 @media (hover: hover) {
@@ -360,6 +409,13 @@ input {
   box-shadow: none;
 }
 
+/* Sentence readings are long; keep the input one readable size below word prompts. */
+.kl-input.kl-input-sentence {
+  font-size: clamp(1rem, 2.4vw, 1.3rem);
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+}
+
 .kl-search {
   width: 100%;
   padding: 0.55rem 0.75rem 0.55rem 2.3rem;
@@ -485,6 +541,58 @@ input {
   .kl-rating-btn:hover:not(:disabled) {
     border-color: var(--tone);
   }
+}
+
+/* ---------- sentence mode + wrong-answer reveal ---------- */
+
+.kl-sentence rt {
+  font-size: 0.46em;
+  font-weight: 550;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.kl-target {
+  border-radius: 0.18em;
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 -0.12em 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  padding: 0 0.08em;
+}
+
+.kl-reveal {
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+  padding: 0.9rem 1.05rem;
+}
+
+.kl-reveal-title {
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--warn);
+}
+
+.kl-reveal dt {
+  font-size: 0.72rem;
+  font-weight: 550;
+  color: var(--faint);
+}
+
+.kl-reveal dd {
+  margin-top: 0.1rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.kl-howto {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font-size: 0.85em;
+  letter-spacing: 0.01em;
 }
 
 /* ---------- focus + motion ---------- */
