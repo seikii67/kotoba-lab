@@ -34,7 +34,15 @@ import {
   resolveSoundProfile,
   SOUND_PROFILE_GROUPS,
 } from '../lib/sounds';
-import { loadPrefs, loadSavedMappings, saveMapping, savePrefs } from '../lib/storage';
+import {
+  AUTO_NEXT_DELAYS,
+  AUTO_REVEAL_THRESHOLDS,
+  DEFAULT_AUTO_NEXT_DELAY_MS,
+  loadPrefs,
+  loadSavedMappings,
+  saveMapping,
+  savePrefs,
+} from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
 import SentenceSample from './SentenceSample';
 
@@ -121,6 +129,10 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
   const [difficulty, setDifficulty] = useState<Difficulty>(prefsRef.current.difficulty ?? 'normal');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(prefsRef.current.soundEnabled ?? true);
   const [soundProfile, setSoundProfile] = useState<SoundProfileId>(prefsRef.current.soundProfile ?? 'auto');
+  const [autoRevealAfter, setAutoRevealAfter] = useState<number>(prefsRef.current.autoRevealAfter ?? 0);
+  const [autoNextDelayMs, setAutoNextDelayMs] = useState<number>(
+    prefsRef.current.autoNextDelayMs ?? DEFAULT_AUTO_NEXT_DELAY_MS,
+  );
   const [autoPlayAudio, setAutoPlayAudio] = useState<boolean>(prefsRef.current.autoPlayAudio ?? true);
   const [jpFont, setJpFont] = useState<JpFontId>(
     isJpFontId(prefsRef.current.jpFont) ? prefsRef.current.jpFont : DEFAULT_JP_FONT,
@@ -294,6 +306,8 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
       cardType,
       soundEnabled,
       soundProfile,
+      autoRevealAfter,
+      autoNextDelayMs,
       autoPlayAudio,
       jpFont,
     };
@@ -311,6 +325,8 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     cardType,
     soundEnabled,
     soundProfile,
+    autoRevealAfter,
+    autoNextDelayMs,
     autoPlayAudio,
     jpFont,
   ]);
@@ -369,6 +385,8 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
       cardType,
       soundEnabled,
       soundProfile,
+      autoRevealAfter,
+      autoNextDelayMs,
       autoPlayAudio,
       mappings,
     };
@@ -644,6 +662,38 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
               <p className={hint}>Difficulty sets typing strictness only; the sound profile is picked below.</p>
             </div>
 
+            {/* Auto reveal */}
+            <label htmlFor="auto-reveal-select" className={labelCell}>
+              Auto reveal
+            </label>
+            <div>
+              <select
+                id="auto-reveal-select"
+                className="kl-select sm:max-w-xs"
+                value={autoRevealAfter}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  if (!AUTO_REVEAL_THRESHOLDS.includes(next as (typeof AUTO_REVEAL_THRESHOLDS)[number])) return;
+                  setAutoRevealAfter(next);
+                }}
+              >
+                {AUTO_REVEAL_THRESHOLDS.map((value) => (
+                  <option key={value} value={value}>
+                    {value === 0
+                      ? 'Off'
+                      : `After ${value} wrong ${value === 1 ? 'try' : 'tries'}`}
+                  </option>
+                ))}
+              </select>
+              <p className={hint}>
+                {autoRevealAfter > 0
+                  ? `Shows the answer under the input after ${autoRevealAfter} consecutive wrong ${
+                      autoRevealAfter === 1 ? 'try' : 'tries'
+                    }. Enter/Tab and failed cards still reveal it immediately.`
+                  : 'Off — the answer stays hidden until Enter/Tab or the card fails.'}
+              </p>
+            </div>
+
             {/* Typing sounds */}
             <span id="sounds-label" className={labelCell}>
               Typing sounds
@@ -732,6 +782,34 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                 {cardType === 'sentence'
                   ? 'Play sentence audio automatically when the result card flips into view.'
                   : 'Play word audio automatically when the result card flips into view.'}
+              </p>
+            </div>
+
+            {/* Auto next card */}
+            <label htmlFor="auto-next-select" className={labelCell}>
+              Auto next card
+            </label>
+            <div>
+              <select
+                id="auto-next-select"
+                className="kl-select sm:max-w-xs"
+                value={autoNextDelayMs}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  if (!AUTO_NEXT_DELAYS.includes(next as (typeof AUTO_NEXT_DELAYS)[number])) return;
+                  setAutoNextDelayMs(next);
+                }}
+              >
+                {AUTO_NEXT_DELAYS.map((value) => (
+                  <option key={value} value={value}>
+                    {value === 0 ? 'Off' : `${value / 1000}s after result`}
+                  </option>
+                ))}
+              </select>
+              <p className={hint}>
+                {autoNextDelayMs > 0
+                  ? `Moves to the next card ${autoNextDelayMs / 1000}s after a correct or missed result. Enter or Continue moves sooner.`
+                  : 'Off — stay on the result until you press Continue or Enter.'}
               </p>
             </div>
 

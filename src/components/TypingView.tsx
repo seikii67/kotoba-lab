@@ -24,14 +24,16 @@ interface Props {
   difficulty: Difficulty;
   soundEnabled: boolean;
   soundProfile: SoundProfileId;
+  /** Show the answer after this many consecutive wrong tries; 0 disables. */
+  autoRevealAfter: number;
+  /** Milliseconds on a result before advancing automatically; 0 disables. */
+  autoNextDelayMs: number;
   autoPlayAudio: boolean;
   onComplete: (outcomes: CardOutcome[]) => void;
   onExit: () => void;
   /** Play the word's audio. Receives candidate media filenames in preference order, plus fallback text for TTS. */
   playAudio?: (files: string[], fallbackText?: string) => Promise<void>;
 }
-
-const AUTO_ADVANCE_MS = 1800;
 
 const SHAKE_KEYFRAMES: Keyframe[] = [
   { transform: 'translateX(0)' },
@@ -58,6 +60,8 @@ export default function TypingView({
   difficulty,
   soundEnabled,
   soundProfile,
+  autoRevealAfter,
+  autoNextDelayMs,
   autoPlayAudio,
   onComplete,
   onExit,
@@ -84,7 +88,8 @@ export default function TypingView({
   const busyRef = useRef(false);
   const phaseRef = useRef<Phase>('typing');
   const advanceRef = useRef<() => void>(() => {});
-  const lastKeyLengthRef = useRef(0);
+  const lastRawInputRef = useRef('');
+  const wrongTryCountRef = useRef(0);
 
   function setPhaseValue(next: Phase) {
     phaseRef.current = next;
@@ -126,7 +131,8 @@ export default function TypingView({
     setInputWrong(false);
     setRevealed(false);
     firstMissRef.current = null;
-    lastKeyLengthRef.current = 0;
+    lastRawInputRef.current = '';
+    wrongTryCountRef.current = 0;
     if (element) {
       element.value = '';
       element.readOnly = false;
@@ -208,7 +214,7 @@ export default function TypingView({
     setShake(false);
     setInputWrong(false);
     setRevealed(false);
-    lastKeyLengthRef.current = 0;
+    lastRawInputRef.current = '';
     const element = inputRef.current;
     if (element) {
       element.value = '';
@@ -240,6 +246,10 @@ export default function TypingView({
     const elapsedMs = Math.max(0, Math.round(performance.now() - startRef.current));
     const typed = normalizeForCard(card, rawInput);
     if (!firstMissRef.current) firstMissRef.current = { elapsedMs, typed };
+    wrongTryCountRef.current += 1;
+    if (autoRevealAfter > 0 && wrongTryCountRef.current >= autoRevealAfter) {
+      setRevealed(true);
+    }
 
     if (round === 1) {
       const existing = resultsRef.current.get(card.cardId);
@@ -316,11 +326,11 @@ export default function TypingView({
     // Autoplay belongs to the result card flip — never to a wrong typing attempt.
     if (autoPlayAudio) void playCurrent(card);
 
-    if (status === 'correct') {
+    if (autoNextDelayMs > 0) {
       autoAdvanceRef.current = window.setTimeout(() => {
         autoAdvanceRef.current = null;
         advanceRef.current();
-      }, AUTO_ADVANCE_MS);
+      }, autoNextDelayMs);
     }
   }
 
@@ -336,25 +346,27 @@ export default function TypingView({
 
   function handleInput(raw: string) {
     if (!current || phaseRef.current !== 'typing' || busyRef.current) return;
+    const changed = raw !== lastRawInputRef.current;
+    lastRawInputRef.current = raw;
     const normalized = normalizeForCard(current, raw);
     if (!normalized) {
       setInputWrong(false);
-      lastKeyLengthRef.current = 0;
+      wrongTryCountRef.current = 0;
       return;
     }
 
     const accepted = current.accepted;
     if (accepted.includes(normalized)) {
+      if (changed) playSoundCue(soundProfile, difficulty, 'key', soundEnabled);
+      wrongTryCountRef.current = 0;
       complete(current, raw);
       return;
     }
 
     const isPrefix = accepted.some((reading) => reading.startsWith(normalized));
     if (isPrefix) {
-      if (normalized.length > lastKeyLengthRef.current) {
-        playSoundCue(soundProfile, difficulty, 'key', soundEnabled);
-      }
-      lastKeyLengthRef.current = normalized.length;
+      if (changed) playSoundCue(soundProfile, difficulty, 'key', soundEnabled);
+      wrongTryCountRef.current = 0;
       setInputWrong(false);
       return;
     }
@@ -368,6 +380,8 @@ export default function TypingView({
       return readingRomaji.startsWith(romaji) || readingRomaji.startsWith(rawLower);
     });
     if (pendingRomaji) {
+      if (changed) playSoundCue(soundProfile, difficulty, 'key', soundEnabled);
+      wrongTryCountRef.current = 0;
       setInputWrong(false);
       return;
     }
@@ -381,7 +395,6 @@ export default function TypingView({
     }
 
     playSoundCue(soundProfile, difficulty, 'wrong', soundEnabled);
-    lastKeyLengthRef.current = 0;
 
     if (difficulty === 'expert') {
       // Expert: clear the field so the word is retyped from the start.
@@ -432,6 +445,7 @@ export default function TypingView({
   const howToType = typingKey ? sentenceHowToType(typingKey) : '';
   const isRetry = round === 2;
   const isResult = phase === 'result' && result !== null;
+  const autoNextSeconds = autoNextDelayMs > 0 ? autoNextDelayMs / 1000 : 0;
   const showWrong = shake || inputWrong;
   const revealReading = isSentence ? (current.sentence?.reading || 'Reading not available') : (reading || '—');
 
@@ -551,11 +565,18 @@ export default function TypingView({
               </div>
 
               <p className="mt-3 text-xs text-[var(--faint)]">
-                {result.status === 'correct'
-                  ? 'Auto-advancing — press Enter to continue now.'
-                  : isRetry
-                    ? 'Finished for this card.'
-                    : 'Comes back in the retry round.'}
+                {autoNextDelayMs > 0 ? (
+                  <>
+                    Next card in {autoNextSeconds}s — press Enter or Continue to move now.
+                    {result.status === 'miss' && !isRetry && ' Comes back in the retry round.'}
+                  </>
+                ) : result.status === 'correct' ? (
+                  'Press Enter or Continue for the next card.'
+                ) : isRetry ? (
+                  'Finished for this card.'
+                ) : (
+                  'Comes back in the retry round.'
+                )}
               </p>
             </div>
           ) : (

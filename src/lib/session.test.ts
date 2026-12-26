@@ -16,6 +16,8 @@ const baseConfig: SessionConfig = {
   cardType: 'word',
   soundEnabled: true,
   soundProfile: 'auto',
+  autoRevealAfter: 0,
+  autoNextDelayMs: 2000,
   autoPlayAudio: true,
   mappings: {},
 };

@@ -110,6 +110,10 @@ export interface SessionConfig {
   soundEnabled: boolean;
   /** Picked sound profile; 'auto' follows difficulty (Soft / Digital / Chime). */
   soundProfile: SoundProfileId;
+  /** Show the answer under the input after this many consecutive wrong tries; 0 disables. */
+  autoRevealAfter: number;
+  /** Milliseconds to wait on a result before moving on automatically; 0 disables. */
+  autoNextDelayMs: number;
   /** Play word audio automatically when the result card flips into view. */
   autoPlayAudio: boolean;
   /** Keyed by mappingKey(deckName, modelName). */

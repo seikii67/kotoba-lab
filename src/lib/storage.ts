@@ -15,6 +15,12 @@ import { isSoundProfileId } from './sounds';
 const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
 const PREFS_KEY = 'kotoba-lab.prefs.v1';
 
+/** Selectable auto-reveal thresholds; 0 means reveal only on Enter/Tab or a failed card. */
+export const AUTO_REVEAL_THRESHOLDS = [0, 1, 2, 3, 5, 10] as const;
+/** Selectable auto-next delays in milliseconds; 0 keeps the result until Continue/Enter. */
+export const AUTO_NEXT_DELAYS = [0, 1000, 2000, 3000, 5000] as const;
+export const DEFAULT_AUTO_NEXT_DELAY_MS = 2000;
+
 export interface SavedPrefs {
   backend: Backend;
   deckName: string;
@@ -26,6 +32,8 @@ export interface SavedPrefs {
   cardType: CardKind;
   soundEnabled: boolean;
   soundProfile: SoundProfileId;
+  autoRevealAfter: number;
+  autoNextDelayMs: number;
   autoPlayAudio: boolean;
   jpFont: JpFontId;
 }
@@ -96,6 +104,16 @@ export function loadPrefs(): Partial<SavedPrefs> {
     if (typeof parsed.soundEnabled === 'boolean') prefs.soundEnabled = parsed.soundEnabled;
     // Profile defaults to Auto (difficulty-linked) for prefs saved before the picker existed.
     prefs.soundProfile = isSoundProfileId(parsed.soundProfile) ? parsed.soundProfile : 'auto';
+    // Auto-reveal defaults to off; only the listed thresholds are accepted.
+    prefs.autoRevealAfter = AUTO_REVEAL_THRESHOLDS.includes(
+      parsed.autoRevealAfter as (typeof AUTO_REVEAL_THRESHOLDS)[number],
+    )
+      ? (parsed.autoRevealAfter as number)
+      : 0;
+    // Auto-next defaults to 2s for prefs saved before the setting existed.
+    prefs.autoNextDelayMs = AUTO_NEXT_DELAYS.includes(parsed.autoNextDelayMs as (typeof AUTO_NEXT_DELAYS)[number])
+      ? (parsed.autoNextDelayMs as number)
+      : DEFAULT_AUTO_NEXT_DELAY_MS;
     // Autoplay defaults to on, including for prefs saved before the setting existed.
     prefs.autoPlayAudio = typeof parsed.autoPlayAudio === 'boolean' ? parsed.autoPlayAudio : true;
     prefs.jpFont = isJpFontId(parsed.jpFont) ? parsed.jpFont : DEFAULT_JP_FONT;
