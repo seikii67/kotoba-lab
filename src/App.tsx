@@ -1,5 +1,4 @@
 import { useCallback, useState } from 'react';
-import { BookMarked, GraduationCap, Keyboard } from 'lucide-react';
 import type { CardOutcome, SessionConfig, SessionReport, StudyCard } from './types';
 import { getDeckSource } from './lib/anki';
 import { getAllStats } from './lib/db';
@@ -68,63 +67,62 @@ export default function App() {
   }, []);
 
   const inSession = view === 'typing' || view === 'rating';
-  const activeNav: 'desk' | 'mistakes' | null = view === 'mistakes' ? 'mistakes' : inSession ? null : 'desk';
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b border-[var(--border)] bg-[rgba(9,16,14,0.55)] backdrop-blur-md">
-        <div className="kl-shell flex h-16 items-center justify-between gap-4">
+      <a href="#main" className="kl-skip">
+        Skip to content
+      </a>
+
+      <header className="sticky top-0 z-20 border-b border-[var(--line)] bg-[var(--bg)]">
+        <div className="kl-shell flex h-14 items-center justify-between gap-4">
           <button
             type="button"
-            className="flex items-center gap-3 rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            className="flex items-center gap-2.5 rounded-lg text-left"
             onClick={inSession ? undefined : goDesk}
             disabled={inSession}
-            aria-label="Kotoba Lab"
+            aria-label="Kotoba Lab — study desk"
           >
-            <span className="font-jp flex h-9 w-9 items-center justify-center rounded-xl border border-[rgba(240,182,125,0.35)] bg-[rgba(240,182,125,0.12)] text-lg font-semibold text-[var(--accent-strong)]">
+            <span className="font-jp-sans flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--text)] text-base font-semibold text-[var(--bg)]">
               言
             </span>
-            <span className="leading-tight">
-              <span className="block text-sm font-bold tracking-tight text-[var(--text)]">Kotoba Lab</span>
-              <span className="hidden text-[11px] text-[var(--faint)] sm:block">Reading practice for your Anki decks</span>
-            </span>
+            <span className="text-sm font-semibold tracking-tight">Kotoba Lab</span>
           </button>
 
           {inSession && config ? (
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="hidden max-w-[14rem] truncate text-xs text-[var(--muted)] sm:inline">
-                {config.deckName}
+            <p className="flex min-w-0 items-center gap-2 text-sm text-[var(--muted)]">
+              <span className="truncate">{config.deckName}</span>
+              <span aria-hidden="true" className="text-[var(--faint)]">
+                ·
               </span>
-              <span className={`kl-chip shrink-0 ${config.mode === 'review' ? 'kl-chip-warn' : 'kl-chip-info'}`}>
-                {config.mode === 'review' ? <GraduationCap size={12} /> : <Keyboard size={12} />}
+              <span className="shrink-0 font-medium text-[var(--text)]">
                 {config.mode === 'review' ? 'Review' : 'Practice'}
               </span>
-            </div>
+            </p>
           ) : (
-            <nav className="flex items-center gap-1.5" aria-label="Main">
+            <nav className="flex items-center gap-1" aria-label="Main">
               <button
                 type="button"
-                className={`kl-btn !px-3 !py-2 text-xs ${activeNav === 'desk' ? 'kl-btn-primary' : 'kl-btn-ghost'}`}
-                aria-current={activeNav === 'desk' ? 'page' : undefined}
+                className="kl-nav-btn"
+                aria-current={view === 'mistakes' ? undefined : 'page'}
                 onClick={goDesk}
               >
-                Study desk
+                Study
               </button>
               <button
                 type="button"
-                className={`kl-btn !px-3 !py-2 text-xs ${activeNav === 'mistakes' ? 'kl-btn-primary' : 'kl-btn-ghost'}`}
-                aria-current={activeNav === 'mistakes' ? 'page' : undefined}
+                className="kl-nav-btn"
+                aria-current={view === 'mistakes' ? 'page' : undefined}
                 onClick={() => setView('mistakes')}
               >
-                <BookMarked size={14} />
-                Mistake book
+                Mistakes
               </button>
             </nav>
           )}
         </div>
       </header>
 
-      <main className="flex-1">
+      <main id="main" className="flex-1">
         {view === 'setup' && <SetupView onStart={startSession} onOpenMistakes={() => setView('mistakes')} building={building} />}
 
         {view === 'typing' && config && (
@@ -150,11 +148,11 @@ export default function App() {
           />
         )}
 
-        {view === 'mistakes' && <MistakesView onBack={goDesk} onStart={goDesk} />}
+        {view === 'mistakes' && <MistakesView onStart={goDesk} />}
       </main>
 
-      <footer className="kl-shell pb-6 pt-2 text-center text-[11px] leading-relaxed text-[var(--faint)]">
-        Kotoba Lab runs on your machine. Anki schedules only change when you confirm a review.
+      <footer className="kl-shell py-5 text-center text-xs text-[var(--faint)]">
+        Runs on this machine. Anki schedules change only when you confirm a review.
       </footer>
     </div>
   );

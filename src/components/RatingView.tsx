@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Send, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, Check, Send, X } from 'lucide-react';
 import type { CardOutcome, Ease, SessionConfig, SessionReport, SendSummary } from '../types';
 import { EASE_META, GRADE_ORDER, suggestEase, suggestEaseReason } from '../lib/grade';
 import { getDeckSource } from '../lib/anki';
@@ -24,18 +24,8 @@ function formatTime(ms: number): string {
   return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)}s`;
 }
 
-function toneText(tone: string): string {
-  if (tone === 'again') return 'text-[#f18e80]';
-  if (tone === 'hard') return 'text-[#f0b67d]';
-  if (tone === 'good') return 'text-[#8ad7b2]';
-  return 'text-[#8fbde9]';
-}
-
-function toneChip(tone: string): string {
-  if (tone === 'again') return 'kl-chip kl-chip-bad';
-  if (tone === 'hard') return 'kl-chip kl-chip-warn';
-  if (tone === 'good') return 'kl-chip kl-chip-good';
-  return 'kl-chip kl-chip-info';
+function toneClass(tone: string): string {
+  return `tone-${tone}`;
 }
 
 function leavingTransform(ease: Ease): string {
@@ -220,52 +210,49 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
 
   if (phase === 'confirm' || phase === 'sending') {
     const sending = phase === 'sending';
-    const suggestedCounts = { again: 0, hard: 0, good: 0, easy: 0 };
+    const counts = { again: 0, hard: 0, good: 0, easy: 0 };
     for (const outcome of outcomes) {
       const ease = ratings[outcome.card.cardId];
       if (!ease) continue;
-      suggestedCounts[EASE_META[ease].tone] += 1;
+      counts[EASE_META[ease].tone] += 1;
     }
 
     return (
-      <div className="kl-shell pb-20 pt-4 sm:pt-7">
-        <div className="mx-auto max-w-3xl">
-          <div className="mb-7 text-center">
-            <p className="kl-eyebrow mb-3">Final check</p>
-            <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
-              {isDemo ? 'Finish this demo session?' : 'Send these ratings to Anki?'}
-            </h1>
-            <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[var(--muted)]">
-              {isDemo
-                ? 'This is the demo deck, so nothing leaves your browser. In a real Anki session these grades would update the cards’ schedules now.'
-                : 'Nothing has changed in Anki yet. Confirming grades every card below with its ease (1–4) and moves its due date.'}
-            </p>
-          </div>
+      <div className="kl-shell pb-16 pt-8">
+        <div className="mx-auto max-w-2xl">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            {isDemo ? 'Finish this demo session?' : 'Send these ratings to Anki?'}
+          </h1>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--muted)]">
+            {isDemo
+              ? 'This is the demo deck, so nothing leaves your browser. In a real Anki session these grades would update the cards’ schedules now.'
+              : 'Nothing has changed in Anki yet. Confirming grades every card below with its ease and moves its due date.'}
+          </p>
 
-          <div className="kl-panel p-5 sm:p-7">
-            <div className="mb-5 flex flex-wrap items-center gap-2">
-              <span className="kl-chip">{outcomes.length} cards</span>
+          <div className="kl-panel mt-6">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--line)] px-5 py-3 text-sm">
+              <span className="font-medium">{outcomes.length} cards</span>
               {(['again', 'hard', 'good', 'easy'] as const).map((tone) => {
                 const label = tone[0].toUpperCase() + tone.slice(1);
-                const count = suggestedCounts[tone];
+                const count = counts[tone];
                 return (
-                  <span key={tone} className={`${toneChip(tone)} ${count === 0 ? 'opacity-45' : ''}`}>
+                  <span key={tone} className={count === 0 ? 'text-[var(--faint)]' : toneClass(tone)}>
                     {label} {count}
                   </span>
                 );
               })}
             </div>
 
-            <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[rgba(5,10,9,0.25)]">
+            <ul className="divide-y divide-[var(--line)]">
               {outcomes.map((outcome) => {
                 const ease = ratings[outcome.card.cardId] ?? 3;
                 const meta = EASE_META[ease];
                 const wasSuggested = suggestEase(outcome) === ease;
                 return (
-                  <li key={outcome.card.cardId} className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
+                  <li key={outcome.card.cardId} className="flex items-center gap-3 px-5 py-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                        <span className="font-jp text-xl font-semibold text-[var(--text)]">{outcome.card.prompt}</span>
+                      <div className="flex flex-wrap items-baseline gap-x-2.5">
+                        <span className="font-jp text-lg font-semibold">{outcome.card.prompt}</span>
                         <span className="font-jp-sans text-sm text-[var(--muted)]">{outcome.card.accepted[0]}</span>
                       </div>
                       <p className="mt-0.5 truncate text-xs text-[var(--faint)]">
@@ -274,160 +261,172 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
                           : outcome.firstTry === 'miss'
                             ? 'Missed on first try'
                             : 'Marked as typo'}
-                        {outcome.retry ? ` · Retry ${outcome.retry === 'correct' ? 'correct' : 'missed'}` : ''}
+                        {outcome.retry ? ` · retry ${outcome.retry === 'correct' ? 'correct' : 'missed'}` : ''}
                       </p>
                     </div>
-                    <span className="hidden text-[11px] text-[var(--faint)] sm:inline">
-                      {wasSuggested ? 'suggested' : ''}
-                    </span>
-                    <span className={`${toneChip(meta.tone)} shrink-0`}>
-                      <span>{meta.arrow}</span>
-                      {meta.label}
-                    </span>
+                    <div className="shrink-0 text-right">
+                      <p className={`text-sm font-semibold ${toneClass(meta.tone)}`}>
+                        {meta.arrow} {meta.label}
+                      </p>
+                      {!wasSuggested && (
+                        <p className="text-[11px] text-[var(--faint)]">suggested {EASE_META[suggestEase(outcome)].label}</p>
+                      )}
+                    </div>
                   </li>
                 );
               })}
             </ul>
-
-            {error && (
-              <div
-                className="mt-4 rounded-xl border border-[rgba(241,142,128,0.3)] bg-[var(--danger-soft)] px-4 py-3 text-sm text-[var(--danger)]"
-                role="alert"
-              >
-                {error}
-              </div>
-            )}
-
-            <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className="kl-btn kl-btn-ghost" onClick={backToRating} disabled={sending}>
-                  <ArrowLeft size={15} />
-                  Back to rating
-                </button>
-                <button type="button" className="kl-btn kl-btn-ghost" onClick={finishWithoutSending} disabled={sending}>
-                  Finish without sending
-                </button>
-              </div>
-              <button
-                type="button"
-                className="kl-btn kl-btn-primary kl-btn-lg"
-                onClick={() => void sendRatings()}
-                disabled={sending}
-              >
-                {sending ? 'Sending…' : isDemo ? 'Finish demo session' : `Send ${outcomes.length} ratings to Anki`}
-                {!sending && <Send size={16} />}
-              </button>
-            </div>
           </div>
 
-          <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-xs text-[var(--faint)]">
-            <ShieldCheck size={13} />
-            Retry results never change a suggested grade. You have the final say on every swipe.
+          {error && (
+            <p className="kl-alert mt-4" role="alert">
+              {error}
+            </p>
+          )}
+
+          <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="kl-btn kl-btn-ghost" onClick={backToRating} disabled={sending}>
+                <ArrowLeft size={15} />
+                Back to rating
+              </button>
+              <button type="button" className="kl-btn kl-btn-ghost" onClick={finishWithoutSending} disabled={sending}>
+                Finish without sending
+              </button>
+            </div>
+            <button
+              type="button"
+              className="kl-btn kl-btn-primary kl-btn-lg"
+              onClick={() => void sendRatings()}
+              disabled={sending}
+            >
+              {sending ? 'Sending…' : isDemo ? 'Finish demo session' : `Send ${outcomes.length} ratings to Anki`}
+              {!sending && <Send size={15} />}
+            </button>
+          </div>
+
+          <p className="mt-4 text-center text-xs text-[var(--faint)]">
+            The suggested grade comes from your first attempt only. You have the final say on every card.
           </p>
         </div>
       </div>
     );
   }
 
-  const transform = leaving !== null
-    ? leavingTransform(leaving)
-    : `translate(${drag.x}px, ${drag.y}px) rotate(${Math.max(-12, Math.min(12, drag.x * 0.055))}deg)`;
+  const transform =
+    leaving !== null
+      ? leavingTransform(leaving)
+      : `translate(${drag.x}px, ${drag.y}px) rotate(${Math.max(-12, Math.min(12, drag.x * 0.055))}deg)`;
   const activeMeta = activeEase ? EASE_META[activeEase] : null;
   const progress = Math.round(((index + 1) / outcomes.length) * 100);
 
   return (
-    <div className="kl-shell pb-20 pt-3 sm:pt-6">
-      <div className="mx-auto max-w-3xl">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="kl-chip kl-chip-warn">Swipe rating</span>
-            <span className="text-xs text-[var(--faint)]">Rate your first attempt, not how it feels after seeing the answer.</span>
-          </div>
-          <button type="button" className="kl-btn kl-btn-ghost !px-3 !py-2 text-xs" onClick={handleExit}>
-            <X size={15} />
+    <div className="kl-shell overflow-x-clip pb-16 pt-6">
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <span className="font-medium">Review &amp; rate</span>
+            <span className="text-xs text-[var(--faint)]">
+              Rate your first attempt, not how it feels after seeing the answer.
+            </span>
+          </p>
+          <button type="button" className="kl-btn kl-btn-ghost px-2.5! py-1.5! text-xs" onClick={handleExit}>
+            <X size={14} />
             Exit
           </button>
         </div>
 
-        <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
-          <span>Review &amp; rate</span>
+        <div className="mb-1.5 flex items-center justify-between text-xs text-[var(--faint)]">
+          <span>Rate each card</span>
           <span className="tabular-nums">
             {index + 1} / {outcomes.length}
           </span>
         </div>
-        <div className="kl-progress" role="progressbar" aria-valuemin={0} aria-valuemax={outcomes.length} aria-valuenow={index + 1}>
+        <div
+          className="kl-progress"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={outcomes.length}
+          aria-valuenow={index + 1}
+        >
           <div className="kl-progress-bar" style={{ width: `${progress}%` }} />
         </div>
 
         <div className="relative mt-6 select-none">
-          <div className="kl-panel rating-card overflow-hidden px-5 py-6 sm:px-9 sm:py-8" style={{
-            transform,
-            opacity: leaving !== null ? 0.2 : 1,
-            transition: dragging && leaving === null ? 'none' : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease',
-          }}
+          <div
+            className="kl-panel rating-card overflow-hidden px-5 py-6 sm:px-8 sm:py-8"
+            style={{
+              transform,
+              opacity: leaving !== null ? 0.2 : 1,
+              transition: dragging && leaving === null ? 'none' : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease',
+            }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
             onPointerCancel={handlePointerCancel}
           >
             {activeMeta && (
-              <div className={`pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full border border-current bg-[rgba(9,16,14,0.92)] px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.2em] ${toneText(activeMeta.tone)}`}>
+              <div
+                className={`pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border border-current bg-[var(--surface)] px-3 py-1 text-sm font-semibold ${toneClass(activeMeta.tone)}`}
+              >
                 {activeMeta.arrow} {activeMeta.label}
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="kl-chip">{card.modelName}</span>
-              <span className={`${toneChip(EASE_META[suggested].tone)}`}>
+            <div className="flex items-center justify-between gap-3 text-xs text-[var(--faint)]">
+              <span>{card.modelName}</span>
+              <span className={`font-medium ${toneClass(EASE_META[suggested].tone)}`}>
                 Suggested: {EASE_META[suggested].label}
               </span>
             </div>
 
             <div className="px-1 pb-1 pt-7 text-center">
-              <h1 className="font-jp break-words text-[clamp(3.5rem,12vw,6.6rem)] font-semibold leading-[1.12] tracking-tight text-[#fff9ef]">
+              <h1 className="font-jp break-words text-[clamp(3.5rem,12vw,6.5rem)] font-semibold leading-[1.1] tracking-tight">
                 {card.prompt}
               </h1>
-              <p className="font-jp-sans mt-4 text-2xl font-semibold tracking-wide text-[var(--mint)]">{reading}</p>
+              <p className="font-jp-sans mt-4 text-2xl font-semibold tracking-wide text-[var(--good)]">{reading}</p>
               {card.meaning && (
-                <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[var(--muted)]">{card.meaning}</p>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--muted)]">{card.meaning}</p>
               )}
             </div>
 
-            <div className="mt-7 rounded-2xl border border-[var(--border)] bg-[rgba(5,10,9,0.28)] px-4 py-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  {current.firstTry === 'correct' && (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--mint)]">
-                      <Check size={15} strokeWidth={2.5} />
-                      First try · {formatTime(current.elapsedMs)}
-                    </span>
-                  )}
-                  {current.firstTry === 'miss' && (
-                    <span className="font-semibold text-[var(--danger)]">Missed on the first try</span>
-                  )}
-                  {current.firstTry === 'typo' && (
-                    <span className="font-semibold text-[var(--accent-strong)]">Marked as a typo</span>
-                  )}
-                  {current.firstTry === 'miss' && current.typed && (
-                    <span className="text-xs text-[var(--faint)]">
-                      you typed <span className="font-jp-sans text-[var(--danger)]">{current.typed}</span>
-                    </span>
-                  )}
-                  {current.retry && (
-                    <span className={`kl-chip ${current.retry === 'correct' ? 'kl-chip-good' : 'kl-chip-bad'}`}>
-                      Retry {current.retry === 'correct' ? 'correct' : 'missed'}
-                    </span>
-                  )}
-                </div>
-                <span className="text-xs text-[var(--faint)]">
-                  {suggestEaseReason(current)}
-                </span>
+            <div className="mt-8 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-[var(--line)] pt-4 text-sm">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {current.firstTry === 'correct' && (
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--good)]">
+                    <Check size={15} strokeWidth={2.5} />
+                    First try · {formatTime(current.elapsedMs)}
+                  </span>
+                )}
+                {current.firstTry === 'miss' && (
+                  <span className="font-medium text-[var(--bad)]">Missed on the first try</span>
+                )}
+                {current.firstTry === 'typo' && (
+                  <span className="font-medium text-[var(--warn)]">Marked a typo</span>
+                )}
+                {current.firstTry === 'miss' && current.typed && (
+                  <span className="text-xs text-[var(--faint)]">
+                    you typed <span className="font-jp-sans text-[var(--bad)]">{current.typed}</span>
+                  </span>
+                )}
+                {current.retry && (
+                  <span
+                    className={`text-xs font-medium ${
+                      current.retry === 'correct' ? 'text-[var(--good)]' : 'text-[var(--bad)]'
+                    }`}
+                  >
+                    Retry {current.retry === 'correct' ? 'correct' : 'missed'}
+                  </span>
+                )}
               </div>
+              {current.firstTry === 'correct' && (
+                <span className="text-xs text-[var(--faint)]">{suggestEaseReason(current)}</span>
+              )}
             </div>
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {GRADE_ORDER.map((ease) => {
             const meta = EASE_META[ease];
             const isSuggested = ease === suggested;
@@ -441,25 +440,28 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
                 disabled={leaving !== null}
                 onClick={() => choose(ease)}
               >
-                <span className={`flex items-center gap-1.5 text-sm font-bold ${toneText(meta.tone)}`}>
-                  <span>{meta.arrow}</span>
+                <span className={`flex items-center gap-1.5 text-sm font-semibold ${toneClass(meta.tone)}`}>
+                  <span aria-hidden="true">{meta.arrow}</span>
                   {meta.label}
-                  <span className="kl-kbd !h-5 !min-w-5 !border-white/10 !text-[10px]">{meta.key}</span>
+                  <span className="kl-kbd">{meta.key}</span>
                 </span>
-                <span className="text-[11px] text-[var(--muted)]">{isSuggested ? 'Suggested' : meta.hint}</span>
+                <span className="text-xs text-[var(--muted)]">{isSuggested ? 'Suggested' : meta.hint}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--faint)]">
-          <button type="button" className="kl-btn kl-btn-ghost !px-2.5 !py-1.5 text-xs" onClick={goBack} disabled={index === 0 || leaving !== null}>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--faint)]">
+          <button
+            type="button"
+            className="kl-btn kl-btn-ghost px-2! py-1! text-xs"
+            onClick={goBack}
+            disabled={index === 0 || leaving !== null}
+          >
             <ArrowLeft size={14} />
             Previous card
           </button>
-          <span className="text-center sm:text-right">
-            Drag the card in a direction, or use arrow keys / 1–4. Nothing is sent until you confirm.
-          </span>
+          <span>Drag the card, or use arrow keys / 1–4.</span>
         </div>
       </div>
     </div>

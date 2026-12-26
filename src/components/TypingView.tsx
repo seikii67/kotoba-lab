@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as wanakana from 'wanakana';
-import { ArrowLeft, Check, CornerDownLeft, X } from 'lucide-react';
+import { Check, CornerDownLeft, X } from 'lucide-react';
 import type { CardOutcome, FirstTry, SessionConfig, StudyCard } from '../types';
 import { compareKana, isHiraganaReading, normalizeAnswer } from '../lib/text';
 import { recordFirstAttempt } from '../lib/db';
@@ -22,7 +22,7 @@ function KanaDiff({ typed, expected }: { typed: string; expected: string }) {
         <span className="text-[var(--faint)]">—</span>
       ) : (
         diff.typed.map((entry, index) => (
-          <span key={`${entry.ch}-${index}`} className={entry.ok ? 'text-[var(--mint)]' : 'text-[var(--danger)]'}>
+          <span key={`${entry.ch}-${index}`} className={entry.ok ? 'text-[var(--good)]' : 'text-[var(--bad)]'}>
             {entry.ch}
           </span>
         ))
@@ -232,131 +232,116 @@ export default function TypingView({ cards: mainCards, mode, onComplete, onExit 
   }
 
   return (
-    <div className="kl-shell pb-20 pt-3 sm:pt-6">
-      <div className="mx-auto max-w-3xl">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`kl-chip ${isRetry ? 'kl-chip-warn' : 'kl-chip-info'}`}>
-              {isRetry ? 'Round 2 · Retry' : 'Round 1 · First pass'}
-            </span>
+    <div className="kl-shell pb-16 pt-6">
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <span className="font-medium">{isRetry ? 'Retry round' : 'Round 1'}</span>
             <span className="text-xs text-[var(--faint)]">
-              {isRetry ? 'Retries do not change your suggested grade.' : mode === 'practice' ? 'Practice · Anki stays untouched' : 'Review · rate at the end'}
+              {isRetry ? 'Retries do not change your suggested grade.' : 'Type the reading in romaji or kana.'}
             </span>
-          </div>
-          <button type="button" className="kl-btn kl-btn-ghost !px-3 !py-2 text-xs" onClick={handleExit}>
-            <X size={15} />
+          </p>
+          <button type="button" className="kl-btn kl-btn-ghost px-2.5! py-1.5! text-xs" onClick={handleExit}>
+            <X size={14} />
             Exit
           </button>
         </div>
 
-        <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
-          <span>
-            {isRetry ? 'Missed words' : 'Type the reading'}
-          </span>
+        <div className="mb-1.5 flex items-center justify-between text-xs text-[var(--faint)]">
+          <span>{isRetry ? 'Missed words' : 'Type the reading'}</span>
           <span className="tabular-nums">
             {stepNumber} / {totalSteps}
           </span>
         </div>
-        <div className="kl-progress" role="progressbar" aria-valuemin={0} aria-valuemax={totalSteps} aria-valuenow={stepNumber}>
+        <div
+          className="kl-progress"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={totalSteps}
+          aria-valuenow={stepNumber}
+        >
           <div className="kl-progress-bar" style={{ width: `${progress}%` }} />
         </div>
 
-        <div className="kl-panel mt-7 overflow-hidden px-5 py-8 sm:px-10 sm:py-11">
-          <div className="mx-auto max-w-xl text-center">
-            <p className="kl-eyebrow mb-5">{isRetry ? 'One more try' : 'How do you read this?'}</p>
-            {/* Keyed so the entrance animation replays per card without remounting the input. */}
-            <div
-              key={`${round}-${index}`}
-              className="animate-rise mb-8 flex min-h-[8.5rem] items-center justify-center sm:min-h-[11rem]"
-            >
-              <h1 className="font-jp break-words text-[clamp(4.2rem,15vw,8rem)] font-semibold leading-[1.12] tracking-tight text-[#fff9ef]">
-                {current.prompt}
-              </h1>
-            </div>
-
-            <label htmlFor="reading-input" className="sr-only">
-              Reading for {current.prompt}
-            </label>
-            <input
-              ref={inputRef}
-              id="reading-input"
-              className={`kl-input text-center ${phase === 'wrong' ? 'animate-shake' : ''}`}
-              data-state={phase === 'typing' ? undefined : phase}
-              type="text"
-              inputMode="text"
-              lang="ja"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              readOnly={phase !== 'typing'}
-              placeholder="reading..."
-              aria-describedby="typing-help"
-              onInput={(event) => handleInput(event.currentTarget.value)}
-              onKeyDown={handleKeyDown}
-            />
-
-            {phase === 'typing' && (
-              <p id="typing-help" className="mt-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-[var(--muted)]">
-                Type in romaji or kana
-                <span className="text-[var(--faint)]">·</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="kl-kbd">Enter</span> to check
-                </span>
-              </p>
-            )}
-
-            {phase === 'correct' && (
-              <div className="animate-pop mt-5 flex flex-col items-center gap-1.5" role="status" aria-live="polite">
-                <div className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--mint)]">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--mint-soft)]">
-                    <Check size={15} strokeWidth={2.5} />
-                  </span>
-                  {isRetry ? 'Got it on the retry' : 'Correct'}
-                </div>
-                <p className="font-jp-sans text-lg text-[var(--text)]">{reading}</p>
-              </div>
-            )}
+        <div className="kl-panel mt-6 px-5 py-9 text-center sm:px-10 sm:py-12">
+          <div
+            key={`${round}-${index}`}
+            className="flex min-h-[7.5rem] items-center justify-center sm:min-h-[10rem]"
+          >
+            <h1 className="font-jp break-words text-[clamp(3.75rem,14vw,7rem)] font-semibold leading-[1.1] tracking-tight">
+              {current.prompt}
+            </h1>
           </div>
 
-          {phase === 'wrong' && pending && (
-            <div
-              className="animate-rise mx-auto mt-7 max-w-2xl rounded-2xl border border-[rgba(241,142,128,0.24)] bg-[rgba(241,142,128,0.06)] p-5 text-left sm:p-6"
+          <label htmlFor="reading-input" className="sr-only">
+            Reading for {current.prompt}
+          </label>
+          <input
+            ref={inputRef}
+            id="reading-input"
+            className="kl-input mt-8 text-center"
+            data-state={phase === 'typing' ? undefined : phase}
+            type="text"
+            inputMode="text"
+            lang="ja"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            readOnly={phase !== 'typing'}
+            placeholder="Type the reading"
+            aria-describedby="typing-help"
+            onInput={(event) => handleInput(event.currentTarget.value)}
+            onKeyDown={handleKeyDown}
+          />
+
+          {phase === 'typing' && (
+            <p id="typing-help" className="mt-3 text-sm text-[var(--muted)]">
+              Romaji or kana <span className="mx-1 text-[var(--faint)]">·</span>
+              <span className="kl-kbd">Enter</span> to check
+            </p>
+          )}
+
+          {phase === 'correct' && (
+            <p
+              className="animate-in mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--good)]"
               role="status"
               aria-live="polite"
             >
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <span className="kl-chip kl-chip-bad">Not quite</span>
-                <span className="text-xs text-[var(--muted)]">
-                  {isRetry ? 'This one is finished for today.' : 'This card will come back in Round 2.'}
-                </span>
-              </div>
+              <Check size={16} strokeWidth={2.5} />
+              {isRetry ? 'Got it on the retry' : 'Correct'}
+            </p>
+          )}
 
+          {phase === 'wrong' && pending && (
+            <div
+              className="animate-in mt-8 border-t border-[var(--line)] pt-6 text-left"
+              role="status"
+              aria-live="polite"
+            >
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <p className="kl-label">Correct reading</p>
-                  <p className="font-jp-sans mt-1 text-3xl font-semibold tracking-wide text-[#fff9ef]">{reading}</p>
+                  <p className="font-jp-sans text-2xl font-semibold tracking-wide text-[var(--good)]">{reading}</p>
                 </div>
                 <div>
                   <p className="kl-label">You typed</p>
-                  <div className="mt-1">
-                    <KanaDiff typed={pending.typed} expected={reading} />
-                  </div>
+                  <KanaDiff typed={pending.typed} expected={reading} />
                 </div>
               </div>
 
               {current.meaning && (
-                <p className="mt-4 border-t border-[var(--border)] pt-4 text-sm leading-relaxed text-[var(--muted)]">
-                  <span className="font-semibold text-[var(--text)]">{current.prompt}</span>
-                  <span className="mx-2 text-[var(--faint)]">—</span>
+                <p className="mt-4 text-sm leading-relaxed text-[var(--muted)]">
+                  <span className="font-jp font-semibold text-[var(--text)]">{current.prompt}</span>
+                  <span className="mx-1.5 text-[var(--faint)]">—</span>
                   {current.meaning}
                 </p>
               )}
 
-              <div className="mt-5 flex flex-wrap items-center gap-2.5">
+              <div className="mt-5 flex flex-wrap items-center gap-2">
                 <button type="button" className="kl-btn kl-btn-primary" onClick={() => void resolveWrong(false)}>
                   Continue
-                  <span className="kl-kbd !border-black/15 !bg-black/10 !text-[var(--accent-ink)]">
+                  <span className="kl-kbd">
                     <CornerDownLeft size={12} />
                   </span>
                 </button>
@@ -371,18 +356,19 @@ export default function TypingView({ cards: mainCards, mode, onComplete, onExit 
                     <span className="kl-kbd">T</span>
                   </button>
                 )}
+                <span className="ml-auto text-xs text-[var(--faint)]">
+                  {isRetry ? 'Finished for this card.' : 'Comes back in the retry round.'}
+                </span>
               </div>
             </div>
           )}
         </div>
 
-        <div className="mt-5 flex items-center justify-between gap-3 text-xs text-[var(--faint)]">
-          <span className="inline-flex items-center gap-1.5">
-            <ArrowLeft size={13} />
-            Misses come back once, at the end.
-          </span>
-          <span className="hidden sm:inline">{current.deckName}</span>
-        </div>
+        <p className="mt-4 text-center text-xs text-[var(--faint)]">
+          {mode === 'review'
+            ? 'After typing, you rate each card and confirm before anything reaches Anki.'
+            : 'Practice mode skips ratings; nothing is sent to Anki.'}
+        </p>
       </div>
     </div>
   );

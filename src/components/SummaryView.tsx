@@ -1,4 +1,3 @@
-import { BookOpen, Check, Clock, Layers, RefreshCw, Sparkles, Target } from 'lucide-react';
 import type { SessionConfig, SessionReport } from '../types';
 
 interface Props {
@@ -12,19 +11,25 @@ function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function sendMessage(config: SessionConfig, report: SessionReport): { text: string; tone: string } {
+function sendMessage(config: SessionConfig, report: SessionReport): { text: string; bad: boolean } {
   if (config.mode === 'practice') {
-    return { text: 'Practice session complete — Anki’s schedule was not touched.', tone: 'kl-chip kl-chip-info' };
+    return { text: 'Practice session complete — Anki was not touched.', bad: false };
   }
   const send = report.send;
-  if (!send) return { text: 'Session saved locally. Ratings were not sent to Anki.', tone: 'kl-chip kl-chip-warn' };
-  if (send.skipped) return { text: 'Finished without sending ratings to Anki.', tone: 'kl-chip kl-chip-warn' };
-  if (send.demo) return { text: 'Demo session finished. Ratings stayed in this browser — nothing was sent to Anki.', tone: 'kl-chip kl-chip-info' };
+  if (!send) return { text: 'Session saved locally. Ratings were not sent to Anki.', bad: false };
+  if (send.skipped) return { text: 'Finished without sending ratings to Anki.', bad: false };
+  if (send.demo) return { text: 'Demo session finished — nothing was sent to Anki.', bad: false };
   if (send.failed > 0) {
-    return { text: `Sent ${send.succeeded} of ${send.attempted} ratings. ${send.failed} failed — check Anki before trying again.`, tone: 'kl-chip kl-chip-bad' };
+    return {
+      text: `Sent ${send.succeeded} of ${send.attempted} ratings. ${send.failed} failed — check Anki before trying again.`,
+      bad: true,
+    };
   }
-  return { text: `Sent ${send.succeeded} ratings to Anki.`, tone: 'kl-chip kl-chip-good' };
+  return { text: `Sent ${send.succeeded} ratings to Anki.`, bad: false };
 }
+
+const POOL_LABEL = { whole: 'Whole deck', 'due-today': 'Due today', 'due-tomorrow': 'Due tomorrow' } as const;
+const ORDER_LABEL = { 'weak-first': 'Weak first', shuffle: 'Shuffle', 'deck-order': 'Deck order' } as const;
 
 export default function SummaryView({ config, report, onNewSession, onOpenMistakes }: Props) {
   const { outcomes, send } = report;
@@ -36,130 +41,106 @@ export default function SummaryView({ config, report, onNewSession, onOpenMistak
   const cleanTimes = outcomes.filter((outcome) => outcome.firstTry === 'correct').map((outcome) => outcome.elapsedMs);
   const averageMs = cleanTimes.length > 0 ? cleanTimes.reduce((sum, value) => sum + value, 0) / cleanTimes.length : 0;
   const message = sendMessage(config, report);
+  const sendFailed = config.mode === 'review' && send && !send.demo && !send.skipped && send.failed > 0;
 
   return (
-    <div className="kl-shell pb-20 pt-5 sm:pt-9">
-      <div className="mx-auto max-w-4xl">
-        <div className="mb-7 text-center">
-          <div className="animate-float mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[rgba(240,182,125,0.3)] bg-[rgba(240,182,125,0.12)] text-[var(--accent-strong)]">
-            <Sparkles size={26} />
-          </div>
-          <p className="kl-eyebrow mb-2">{config.deckName}</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">Session complete</h1>
-          <div className="mt-4 flex justify-center">
-            <span className={`${message.tone} !whitespace-normal !text-center !text-xs`}>{message.text}</span>
-          </div>
-        </div>
+    <div className="kl-shell pb-16 pt-8">
+      <div className="mx-auto max-w-2xl">
+        <header>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Session complete</h1>
+          <p className={`mt-2 text-sm ${message.bad ? 'text-[var(--bad)]' : 'text-[var(--muted)]'}`}>{message.text}</p>
+          <p className="mt-1 text-xs text-[var(--faint)]">
+            {config.deckName} · {POOL_LABEL[config.source]} · {ORDER_LABEL[config.order]} · {outcomes.length} cards
+          </p>
+        </header>
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="kl-panel p-5 sm:p-6">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="kl-label !mb-0">First-try recall</span>
-              <Target size={16} className="text-[var(--mint)]" />
-            </div>
-            <p className="text-4xl font-semibold tabular-nums tracking-tight text-[var(--text)]">{accuracy}%</p>
-            <p className="mt-1.5 text-xs text-[var(--muted)]">
-              {clean} clean of {graded} graded attempt{graded === 1 ? '' : 's'}
+        <div className="kl-panel mt-6 grid grid-cols-3 divide-x divide-[var(--line)]">
+          <div className="p-4 sm:p-5">
+            <p className="text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">{accuracy}%</p>
+            <p className="mt-1 text-xs font-medium">First-try recall</p>
+            <p className="mt-0.5 text-xs text-[var(--faint)]">
+              {clean} of {graded} graded
             </p>
           </div>
-
-          <div className="kl-panel p-5 sm:p-6">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="kl-label !mb-0">Clean first tries</span>
-              <Check size={16} className="text-[var(--mint)]" />
-            </div>
-            <p className="text-4xl font-semibold tabular-nums tracking-tight text-[var(--text)]">{clean}</p>
-            <p className="mt-1.5 text-xs text-[var(--muted)]">
-              {misses.length} missed{typos.length > 0 ? ` · ${typos.length} marked typo` : ''}
+          <div className="p-4 sm:p-5">
+            <p className="text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">{clean}</p>
+            <p className="mt-1 text-xs font-medium">Clean first tries</p>
+            <p className="mt-0.5 text-xs text-[var(--faint)]">
+              {misses.length} missed{typos.length > 0 ? ` · ${typos.length} typo${typos.length === 1 ? '' : 's'}` : ''}
             </p>
           </div>
-
-          <div className="kl-panel p-5 sm:p-6">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="kl-label !mb-0">Avg. clean time</span>
-              <Clock size={16} className="text-[var(--accent)]" />
-            </div>
-            <p className="text-4xl font-semibold tabular-nums tracking-tight text-[var(--text)]">
+          <div className="p-4 sm:p-5">
+            <p className="text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
               {cleanTimes.length > 0 ? formatSeconds(averageMs) : '—'}
             </p>
-            <p className="mt-1.5 text-xs text-[var(--muted)]">Across correct first attempts</p>
-          </div>
-
-          <div className="kl-panel p-5 sm:p-6">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="kl-label !mb-0">Cards</span>
-              <Layers size={16} className="text-[var(--sky)]" />
-            </div>
-            <p className="text-4xl font-semibold tabular-nums tracking-tight text-[var(--text)]">{outcomes.length}</p>
-            <p className="mt-1.5 text-xs text-[var(--muted)]">
-              {config.source === 'whole' ? 'Whole deck' : config.source === 'due-today' ? 'Due today' : 'Due tomorrow'}
-              {' · '}
-              {config.order === 'weak-first' ? 'Weak first' : config.order === 'deck-order' ? 'Deck order' : 'Shuffle'}
-            </p>
+            <p className="mt-1 text-xs font-medium">Avg. clean time</p>
+            <p className="mt-0.5 text-xs text-[var(--faint)]">Per correct first try</p>
           </div>
         </div>
 
-        <div className="kl-panel mt-4 p-5 sm:p-7">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="kl-eyebrow mb-1">Worth another look</p>
-              <h2 className="text-lg font-semibold text-[var(--text)]">
-                {misses.length > 0 ? `${misses.length} word${misses.length === 1 ? '' : 's'} missed on the first try` : 'Clean run — no misses'}
-              </h2>
-            </div>
+        <section className="kl-panel mt-4 p-5 sm:p-6" aria-label="Words to review">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <h2 className="text-base font-semibold">
+              {misses.length > 0 ? `Missed on the first try (${misses.length})` : 'Clean run'}
+            </h2>
             {typos.length > 0 && (
-              <span className="kl-chip kl-chip-warn">{typos.length} typo{typos.length === 1 ? '' : 's'} excluded from stats</span>
+              <span className="text-xs text-[var(--faint)]">
+                {typos.length} typo{typos.length === 1 ? '' : 's'} not counted as misses
+              </span>
             )}
           </div>
 
           {misses.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] px-5 py-8 text-center">
-              <p className="text-sm text-[var(--muted)]">
-                {clean > 0
-                  ? 'Every graded card came back correct on the first attempt. These will drift down the weak list as you keep hitting them.'
-                  : 'No graded cards in this session yet. Try a few more cards.'}
-              </p>
-            </div>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
+              {clean > 0
+                ? 'Every graded card came back correct on the first try.'
+                : 'No graded cards in this session yet.'}
+            </p>
           ) : (
-            <ul className="grid gap-2.5 sm:grid-cols-2">
+            <ul className="mt-4 space-y-4">
               {misses.map((outcome) => (
-                <li key={outcome.card.cardId} className="kl-panel-soft flex items-start gap-3 p-4">
+                <li key={outcome.card.cardId} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-baseline gap-x-2.5">
-                      <span className="font-jp text-2xl font-semibold text-[var(--text)]">{outcome.card.prompt}</span>
-                      <span className="font-jp-sans text-base font-semibold text-[var(--mint)]">{outcome.card.accepted[0]}</span>
+                      <span className="font-jp text-xl font-semibold">{outcome.card.prompt}</span>
+                      <span className="font-jp-sans text-sm font-semibold text-[var(--good)]">
+                        {outcome.card.accepted[0]}
+                      </span>
                     </div>
                     {outcome.card.meaning && (
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">{outcome.card.meaning}</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">{outcome.card.meaning}</p>
                     )}
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {outcome.typed && <span className="kl-chip kl-chip-bad">You typed {outcome.typed}</span>}
-                      {outcome.retry && (
-                        <span className={`kl-chip ${outcome.retry === 'correct' ? 'kl-chip-good' : 'kl-chip-bad'}`}>
-                          Retry {outcome.retry === 'correct' ? 'correct' : 'missed'}
-                        </span>
-                      )}
-                    </div>
+                  </div>
+                  <div className="shrink-0 text-right text-xs leading-relaxed">
+                    {outcome.typed && (
+                      <p className="text-[var(--bad)]">
+                        You typed <span className="font-jp-sans">{outcome.typed}</span>
+                      </p>
+                    )}
+                    {outcome.retry && (
+                      <p className={outcome.retry === 'correct' ? 'text-[var(--good)]' : 'text-[var(--faint)]'}>
+                        Retry {outcome.retry === 'correct' ? 'correct' : 'missed'}
+                      </p>
+                    )}
                   </div>
                 </li>
               ))}
             </ul>
           )}
 
-          {config.mode === 'review' && send && !send.demo && !send.skipped && send.failed > 0 && (
-            <p className="mt-4 text-xs leading-relaxed text-[var(--danger)]">
-              Some ratings were rejected by Anki. Open Anki to check that the cards still exist, then retry from a new session or grade them in Anki.
+          {sendFailed && (
+            <p className="mt-4 text-xs leading-relaxed text-[var(--bad)]">
+              Some ratings were rejected by Anki. Check that the cards still exist in Anki, then grade them there or
+              retry in a new session.
             </p>
           )}
-        </div>
+        </section>
 
-        <div className="mt-6 flex flex-col justify-center gap-2.5 sm:flex-row">
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row">
           <button type="button" className="kl-btn kl-btn-primary kl-btn-lg" onClick={onNewSession}>
-            <RefreshCw size={17} />
             Start another session
           </button>
           <button type="button" className="kl-btn kl-btn-lg" onClick={onOpenMistakes}>
-            <BookOpen size={17} />
             Open mistake book
           </button>
         </div>

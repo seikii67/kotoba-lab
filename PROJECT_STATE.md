@@ -1,7 +1,7 @@
 # kotoba-lab: Project State
 
 ## Current Status
-- **Status:** `active` (v1 implemented, tested and committed)
+- **Status:** `active` (v1 + flat paper redesign implemented, tested and committed)
 
 ## 1. Goal & Stack
 - **Goal:** Localhost desktop study app: TangoType-style Anki reading practice (type reading → retry misses) with mistake-aware weak-first ordering and optional swipe ratings sent back to Anki only after explicit confirmation.
@@ -34,9 +34,10 @@
 - TypingView must keep the `<input>` DOM node stable across cards (animation key lives on the prompt wrapper only, never the panel) so `wanakana.bind` survives; keep `readOnly` toggling on the same element.
 - Grammar note types (e.g. deck `gram`, "A Dictionary of Japanese Grammar") are intentionally not typable: `Grammar Point` kana is not a reading; mapping shows reading "— None —" and Start shows an error alert.
 - Real Mining deck (live check): 18,317 unsuspended / 1,242 due today / 62 due tomorrow; note type `MLapis` → `Expression` / `ExpressionFurigana` / `MainDefinition` (ExpressionReading is empty).
-- UI copy and theme: dark warm study desk palette in `src/index.css`; mobile-first responsive up to 1366px desktop layout.
+- UI copy and theme: flat warm "paper" light theme in `src/index.css` (`--bg: #f4f1e9`, `--surface: #fffdf8`, ink text `#211f1a`, vermilion accent `#b0431c`, hairline borders, `.kl-panel` = border + radius, no gradients/shadows/blur); mobile-first responsive up to 1366px desktop layout.
+- CSS classes `.kl-chip*`, `.kl-eyebrow`, `.kl-panel-soft`, `.kl-divider`, `.animate-rise/pop/shake/float` were removed in the redesign; don't reference them.
 
 ## 5. Last Session & Next Steps
-- **Last done (2026-12-26):** Built the full app; verified 29 unit tests + production build; browser-tested demo deck full review flow (romaji typing, auto-check, wrong + diff, typo escape, retry round, drag/swipe + keys + buttons + Previous, confirm list, demo send), zero-miss "Finish without sending" path, mock practice mode (no rating, 4-card pool), mistake book (sorting, weak/steady/typo stats, search), live Anki read-only setup (counts, MLapis mapping, practice session on Mining with 主張/朝食, Exit confirm) and grammar deck rejected as not typable. Fixed Wanakana binding loss (remount key) and grammar mis-mapping; added favicon.
-- **Next:** User tries it at http://127.0.0.1:5173 with their own Anki; no follow-ups planned for v1.
+- **Last done (2026-12-26):** Redesigned UI to flat paper theme (light palette, hairline panels, plain segmented controls, divided lists, compact "Study desk" settings grid + "Your desk" stats panel, plain text nav, one-line footer); removed glow/gradient/chip/eyebrow/float slop. Verified 29 unit tests + production build; browser-tested demo deck full review flow (romaji typing, miss + diff, typo `T`, retry round, drag/swipe with overflow-clip fix, keys/buttons, Previous, confirm list, demo send, summary), mock practice mode (4 cards, no rating), mistake book, and viewport widths 566px/1366px with zero console errors.
+- **Next:** User tries it at http://127.0.0.1:5173 with their own Anki; no follow-ups planned.
 - **Known issues:** None known. Demo-deck typing history exists only in the browser profile used for testing (IndexedDB `kotoba-lab`); real Anki schedules were not modified during testing.
