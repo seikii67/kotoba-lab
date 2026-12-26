@@ -78,6 +78,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     prefsRef.current.count && COUNTS.includes(prefsRef.current.count) ? prefsRef.current.count : 10,
   );
   const [mode, setMode] = useState<StudyMode>(prefsRef.current.mode ?? 'review');
+  const [autoPlayAudio, setAutoPlayAudio] = useState<boolean>(prefsRef.current.autoPlayAudio ?? true);
 
   const [counts, setCounts] = useState<Partial<Record<CardSource, number>> | null>(null);
   const [poolLoading, setPoolLoading] = useState(false);
@@ -231,11 +232,11 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
   /* ---------- Persisted prefs ---------- */
 
   useEffect(() => {
-    const prefs = { backend, deckName, source, order, count, mode };
+    const prefs = { backend, deckName, source, order, count, mode, autoPlayAudio };
     // Do not overwrite a saved real deck name with the mock deck name.
     if (backend === 'mock' && prefsRef.current.deckName) prefs.deckName = prefsRef.current.deckName;
     savePrefs(prefs);
-  }, [backend, deckName, source, order, count, mode]);
+  }, [backend, deckName, source, order, count, mode, autoPlayAudio]);
 
   /* ---------- Mapping edits ---------- */
 
@@ -280,7 +281,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     setStartError(null);
     const mappings: MappingsMap = { ...mappingsRef.current };
     for (const entry of models) mappings[mappingKey(deckName, entry.modelName)] = entry.mapping;
-    const config: SessionConfig = { backend, deckName, source, order, count, mode, mappings };
+    const config: SessionConfig = { backend, deckName, source, order, count, mode, autoPlayAudio, mappings };
     const error = await onStart(config);
     if (error) setStartError(error);
   }
@@ -301,11 +302,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     <div className="kl-shell pb-16 pt-8 sm:pt-10">
       <header className="mb-8 max-w-2xl">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Study desk</h1>
-        <p className="mt-2 text-sm leading-relaxed text-[var(--muted)] sm:text-[0.95rem]">
-          Type the readings of your Anki cards. Misses come back once, and ratings only reach Anki after you confirm.
-        </p>
       </header>
-
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <section className="kl-panel p-5 sm:p-7" aria-label="Build a session">
           <h2 className="mb-6 text-base font-semibold">New session</h2>
@@ -494,6 +491,34 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                       : 'Type only. No rating screen, and nothing is sent to Anki.'}
                   </p>
                 </div>
+
+                {/* Autoplay audio */}
+                <span id="autoplay-label" className={labelCell}>
+                  Autoplay audio
+                </span>
+                <div>
+                  <div className="kl-seg w-full sm:w-auto sm:justify-self-start" role="group" aria-labelledby="autoplay-label">
+                    <button
+                      type="button"
+                      className="kl-seg-btn flex-1 sm:flex-none"
+                      aria-pressed={autoPlayAudio}
+                      onClick={() => setAutoPlayAudio(true)}
+                    >
+                      On
+                    </button>
+                    <button
+                      type="button"
+                      className="kl-seg-btn flex-1 sm:flex-none"
+                      aria-pressed={!autoPlayAudio}
+                      onClick={() => setAutoPlayAudio(false)}
+                    >
+                      Off
+                    </button>
+                  </div>
+                  <p className={hint}>
+                    Play word audio automatically after a wrong attempt and when the result card appears.
+                  </p>
+                </div>
               </>
             )}
           </div>
@@ -643,13 +668,13 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                         </select>
                       </label>
                       <label className="block">
-                        <span className="kl-label">Meaning (optional)</span>
+                        <span className="kl-label">Meaning</span>
                         <select
                           className="kl-select"
                           value={entry.mapping.meaning}
                           onChange={(event) => updateMapping(entry.modelName, { meaning: event.target.value })}
                         >
-                          <option value="">None</option>
+                          <option value="">None — fetch from Jisho</option>
                           {entry.fields.map((name) => (
                             <option key={name} value={name}>
                               {name}

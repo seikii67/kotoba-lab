@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import type { CardOutcome, SessionConfig, SessionReport, StudyCard } from './types';
 import { getDeckSource } from './lib/anki';
+import { playWordAudio } from './lib/audio';
 import { getAllStats } from './lib/db';
 import { buildSessionCards } from './lib/session';
 import SetupView from './components/SetupView';
@@ -35,6 +36,14 @@ export default function App() {
   const [outcomes, setOutcomes] = useState<CardOutcome[]>([]);
   const [report, setReport] = useState<SessionReport | null>(null);
   const [building, setBuilding] = useState(false);
+
+  const playAudio = useCallback(
+    async (files: string[], fallbackText?: string) => {
+      if (!config) return;
+      await playWordAudio(config.backend, files, fallbackText);
+    },
+    [config],
+  );
 
   const startSession = useCallback(async (nextConfig: SessionConfig): Promise<string | null> => {
     setBuilding(true);
@@ -158,8 +167,10 @@ export default function App() {
             key={cards[0]?.cardId ?? 'session'}
             cards={cards}
             mode={config.mode}
+            autoPlayAudio={config.autoPlayAudio}
             onComplete={handleTypingComplete}
             onExit={goDesk}
+            playAudio={(files: string[], fallbackText?: string) => playAudio(files, fallbackText)}
           />
         )}
 

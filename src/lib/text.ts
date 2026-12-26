@@ -57,14 +57,113 @@ export function stripHtml(raw: string | null | undefined): string {
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Clean, compact meaning text for cards and the mistake book. */
-export function meaningPreview(raw: string | null | undefined, max = 180): string {
-  const text = stripHtml(raw);
-  if (!text) return '';
-  const lines = text
+const VOID_TAGS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
+
+function isDroppedTag(attrs: string): boolean {
+  return (
+    /data-sc-class\s*=\s*["'][^"']*\btag\b[^"']*["']/i.test(attrs) ||
+    /data-sc-content\s*=\s*["'](?:part-of-speech-info|attribution)["']/i.test(attrs) ||
+    /\bclass\s*=\s*["'][^"']*\b(?:tag|part-of-speech(?:-info)?|yomitan-glossary-attribution)\b[^"']*["']/i.test(attrs)
+  );
+}
+
+/** Drop elements that carry POS/grammar tags or dictionary attribution, keeping their siblings. */
+function removeTaggedElements(html: string): string {
+  const tagPattern = /<(\/?)([a-zA-Z][\w:-]*)([^>]*)>/g;
+  const stack: { name: string; drop: boolean }[] = [];
+  let output = '';
+  let last = 0;
+  let dropDepth = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tagPattern.exec(html))) {
+    const closing = match[1] === '/';
+    const name = match[2].toLowerCase();
+    const attrs = match[3] ?? '';
+    const selfClosing = /\/\s*>$/.test(match[0]) || VOID_TAGS.has(name);
+
+    if (closing) {
+      const wasOpen = dropDepth === 0;
+      const index = stack.map((entry) => entry.name).lastIndexOf(name);
+      if (index >= 0) {
+        const removed = stack.splice(index);
+        for (const entry of removed) if (entry.drop) dropDepth -= 1;
+        if (dropDepth < 0) dropDepth = 0;
+      }
+      if (wasOpen) {
+        output += html.slice(last, match.index);
+        if (dropDepth === 0) output += match[0];
+      }
+      last = tagPattern.lastIndex;
+      continue;
+    }
+
+    const drop = isDroppedTag(attrs);
+    if (dropDepth === 0) output += html.slice(last, match.index);
+    if (!selfClosing) stack.push({ name, drop });
+    if (drop && !selfClosing) dropDepth += 1;
+    else if (dropDepth === 0) output += match[0];
+    last = tagPattern.lastIndex;
+  }
+
+  if (dropDepth === 0) output += html.slice(last);
+  return output;
+}
+
+function cleanLines(html: string): string[] {
+  return decodeEntities(
+    html
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(div|p|li|tr|h[1-6]|ul|ol|section|article|blockquote|dd|dt)>/gi, '\n')
+      .replace(/<[^>]+>/g, ''),
+  )
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t\f\v\u00a0]+/g, ' ')
     .split('\n')
-    .map((line) => line.replace(/^[•\-*]\s*/, '').trim())
+    .map((line) => line.trim())
     .filter(Boolean);
+}
+
+/**
+ * Pull plain glosses out of a Yomitan/Anki meaning field. List-based glossary
+ * HTML yields one gloss per <li>; POS tags and attribution blocks are stripped.
+ */
+export function extractGlossary(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const html = String(raw).replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  const cleaned = removeTaggedElements(html);
+
+  const items: string[] = [];
+  const liPattern = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = liPattern.exec(cleaned))) {
+    const item = cleanLines(match[1]).join(' ').replace(/\s+/g, ' ').trim();
+    if (item) items.push(item);
+  }
+  if (items.length > 0) return items;
+
+  return cleanLines(cleaned).map((line) => line.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean);
+}
+
+/** Clean, compact plain-definition text for cards and the mistake book. */
+export function meaningPreview(raw: string | null | undefined, max = 180): string {
+  const lines = extractGlossary(raw);
+  if (lines.length === 0) return '';
   const joined = lines.slice(0, 4).join(' · ');
   const chars = Array.from(joined);
   if (chars.length <= max) return joined;
@@ -102,28 +201,103 @@ function normalizeReadingPart(part: string): string | null {
   return isHiraganaReading(normalized) ? normalized : null;
 }
 
+const KANA_RUN_END = /[ぁ-ゖー]+$/;
+const KANA_RUN_START = /^[ぁ-ゖー]+/;
+const ALTERNATIVE_SPLIT = /[|｜/／、,，;；]+/;
+
+/**
+ * Rebuild a full reading from ruby-style furigana such as 縋[すが]る or
+ * 布団干し[ふとんほし]. The bracket annotates the kanji run just before it;
+ * surrounding kana (okurigana) is kept and put back around the reading.
+ * A bracket that closes the group (no trailing text) covers the whole
+ * segment, so its reading may already include the surrounding kana.
+ */
+function applyRuby(segment: string, reading: string, coversEnd: boolean): string {
+  if (!segment) return reading;
+  const trail = segment.match(KANA_RUN_END)?.[0] ?? '';
+  const head = segment.slice(0, segment.length - trail.length);
+  const lead = head.match(KANA_RUN_START)?.[0] ?? '';
+  const base = head.slice(lead.length);
+  if (!base) return reading;
+  let result = reading;
+  if (lead && !(coversEnd && reading.startsWith(lead))) result = lead + result;
+  if (trail && !(coversEnd && reading.endsWith(trail))) result += trail;
+  return result;
+}
+
+function splitOutsideBrackets(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of text) {
+    if (ch === '[') depth += 1;
+    if (ch === ']') depth = Math.max(0, depth - 1);
+    if (depth === 0 && ALTERNATIVE_SPLIT.test(ch)) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  parts.push(current);
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+function reconstructRuby(group: string): string[] {
+  const brackets: { before: string; alternatives: string[] }[] = [];
+  const regex = /\[([^\]]+)\]/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(group))) {
+    const alternatives = match[1]
+      .split(ALTERNATIVE_SPLIT)
+      .map((part) => normalizeReadingPart(part))
+      .filter((part): part is string => Boolean(part));
+    if (alternatives.length === 0) return [];
+    brackets.push({ before: group.slice(last, match.index), alternatives });
+    last = regex.lastIndex;
+  }
+  if (brackets.length === 0) return [];
+
+  const tail = group.slice(last);
+  let candidates = [''];
+  brackets.forEach((bracket, index) => {
+    const coversEnd = index === brackets.length - 1 && tail === '';
+    candidates = candidates.flatMap((prefix) =>
+      bracket.alternatives.map((reading) => prefix + applyRuby(bracket.before, reading, coversEnd)),
+    );
+  });
+  return candidates.map((candidate) => candidate + tail);
+}
+
 /**
  * Pull accepted readings out of a reading or furigana field.
  *
- * Handles plain readings ("せいせき"), Yomitan-style furigana ("成績[せいせき]"),
- * romaji fields ("seiseki"), and alternatives separated by commas/slashes.
- * Returns an empty array for fields that are not readings at all.
+ * Handles plain readings ("せいせき"), Yomitan-style furigana ("成績[せいせき]"
+ * and ruby per kanji like "縋[すが]る" → "すがる"), romaji fields ("seiseki"),
+ * and alternatives separated by commas/slashes. Returns an empty array for
+ * fields that are not readings at all.
  */
 export function extractReadings(raw: string | null | undefined): string[] {
-  const text = stripHtml(raw);
+  const text = stripHtml(raw)
+    .replace(/\[sound:[^\]]*\]/gi, '')
+    .trim();
   if (!text) return [];
-
-  const bracketed = [...text.matchAll(/\[([^\]]+)\]/g)].map((match) => match[1]).join('|');
-  const source = bracketed || text;
-  const parts = source.split(/[|｜/／、,，;；]+/);
 
   const seen = new Set<string>();
   const readings: string[] = [];
-  for (const part of parts) {
-    const normalized = normalizeReadingPart(part);
-    if (normalized && !seen.has(normalized)) {
-      seen.add(normalized);
-      readings.push(normalized);
+  const push = (value: string | null) => {
+    if (value && !seen.has(value)) {
+      seen.add(value);
+      readings.push(value);
+    }
+  };
+
+  for (const group of splitOutsideBrackets(text)) {
+    if (group.includes('[')) {
+      for (const candidate of reconstructRuby(group)) push(normalizeReadingPart(candidate));
+    } else {
+      push(normalizeReadingPart(group));
     }
   }
   return readings;

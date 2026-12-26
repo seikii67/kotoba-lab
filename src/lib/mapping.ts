@@ -178,6 +178,23 @@ export function validateSavedMapping(
   return mapping;
 }
 
+const WORD_AUDIO_HINT = /audio|sound|voice|expression|word|term|vocab|pronunciation|reading/i;
+const NOT_WORD_AUDIO_HINT = /sentence|example|例文/i;
+
+/** Word audio from `[sound:…]` tags, preferring dedicated word/expression audio fields. */
+export function extractAudioFiles(card: AnkiCardInfo): string[] {
+  const preferred: string[] = [];
+  const other: string[] = [];
+  for (const [name, field] of Object.entries(card.fields)) {
+    const raw = field?.value ?? '';
+    if (!raw || NOT_WORD_AUDIO_HINT.test(name)) continue;
+    const files = [...raw.matchAll(/\[sound:([^\]]+)\]/gi)].map((match) => match[1].trim()).filter(Boolean);
+    if (files.length === 0) continue;
+    (WORD_AUDIO_HINT.test(name) ? preferred : other).push(...files);
+  }
+  return [...new Set([...preferred, ...other])];
+}
+
 export function cardToStudyCard(card: AnkiCardInfo, mapping: FieldMapping): StudyCard | null {
   if (!mapping.expression || !mapping.reading) return null;
   const prompt = stripHtml(rawValue(card, mapping.expression)).replace(/\s+/g, ' ').trim();
@@ -202,6 +219,7 @@ export function cardToStudyCard(card: AnkiCardInfo, mapping: FieldMapping): Stud
     prompt,
     accepted: plausible,
     meaning,
+    audio: extractAudioFiles(card),
   };
 }
 

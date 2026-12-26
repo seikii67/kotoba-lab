@@ -1,6 +1,7 @@
 import type { DeckSource, OrderMode, SessionConfig, StatRecord, StudyCard } from '../types';
 import { cardToStudyCard, inferMapping, mappingKey } from './mapping';
-import { isSteady, isWeak, weaknessScore } from './grade';
+import { fillMissingMeanings } from './dictionary';
+import { isSteady, isWeak, lastAttemptVerdict, weaknessScore, type AttemptVerdict } from './grade';
 
 export type Rng = () => number;
 
@@ -56,15 +57,26 @@ export function orderCandidates(
   return [...weak.map((entry) => entry.id), ...shuffle(rest, rng)];
 }
 
-/** Stats sorted for the mistake book: needs-work first, then most recently seen. */
-export function sortStatsForBook(stats: StatRecord[], now: number): StatRecord[] {
-  return [...stats].sort((a, b) => {
-    const aWeak = isWeak(a);
-    const bWeak = isWeak(b);
-    if (aWeak !== bWeak) return aWeak ? -1 : 1;
-    if (aWeak && bWeak) return weaknessScore(b, now) - weaknessScore(a, now) || b.misses - a.misses;
-    return b.updatedAt - a.updatedAt;
-  });
+export type BookSort = 'weak-first' | 'failed-first' | 'passed-first';
+
+function compareWeakFirst(a: StatRecord, b: StatRecord, now: number): number {
+  const aWeak = isWeak(a);
+  const bWeak = isWeak(b);
+  if (aWeak !== bWeak) return aWeak ? -1 : 1;
+  if (aWeak && bWeak) return weaknessScore(b, now) - weaknessScore(a, now) || b.misses - a.misses;
+  return b.updatedAt - a.updatedAt;
+}
+
+/** Stats sorted for the mistake book: weak or a chosen pass/fail verdict first, then most recently seen. */
+export function sortStatsForBook(stats: StatRecord[], now: number, sort: BookSort = 'weak-first'): StatRecord[] {
+  if (sort === 'weak-first') return [...stats].sort((a, b) => compareWeakFirst(a, b, now));
+  const preferred: AttemptVerdict = sort === 'failed-first' ? 'fail' : 'pass';
+  const rank = (stat: StatRecord) => {
+    const verdict = lastAttemptVerdict(stat);
+    if (verdict === preferred) return 0;
+    return verdict === null ? 2 : 1;
+  };
+  return [...stats].sort((a, b) => rank(a) - rank(b) || compareWeakFirst(a, b, now));
 }
 
 /**
@@ -118,5 +130,5 @@ export async function buildSessionCards(
     }
   }
 
-  return cards;
+  return fillMissingMeanings(cards);
 }

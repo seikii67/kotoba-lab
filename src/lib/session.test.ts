@@ -3,7 +3,7 @@ import { MOCK_DECK_NAME, mockDeckSource } from '../data/mockDeck';
 import type { SessionConfig, StatRecord } from '../types';
 import { applyAttempt } from './grade';
 import { buildAnkiQuery } from './anki';
-import { buildSessionCards, orderCandidates, pickEvenly } from './session';
+import { buildSessionCards, orderCandidates, pickEvenly, sortStatsForBook } from './session';
 
 const baseConfig: SessionConfig = {
   backend: 'mock',
@@ -12,6 +12,7 @@ const baseConfig: SessionConfig = {
   order: 'weak-first',
   count: 5,
   mode: 'review',
+  autoPlayAudio: true,
   mappings: {},
 };
 
@@ -24,6 +25,7 @@ function weakStat(cardId: number, now: number): StatRecord {
     prompt: 'x',
     accepted: ['x'],
     meaning: '',
+    audio: [],
   };
   return applyAttempt(undefined, card, { firstTry: 'miss', elapsedMs: 1000, now });
 }
@@ -64,7 +66,7 @@ describe('buildSessionCards with the mock deck', () => {
 
   it('returns every typable mock card and skips the kana-only one when asked for more than exist', async () => {
     const cards = await buildSessionCards(mockDeckSource, { ...baseConfig, count: 50, order: 'deck-order' }, []);
-    expect(cards).toHaveLength(18);
+    expect(cards).toHaveLength(20);
     expect(cards.every((card) => card.accepted[0] !== card.prompt)).toBe(true);
   });
 
@@ -94,5 +96,27 @@ describe('buildAnkiQuery', () => {
 
   it('escapes quotes in deck names', () => {
     expect(buildAnkiQuery('My "Hard" Deck', 'whole')).toBe('deck:"My \\"Hard\\" Deck" -is:suspended');
+  });
+});
+
+describe('sortStatsForBook', () => {
+  it('orders by the chosen pass/fail verdict', () => {
+    const now = Date.now();
+    const base = {
+      cardId: 1,
+      noteId: 1,
+      deckName: MOCK_DECK_NAME,
+      modelName: 'Mock MLapis',
+      prompt: 'x',
+      accepted: ['x'],
+      meaning: '',
+      audio: [],
+    };
+    const passed = applyAttempt(undefined, base, { firstTry: 'correct', elapsedMs: 1000, now });
+    const failed = applyAttempt(undefined, { ...base, cardId: 2 }, { firstTry: 'miss', elapsedMs: 1000, now });
+
+    expect(sortStatsForBook([passed, failed], now, 'weak-first').map((s) => s.cardId)).toEqual([2, 1]);
+    expect(sortStatsForBook([passed, failed], now, 'failed-first').map((s) => s.cardId)).toEqual([2, 1]);
+    expect(sortStatsForBook([passed, failed], now, 'passed-first').map((s) => s.cardId)).toEqual([1, 2]);
   });
 });

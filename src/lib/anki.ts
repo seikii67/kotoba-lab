@@ -79,9 +79,20 @@ function mapRawCard(raw: RawAnkiCard): AnkiCardInfo {
   };
 }
 
+function audioMime(filename: string): string {
+  const ext = filename.toLowerCase().split('.').pop() ?? '';
+  if (ext === 'mp3') return 'audio/mpeg';
+  if (ext === 'wav') return 'audio/wav';
+  if (ext === 'ogg' || ext === 'oga' || ext === 'opus') return 'audio/ogg';
+  if (ext === 'm4a' || ext === 'mp4' || ext === 'aac') return 'audio/mp4';
+  if (ext === 'flac') return 'audio/flac';
+  return 'application/octet-stream';
+}
+
 class AnkiDeckSource implements DeckSource {
   readonly backend = 'anki' as const;
   private cardIdCache = new Map<string, number[]>();
+  private mediaUrls = new Map<string, string>();
 
   clearCache(): void {
     this.cardIdCache.clear();
@@ -122,6 +133,23 @@ class AnkiDeckSource implements DeckSource {
     const result = await ankiRequest<boolean[]>('answerCards', { answers: ratings });
     this.cardIdCache.clear();
     return Array.isArray(result) ? result.map(Boolean) : ratings.map(() => false);
+  }
+
+  async getMediaUrl(filename: string): Promise<string | null> {
+    const cached = this.mediaUrls.get(filename);
+    if (cached) return cached;
+    try {
+      const data = await ankiRequest<string | false>('retrieveMediaFile', { filename });
+      if (!data) return null;
+      const binary = atob(data);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      const url = URL.createObjectURL(new Blob([bytes], { type: audioMime(filename) }));
+      this.mediaUrls.set(filename, url);
+      return url;
+    } catch {
+      return null;
+    }
   }
 }
 

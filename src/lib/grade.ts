@@ -26,6 +26,8 @@ export function localDateKey(timestamp: number): string {
   return `${year}-${month}-${day}`;
 }
 
+export type AttemptVerdict = 'pass' | 'fail';
+
 function blankStat(card: StudyCard, now: number): StatRecord {
   return {
     cardId: card.cardId,
@@ -39,6 +41,8 @@ function blankStat(card: StudyCard, now: number): StatRecord {
     totalMs: 0,
     currentCleanStreak: 0,
     lastCleanDates: [],
+    audio: [...(card.audio ?? [])],
+    lastResult: null,
     lastAttemptAt: null,
     lastMissAt: null,
     updatedAt: now,
@@ -64,6 +68,7 @@ export function applyAttempt(existing: StatRecord | undefined, card: StudyCard, 
     prompt: card.prompt,
     reading: card.accepted[0] ?? '',
     meaning: card.meaning,
+    audio: card.audio?.length ? [...card.audio] : [...(base.audio ?? [])],
     updatedAt: input.now,
   };
 
@@ -81,14 +86,30 @@ export function applyAttempt(existing: StatRecord | undefined, card: StudyCard, 
     const date = localDateKey(input.now);
     const dates = [...base.lastCleanDates.filter((entry) => entry !== date), date].slice(-6);
     next.lastCleanDates = dates;
+    next.lastResult = 'pass';
   } else {
     next.misses = base.misses + 1;
     next.currentCleanStreak = 0;
     next.lastCleanDates = [];
     next.lastMissAt = input.now;
+    next.lastResult = 'fail';
   }
 
   return next;
+}
+
+/** Result of the latest graded first attempt; typos don't change it. */
+export function lastAttemptVerdict(stat: StatRecord): AttemptVerdict | null {
+  if (stat.lastResult === 'pass' || stat.lastResult === 'fail') return stat.lastResult;
+  // Records saved before lastResult existed: infer from the timestamps.
+  if (stat.attempts === 0 || stat.lastAttemptAt === null) return null;
+  if (stat.lastMissAt !== null && stat.lastMissAt >= stat.lastAttemptAt) return 'fail';
+  return 'pass';
+}
+
+/** Mistake-book shortcut: passed words become Good, failed words Again. */
+export function verdictEase(verdict: AttemptVerdict): Ease {
+  return verdict === 'pass' ? 3 : 1;
 }
 
 /** Steady = three clean first tries in a row, spread across at least two days. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CardOutcome, StudyCard } from '../types';
-import { applyAttempt, isSteady, isWeak, suggestEase, weaknessScore } from './grade';
+import type { CardOutcome, StatRecord, StudyCard } from '../types';
+import { applyAttempt, isSteady, isWeak, lastAttemptVerdict, suggestEase, verdictEase, weaknessScore } from './grade';
 
 const card: StudyCard = {
   cardId: 1,
@@ -10,6 +10,7 @@ const card: StudyCard = {
   prompt: '成績',
   accepted: ['せいせき'],
   meaning: 'grades',
+  audio: [],
 };
 
 const day = 86_400_000;
@@ -98,5 +99,47 @@ describe('weaknessScore', () => {
     recent.lastMissAt = now - day;
     const old = applyAttempt(undefined, card, { firstTry: 'miss', elapsedMs: 1000, now: now - 30 * day });
     expect(weaknessScore(recent, now)).toBeGreaterThan(weaknessScore(old, now));
+  });
+});
+
+describe('lastAttemptVerdict and verdictEase', () => {
+  const start = new Date(2026, 0, 10, 12).getTime();
+
+  it('infers pass/fail from attempts and maps to Good/Again', () => {
+    const passed = applyAttempt(undefined, card, { firstTry: 'correct', elapsedMs: 1000, now: start });
+    expect(lastAttemptVerdict(passed)).toBe('pass');
+    expect(verdictEase('pass')).toBe(3);
+
+    const failed = applyAttempt(passed, card, { firstTry: 'miss', elapsedMs: 1000, now: start + day });
+    expect(lastAttemptVerdict(failed)).toBe('fail');
+    expect(verdictEase('fail')).toBe(1);
+
+    // A typo does not change the latest graded verdict.
+    const withTypo = applyAttempt(failed, card, { firstTry: 'typo', elapsedMs: 500, now: start + 2 * day });
+    expect(lastAttemptVerdict(withTypo)).toBe('fail');
+  });
+
+  it('returns null for untracked cards', () => {
+    expect(lastAttemptVerdict(applyAttempt(undefined, card, { firstTry: 'correct', elapsedMs: 1000, now: start }))).toBe(
+      'pass',
+    );
+    const untracked: StatRecord = {
+      cardId: 9,
+      deckName: 'Test',
+      prompt: 'x',
+      reading: 'x',
+      meaning: '',
+      attempts: 0,
+      misses: 0,
+      typoCount: 0,
+      totalMs: 0,
+      currentCleanStreak: 0,
+      lastCleanDates: [],
+      lastResult: null,
+      lastAttemptAt: null,
+      lastMissAt: null,
+      updatedAt: start,
+    };
+    expect(lastAttemptVerdict(untracked)).toBeNull();
   });
 });

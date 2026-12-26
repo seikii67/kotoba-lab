@@ -10,6 +10,7 @@ export interface SavedPrefs {
   order: OrderMode;
   count: number;
   mode: StudyMode;
+  autoPlayAudio: boolean;
 }
 
 const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
@@ -63,6 +64,8 @@ export function loadPrefs(): Partial<SavedPrefs> {
     if (ORDERS.includes(parsed.order as OrderMode)) prefs.order = parsed.order as OrderMode;
     if (typeof parsed.count === 'number' && Number.isFinite(parsed.count)) prefs.count = parsed.count;
     if (MODES.includes(parsed.mode as StudyMode)) prefs.mode = parsed.mode as StudyMode;
+    // Autoplay defaults to on, including for prefs saved before the setting existed.
+    prefs.autoPlayAudio = typeof parsed.autoPlayAudio === 'boolean' ? parsed.autoPlayAudio : true;
     return prefs;
   } catch {
     return {};

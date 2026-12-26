@@ -38,6 +38,15 @@ describe('extractReadings', () => {
     expect(extractReadings('成績[せいせき|セイセキ]')).toEqual(['せいせき']);
   });
 
+  it('keeps trailing okurigana for whole-word readings', () => {
+    expect(extractReadings('近寄[ちかよ]る')).toEqual(['ちかよる']);
+    expect(extractReadings('晴[は]れて')).toEqual(['はれて']);
+    expect(extractReadings('履く[はく]')).toEqual(['はく']);
+    expect(extractReadings('縋[すが]る')).toEqual(['すがる']);
+    // A bracket closing the group covers the whole segment when the reading already carries the okurigana.
+    expect(extractReadings('成績[せいせき]')).toEqual(['せいせき']);
+  });
+
   it('rejects fields that are not readings', () => {
     expect(extractReadings('')).toEqual([]);
     expect(extractReadings('3042')).toEqual([]);

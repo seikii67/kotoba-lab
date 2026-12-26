@@ -83,10 +83,21 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
   }
 
   useEffect(() => {
-    if (phase !== 'rate') return;
     function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
+        if (phase === 'sending') return;
+        event.preventDefault();
+        undoLast();
+        return;
+      }
+      if (phase !== 'rate') return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        choose(3);
+        return;
+      }
       const map: Record<string, Ease> = {
         ArrowLeft: 1,
         ArrowDown: 2,
@@ -124,6 +135,73 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
     setLeaving(null);
     busyRef.current = false;
     setIndex(index - 1);
+  }
+
+  function undoLast() {
+    if (phase === 'sending') return;
+
+    // A grade that is still mid-swipe is the latest one: cancel it and stay on this card.
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+      dragStart.current = null;
+      setDragging(false);
+      setDrag({ x: 0, y: 0 });
+      setLeaving(null);
+      busyRef.current = false;
+      return;
+    }
+
+    if (phase === 'confirm') {
+      let lastIndex = -1;
+      for (let cursor = outcomes.length - 1; cursor >= 0; cursor -= 1) {
+        if (ratings[outcomes[cursor].card.cardId] !== undefined) {
+          lastIndex = cursor;
+          break;
+        }
+      }
+      if (lastIndex < 0) return;
+      const targetId = outcomes[lastIndex].card.cardId;
+      setRatings((existing) => {
+        const next = { ...existing };
+        delete next[targetId];
+        return next;
+      });
+      setError(null);
+      setLeaving(null);
+      setDrag({ x: 0, y: 0 });
+      busyRef.current = false;
+      setIndex(lastIndex);
+      setPhase('rate');
+      return;
+    }
+
+    if (phase !== 'rate') return;
+    const currentId = outcomes[index]?.card.cardId;
+    if (currentId !== undefined && ratings[currentId] !== undefined) {
+      setRatings((existing) => {
+        const next = { ...existing };
+        delete next[currentId];
+        return next;
+      });
+      setLeaving(null);
+      setDrag({ x: 0, y: 0 });
+      busyRef.current = false;
+      return;
+    }
+    if (index === 0) return;
+
+    const previousIndex = index - 1;
+    const previousId = outcomes[previousIndex].card.cardId;
+    setRatings((existing) => {
+      const next = { ...existing };
+      delete next[previousId];
+      return next;
+    });
+    setLeaving(null);
+    setDrag({ x: 0, y: 0 });
+    busyRef.current = false;
+    setIndex(previousIndex);
   }
 
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
@@ -306,7 +384,8 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
           </div>
 
           <p className="mt-4 text-center text-xs text-[var(--faint)]">
-            The suggested grade comes from your first attempt only. You have the final say on every card.
+            The suggested grade comes from your first attempt only. You have the final say on every card. Press
+            Ctrl+Z to undo the last grade and return to that card.
           </p>
         </div>
       </div>
@@ -461,7 +540,7 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
             <ArrowLeft size={14} />
             Previous card
           </button>
-          <span>Drag the card, or use arrow keys / 1–4.</span>
+          <span>Drag the card, use arrow keys / 1–4, Enter = Good, Ctrl+Z = undo.</span>
         </div>
       </div>
     </div>
