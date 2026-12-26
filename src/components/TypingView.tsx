@@ -240,7 +240,6 @@ export default function TypingView({
     const elapsedMs = Math.max(0, Math.round(performance.now() - startRef.current));
     const typed = normalizeForCard(card, rawInput);
     if (!firstMissRef.current) firstMissRef.current = { elapsedMs, typed };
-    setRevealed(true);
 
     if (round === 1) {
       const existing = resultsRef.current.get(card.cardId);

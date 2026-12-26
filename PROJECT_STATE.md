@@ -25,7 +25,7 @@
 - `src/lib/dictionary.ts`, `grade.ts`, `db.ts`, `storage.ts` (prefs include `cardType`, `sentence`, `difficulty`, `soundEnabled`, `soundProfile`, `autoPlayAudio`, `jpFont`; `soundProfile` defaults to `auto`), `fonts.ts`.
 - `src/components/SetupView.tsx` — Card source, deck/pool/order/count/mode, always-visible **Typing options** (Card type, Difficulty strictness only, Typing sounds, grouped Sound profile picker with live preview on change, Autoplay audio, Japanese font picker + sample), mapping editor with sentence fields (Sentence, furigana/reading, meaning, target) and `SentenceSample` previews, desk stats.
 - `src/components/SentenceText.tsx` / `SentenceSample.tsx` — render ruby/furigana and `<mark class="kl-target">`; async furigana derivation for previews.
-- `src/components/TypingView.tsx` — word + sentence typing. Wrong attempt sets `revealed` and shows Reading/How to type/Definition; result card shows How to type, sentence reading/meaning; difficulty `normal` keeps wrong text red/editable, `expert` clears and retypes, `master` fails on one wrong key; sounds on key/wrong/correct; Enter flips/submits, correct auto-advance 1.8s; hidden input stays mounted.
+- `src/components/TypingView.tsx` — word + sentence typing. Wrong keys while editing never reveal the answer; answer appears only on Enter/flip or when the card fails (result card shows reading, definition, How to type); difficulty `normal` keeps wrong text red/editable, `expert` clears and retypes, `master` fails on one wrong key; sounds on key/wrong/correct; Enter flips/submits, correct auto-advance 1.8s; hidden input stays mounted.
 - `src/components/MistakesView.tsx` — sorting (needs work/failed/passed), selects with green `.kl-btn-good` / red `.kl-btn-again` buttons (replaced old `Pass →`/`Fail →` text), confirm before `answerCards`.
 - `src/components/RatingView.tsx`, `SummaryView.tsx`, `src/data/mockDeck.ts`, `src/index.css` (theme vars incl. `--good-solid`/`--good-ink`, `--bad-solid`/`--bad-ink`, `.kl-sentence`, `.kl-target`, `.kl-reveal`, `.kl-btn-good`, `.kl-btn-again`).
 
@@ -43,6 +43,6 @@
 
 ## 5. Last Session & Next Steps
 - **Last done (2026-12-26):** Added long-vowel sentence acceptance (`bokunoju-sunondemoiiyo`, `bokunojuusunondemoiiyo`, `juusu`, `ぼくのじゅうすのんでもいいよ` all accepted for `ぼくのじゅーすのんでもいいよ`), `stopWordAudio` cutting prior card audio on card change/advance/exit/unmount with stale-async guard, 13 selectable sound profiles grouped in Click/Keyboards/Game/Tones/Melodic with preview + persisted `soundProfile` (auto stays difficulty-linked Soft/Digital/Chime). Verified: `npm test` 71 passed (incl. long-vowel false-positive tests and audio stop/stale tests), `npm run build` clean; browser smoke passed on demo sentence session (wrong reveal, correct submit, Play audio → Continue, next card loaded) with no console errors, and grouped sound picker persisted + updated hint.
-- **Next:** User confirmation of the new features in their own browser.
+- **Follow-up fix:** TypingView no longer reveals the answer panel on a wrong keystroke while the input is still editable; reveal happens only on Enter/flip or an immediate fail (master), verified in browser and tests/build still green.
 - **Next:** User confirmation of the new features in their own browser.
 - **Known issues:** None known.
