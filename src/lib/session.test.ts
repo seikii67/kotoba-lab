@@ -15,6 +15,7 @@ const baseConfig: SessionConfig = {
   difficulty: 'normal',
   cardType: 'word',
   soundEnabled: true,
+  soundProfile: 'auto',
   autoPlayAudio: true,
   mappings: {},
 };

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import * as wanakana from 'wanakana';
 import { CornerDownLeft, Play, X } from 'lucide-react';
-import type { CardOutcome, Difficulty, SessionConfig, StudyCard } from '../types';
+import type { CardOutcome, Difficulty, SessionConfig, SoundProfileId, StudyCard } from '../types';
 import { normalizeAnswer } from '../lib/text';
 import { normalizeSentenceAnswer, sentenceHowToType } from '../lib/sentence';
+import { stopWordAudio } from '../lib/audio';
 import { playSoundCue } from '../lib/sounds';
 import { recordFirstAttempt } from '../lib/db';
 import SentenceText from './SentenceText';
@@ -22,6 +23,7 @@ interface Props {
   mode: SessionConfig['mode'];
   difficulty: Difficulty;
   soundEnabled: boolean;
+  soundProfile: SoundProfileId;
   autoPlayAudio: boolean;
   onComplete: (outcomes: CardOutcome[]) => void;
   onExit: () => void;
@@ -55,6 +57,7 @@ export default function TypingView({
   mode,
   difficulty,
   soundEnabled,
+  soundProfile,
   autoPlayAudio,
   onComplete,
   onExit,
@@ -110,6 +113,8 @@ export default function TypingView({
   }, []);
 
   useEffect(() => {
+    // A new card silences whatever the previous card was playing.
+    stopWordAudio();
     const element = inputRef.current;
     clearAutoAdvance();
     clearShakeTimer();
@@ -134,6 +139,7 @@ export default function TypingView({
     () => () => {
       clearShakeTimer();
       clearAutoAdvance();
+      stopWordAudio();
     },
     [],
   );
@@ -168,6 +174,7 @@ export default function TypingView({
 
   async function playCurrent(card: StudyCard) {
     if (!playAudio) return;
+    stopWordAudio();
     try {
       const fallback =
         card.kind === 'sentence' ? (card.sentence?.text ?? card.prompt) : (card.accepted[0] ?? card.prompt);
@@ -191,6 +198,7 @@ export default function TypingView({
 
   function advance() {
     if (phaseRef.current !== 'result') return;
+    stopWordAudio();
     clearAutoAdvance();
     clearShakeTimer();
     busyRef.current = false;
@@ -304,7 +312,7 @@ export default function TypingView({
     setPhaseValue('result');
     busyRef.current = false;
 
-    playSoundCue(difficulty, status === 'correct' ? 'correct' : 'wrong', soundEnabled);
+    playSoundCue(soundProfile, difficulty, status === 'correct' ? 'correct' : 'wrong', soundEnabled);
 
     // Autoplay belongs to the result card flip — never to a wrong typing attempt.
     if (autoPlayAudio) void playCurrent(card);
@@ -345,7 +353,7 @@ export default function TypingView({
     const isPrefix = accepted.some((reading) => reading.startsWith(normalized));
     if (isPrefix) {
       if (normalized.length > lastKeyLengthRef.current) {
-        playSoundCue(difficulty, 'key', soundEnabled);
+        playSoundCue(soundProfile, difficulty, 'key', soundEnabled);
       }
       lastKeyLengthRef.current = normalized.length;
       setInputWrong(false);
@@ -373,7 +381,7 @@ export default function TypingView({
       return;
     }
 
-    playSoundCue(difficulty, 'wrong', soundEnabled);
+    playSoundCue(soundProfile, difficulty, 'wrong', soundEnabled);
     lastKeyLengthRef.current = 0;
 
     if (difficulty === 'expert') {
@@ -402,6 +410,7 @@ export default function TypingView({
 
   function handleExit() {
     if (window.confirm('Leave this session? Attempts already logged stay in your local history.')) {
+      stopWordAudio();
       onExit();
     }
   }

@@ -173,6 +173,7 @@ export default function App() {
             mode={config.mode}
             difficulty={config.difficulty}
             soundEnabled={config.soundEnabled}
+            soundProfile={config.soundProfile}
             autoPlayAudio={config.autoPlayAudio}
             onComplete={handleTypingComplete}
             onExit={goDesk}

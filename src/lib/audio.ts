@@ -3,6 +3,11 @@ import { getDeckSource } from './anki';
 
 let mediaPlayer: HTMLAudioElement | null = null;
 let mediaUrl: string | null = null;
+/**
+ * Bumped on every new playback and on every stop. Async media resolution
+ * checks it after awaiting so a stale card's audio can never start.
+ */
+let playbackGeneration = 0;
 
 function getMediaPlayer(): HTMLAudioElement | null {
   if (typeof Audio === 'undefined') return null;
@@ -14,7 +19,25 @@ function stopSpeech(): void {
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
 }
 
-function speakFallback(text: string | undefined): void {
+function stopMedia(): void {
+  if (!mediaPlayer) return;
+  try {
+    mediaPlayer.pause();
+    mediaPlayer.currentTime = 0;
+  } catch {
+    // A player without a loaded source can reject currentTime; nothing to stop.
+  }
+}
+
+/** Immediately cut any card audio: stop media playback, cancel speech, invalidate pending plays. */
+export function stopWordAudio(): void {
+  playbackGeneration += 1;
+  stopSpeech();
+  stopMedia();
+}
+
+function speakFallback(text: string | undefined, generation: number): void {
+  if (generation !== playbackGeneration) return;
   if (!text || typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') return;
   stopSpeech();
   const utterance = new SpeechSynthesisUtterance(text);
@@ -30,7 +53,8 @@ function speakFallback(text: string | undefined): void {
   speechSynthesis.speak(utterance);
 }
 
-async function playMedia(url: string): Promise<boolean> {
+async function playMedia(url: string, generation: number): Promise<boolean> {
+  if (generation !== playbackGeneration) return false;
   const player = getMediaPlayer();
   if (!player) return false;
   try {
@@ -41,6 +65,11 @@ async function playMedia(url: string): Promise<boolean> {
       player.currentTime = 0;
     }
     await player.play();
+    if (generation !== playbackGeneration) {
+      player.pause();
+      player.currentTime = 0;
+      return false;
+    }
     return true;
   } catch {
     return false;
@@ -49,16 +78,20 @@ async function playMedia(url: string): Promise<boolean> {
 
 /**
  * Play a word's audio: first try the card's own media file from the active backend,
- * then fall back to browser speech synthesis for the reading.
+ * then fall back to browser speech synthesis for the reading. Any previous card's
+ * audio is cut before the new one starts.
  */
 export async function playWordAudio(
   backend: Backend,
   files: string[] | undefined,
   fallbackText?: string,
 ): Promise<void> {
-  const filename = files?.[0];
+  playbackGeneration += 1;
+  const generation = playbackGeneration;
   stopSpeech();
+  stopMedia();
 
+  const filename = files?.[0];
   if (filename) {
     const source = getDeckSource(backend);
     let url: string | null = null;
@@ -69,8 +102,9 @@ export async function playWordAudio(
         url = null;
       }
     }
-    if (url && (await playMedia(url))) return;
+    if (generation !== playbackGeneration) return;
+    if (url && (await playMedia(url, generation))) return;
   }
 
-  speakFallback(fallbackText);
+  speakFallback(fallbackText, generation);
 }

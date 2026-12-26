@@ -3,10 +3,12 @@ import type { StudyCard } from '../types';
 import {
   completeReadingFromSegments,
   enrichSentenceCard,
+  expandLongVowels,
   isKanaSentence,
   markTarget,
   normalizeSentenceAnswer,
   parseFurigana,
+  sentenceAcceptedKeys,
   sentenceTypingKey,
 } from './sentence';
 
@@ -79,6 +81,89 @@ describe('sentence normalization', () => {
 
   it('does not drop the long vowel mark', () => {
     expect(normalizeSentenceAnswer('コーヒーをのむ。')).toBe('こーひーをのむ');
+  });
+
+  it('turns a romaji hyphen after a vowel into ー before stripping punctuation', () => {
+    expect(normalizeSentenceAnswer('bokunoju-sunondemoiiyo')).toBe('ぼくのじゅーすのんでもいいよ');
+    expect(normalizeSentenceAnswer('ju-su')).toBe('じゅーす');
+    expect(normalizeSentenceAnswer('コーヒーをのむ。')).toBe('こーひーをのむ');
+  });
+
+  it('normalizes the standard IME long-vowel spellings to full vowels', () => {
+    expect(normalizeSentenceAnswer('juusu')).toBe('じゅうす');
+    expect(normalizeSentenceAnswer('bokunojuusunondemoiiyo')).toBe('ぼくのじゅうすのんでもいいよ');
+    expect(normalizeSentenceAnswer('ぼくのじゅうすのんでもいいよ')).toBe('ぼくのじゅうすのんでもいいよ');
+  });
+});
+
+describe('long vowel sentence acceptance', () => {
+  it('accepts - and uu romaji plus kana for ぼくのじゅーすのんでもいいよ', () => {
+    const accepted = sentenceAcceptedKeys('ぼくのじゅーすのんでもいいよ');
+    expect(accepted[0]).toBe('ぼくのじゅーすのんでもいいよ');
+    for (const typed of [
+      'bokunoju-sunondemoiiyo',
+      'bokunojuusunondemoiiyo',
+      'ぼくのじゅうすのんでもいいよ',
+    ]) {
+      const normalized = normalizeSentenceAnswer(typed);
+      expect(accepted, typed).toContain(normalized);
+    }
+    expect(normalizeSentenceAnswer('juusu')).toBe('じゅうす');
+    expect(accepted).toContain('ぼくのじゅうすのんでもいいよ');
+    expect(sentenceAcceptedKeys('じゅーす')).toEqual(['じゅーす', 'じゅうす']);
+  });
+
+  it('expands ー by the previous kana row', () => {
+    expect(expandLongVowels('じゅーす')).toEqual(['じゅうす']);
+    expect(expandLongVowels('こーひー')).toEqual(['こうひい', 'こおひい']);
+    expect(expandLongVowels('せーふ')).toEqual(['せいふ', 'せえふ']);
+    expect(expandLongVowels('おおー')).toEqual(['おおう', 'おおお']);
+  });
+
+  it('leaves readings without ー exact so real double vowels are not widened', () => {
+    expect(sentenceAcceptedKeys('おもう')).toEqual(['おもう']);
+    expect(sentenceAcceptedKeys('おもう')).not.toContain(normalizeSentenceAnswer('おもー'));
+    expect(sentenceAcceptedKeys('おもう')).not.toContain(normalizeSentenceAnswer('omoo'));
+    expect(sentenceAcceptedKeys('いいえ')).toEqual(['いいえ']);
+    expect(sentenceAcceptedKeys('いいえ')).not.toContain(normalizeSentenceAnswer('いーえ'));
+  });
+
+  it('caps the variant list for readings with many long-vowel marks', () => {
+    const accepted = sentenceAcceptedKeys('ーーーーーー');
+    expect(accepted.length).toBeLessThanOrEqual(33);
+  });
+
+  it('enriches a sentence card with every accepted long-vowel spelling', async () => {
+    const card: StudyCard = {
+      kind: 'sentence',
+      cardId: 3,
+      noteId: 4,
+      deckName: 'Test',
+      modelName: 'Ruby',
+      prompt: 'ぼくのジュースのんでもいいよ',
+      accepted: [],
+      meaning: 'You can drink my juice.',
+      audio: [],
+      target: 'ジュース',
+      sentence: {
+        text: 'ぼくのジュースのんでもいいよ',
+        reading: '',
+        segments: [
+          { text: 'ぼくの' },
+          { text: 'ジュース', reading: 'じゅーす' },
+          { text: 'のんでもいいよ' },
+        ],
+      },
+    };
+    const ready = await enrichSentenceCard(card);
+    expect(ready?.accepted[0]).toBe('ぼくのじゅーすのんでもいいよ');
+    for (const typed of [
+      'bokunoju-sunondemoiiyo',
+      'bokunojuusunondemoiiyo',
+      'ぼくのじゅうすのんでもいいよ',
+    ]) {
+      expect(ready?.accepted, typed).toContain(normalizeSentenceAnswer(typed));
+    }
   });
 
   it('recognises kana-only readings', () => {

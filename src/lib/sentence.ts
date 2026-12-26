@@ -30,13 +30,84 @@ function foldKana(input: string): string {
   }
 }
 
-/** Strip punctuation and whitespace so sentence punctuation never has to be typed. */
+/**
+ * Strip punctuation and whitespace so sentence punctuation never has to be typed.
+ * Kana conversion runs first: a typed romaji hyphen after a vowel (ju-su) becomes ー
+ * rather than being discarded as punctuation.
+ */
 export function normalizeSentenceAnswer(input: string): string {
-  return foldKana(String(input ?? '').replace(SENTENCE_PUNCTUATION, ''));
+  return foldKana(String(input ?? '')).replace(SENTENCE_PUNCTUATION, '');
 }
 
 export function sentenceTypingKey(reading: string): string {
   return normalizeSentenceAnswer(reading);
+}
+
+const LONG_VOWEL_ROWS: { vowel: 'a' | 'i' | 'u' | 'e' | 'o'; chars: string }[] = [
+  { vowel: 'a', chars: 'あかさたなはまやらわがざだばぱぁゃゎ' },
+  { vowel: 'i', chars: 'いきしちにひみりぎじぢびぴぃ' },
+  { vowel: 'u', chars: 'うくすつぬふむゆるぐずづぶぷぅゅゔ' },
+  { vowel: 'e', chars: 'えけせてねへめれげぜでべぺぇ' },
+  { vowel: 'o', chars: 'おこそとのほもよろをごぞどぼぽぉょ' },
+];
+
+/** Standard IME long-vowel spellings by the row of the kana before ー. */
+const LONG_VOWEL_SPELLINGS: Record<'a' | 'i' | 'u' | 'e' | 'o', string[]> = {
+  a: ['あ'],
+  i: ['い'],
+  u: ['う'],
+  e: ['い', 'え'],
+  o: ['う', 'お'],
+};
+
+const MAX_LONG_VOWEL_VARIANTS = 32;
+
+function vowelRowOf(kana: string): 'a' | 'i' | 'u' | 'e' | 'o' | null {
+  for (const row of LONG_VOWEL_ROWS) {
+    if (row.chars.includes(kana)) return row.vowel;
+  }
+  return null;
+}
+
+/**
+ * Accept standard long-vowel kana spellings for readings that use ー:
+ * じゅーす → じゅうす, こーひー → こうひい / こおひい / こうひー ...
+ * Readings without ー produce no variants, so おもう still rejects おもー.
+ */
+export function expandLongVowels(key: string): string[] {
+  if (!key.includes('ー')) return [];
+  const chars = Array.from(key);
+  let results: string[] = [''];
+  for (let index = 0; index < chars.length; index += 1) {
+    const ch = chars[index];
+    if (ch !== 'ー') {
+      results = results.map((prefix) => prefix + ch);
+      continue;
+    }
+    const vowel = index > 0 ? vowelRowOf(chars[index - 1]) : null;
+    const spellings = vowel ? LONG_VOWEL_SPELLINGS[vowel] : [];
+    if (spellings.length === 0) {
+      results = results.map((prefix) => prefix + ch);
+      continue;
+    }
+    const next: string[] = [];
+    for (const prefix of results) {
+      for (const spelling of spellings) {
+        if (next.length >= MAX_LONG_VOWEL_VARIANTS) break;
+        next.push(prefix + spelling);
+      }
+      if (next.length >= MAX_LONG_VOWEL_VARIANTS) break;
+    }
+    results = next;
+  }
+  return Array.from(new Set(results)).filter((candidate) => candidate !== key);
+}
+
+/** Accepted normalized spellings for a sentence reading; index 0 keeps the ー form. */
+export function sentenceAcceptedKeys(reading: string): string[] {
+  const key = sentenceTypingKey(reading);
+  if (!key) return [];
+  return [key, ...expandLongVowels(key)];
 }
 
 /** Japanese kana (with punctuation) — a plain reading field that looks like this is usable as a reading. */
@@ -358,12 +429,12 @@ export async function enrichSentenceCard(card: StudyCard): Promise<StudyCard | n
     reading = completeReadingFromSegments(segments);
   }
   if (!reading) return null;
-  const key = sentenceTypingKey(reading);
-  if (!key) return null;
+  const accepted = sentenceAcceptedKeys(reading);
+  if (accepted.length === 0) return null;
   segments = markTarget(segments, card.target);
   return {
     ...card,
-    accepted: [key],
+    accepted,
     sentence: buildSentenceData(segments, reading),
   };
 }

@@ -3,6 +3,21 @@ export type CardSource = 'whole' | 'due-today' | 'due-tomorrow';
 export type OrderMode = 'weak-first' | 'shuffle' | 'deck-order';
 export type StudyMode = 'practice' | 'review';
 export type Difficulty = 'normal' | 'expert' | 'master';
+export type SoundProfileId =
+  | 'auto'
+  | 'click'
+  | 'thock'
+  | 'typewriter'
+  | 'pop'
+  | 'beep'
+  | 'osu'
+  | 'hitmarker'
+  | 'sine'
+  | 'triangle'
+  | 'square'
+  | 'sawtooth'
+  | 'pentatonic'
+  | 'whole-tone';
 export type CardKind = 'word' | 'sentence';
 export type Backend = 'anki' | 'mock';
 export type ConnectionStatus = 'checking' | 'online' | 'offline';
@@ -91,8 +106,10 @@ export interface SessionConfig {
   difficulty: Difficulty;
   /** Word drilling or full-sentence typing. */
   cardType: CardKind;
-  /** Synthesized typing cues (key / miss / correct), timbre chosen by difficulty. */
+  /** Synthesized typing cues (key / miss / correct). */
   soundEnabled: boolean;
+  /** Picked sound profile; 'auto' follows difficulty (Soft / Digital / Chime). */
+  soundProfile: SoundProfileId;
   /** Play word audio automatically when the result card flips into view. */
   autoPlayAudio: boolean;
   /** Keyed by mappingKey(deckName, modelName). */

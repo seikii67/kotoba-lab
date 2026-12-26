@@ -11,6 +11,7 @@ import type {
   MappingsMap,
   OrderMode,
   SessionConfig,
+  SoundProfileId,
   StudyMode,
 } from '../types';
 import { getDeckSource } from '../lib/anki';
@@ -27,7 +28,12 @@ import {
   validateSavedMapping,
 } from '../lib/mapping';
 import { pickEvenly } from '../lib/session';
-import { SOUND_PROFILES } from '../lib/sounds';
+import {
+  isSoundProfileId,
+  previewSoundProfile,
+  resolveSoundProfile,
+  SOUND_PROFILE_GROUPS,
+} from '../lib/sounds';
 import { loadPrefs, loadSavedMappings, saveMapping, savePrefs } from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
 import SentenceSample from './SentenceSample';
@@ -73,11 +79,11 @@ const CARD_TYPES: { value: CardKind; label: string }[] = [
 
 const DIFFICULTY_HINTS: Record<Difficulty, string> = {
   normal:
-    'Forgiving typing. A wrong key turns the input red and shakes; fix it with backspace or keep typing before submitting. Sound profile: Soft — round sine tones.',
+    'Forgiving typing. A wrong key turns the input red and shakes; fix it with backspace or keep typing before submitting.',
   expert:
-    'Strict typing. Any wrong key clears the input completely, so you retype from the first character. Sound profile: Digital — sharp triangle and square blips.',
+    'Strict typing. Any wrong key clears the input completely, so you retype from the first character.',
   master:
-    'One strike. A single wrong key fails the card immediately and sends it to the retry round. Sound profile: Chime — bright, bell-like tones.',
+    'One strike. A single wrong key fails the card immediately and sends it to the retry round.',
 };
 
 const CARD_TYPE_HINTS: Record<CardKind, string> = {
@@ -114,6 +120,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
   const [cardType, setCardType] = useState<CardKind>(prefsRef.current.cardType ?? 'word');
   const [difficulty, setDifficulty] = useState<Difficulty>(prefsRef.current.difficulty ?? 'normal');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(prefsRef.current.soundEnabled ?? true);
+  const [soundProfile, setSoundProfile] = useState<SoundProfileId>(prefsRef.current.soundProfile ?? 'auto');
   const [autoPlayAudio, setAutoPlayAudio] = useState<boolean>(prefsRef.current.autoPlayAudio ?? true);
   const [jpFont, setJpFont] = useState<JpFontId>(
     isJpFontId(prefsRef.current.jpFont) ? prefsRef.current.jpFont : DEFAULT_JP_FONT,
@@ -286,13 +293,27 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
       difficulty,
       cardType,
       soundEnabled,
+      soundProfile,
       autoPlayAudio,
       jpFont,
     };
     // Do not overwrite a saved real deck name with the mock deck name.
     if (backend === 'mock' && prefsRef.current.deckName) prefs.deckName = prefsRef.current.deckName;
     savePrefs(prefs);
-  }, [backend, deckName, source, order, count, mode, difficulty, cardType, soundEnabled, autoPlayAudio, jpFont]);
+  }, [
+    backend,
+    deckName,
+    source,
+    order,
+    count,
+    mode,
+    difficulty,
+    cardType,
+    soundEnabled,
+    soundProfile,
+    autoPlayAudio,
+    jpFont,
+  ]);
 
   /* ---------- Mapping edits ---------- */
 
@@ -347,6 +368,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
       difficulty,
       cardType,
       soundEnabled,
+      soundProfile,
       autoPlayAudio,
       mappings,
     };
@@ -365,6 +387,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
   const ankiOffline = backend === 'anki' && connection === 'offline';
   const labelCell = 'kl-label sm:mb-0 sm:pt-2';
   const hint = 'mt-2 text-xs leading-relaxed text-[var(--faint)]';
+  const activeSoundProfile = resolveSoundProfile(soundProfile, difficulty);
 
   return (
     <div className="kl-shell pb-16 pt-8 sm:pt-10">
@@ -618,9 +641,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                 ))}
               </div>
               <p className={hint}>{DIFFICULTY_HINTS[difficulty]}</p>
-              <p className={hint}>
-                Difficulty sets both how strict typos are and which sound profile plays.
-              </p>
+              <p className={hint}>Difficulty sets typing strictness only; the sound profile is picked below.</p>
             </div>
 
             {/* Typing sounds */}
@@ -650,9 +671,36 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                   Off
                 </button>
               </div>
+              <label htmlFor="sound-profile-select" className="mt-3 block text-xs font-medium text-[var(--muted)]">
+                Sound profile
+              </label>
+              <select
+                id="sound-profile-select"
+                className="kl-select mt-1.5 sm:max-w-xs"
+                value={soundProfile}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (!isSoundProfileId(next)) return;
+                  setSoundProfile(next);
+                  if (soundEnabled) previewSoundProfile(next, difficulty);
+                }}
+              >
+                <option value="auto">Auto (by difficulty)</option>
+                {SOUND_PROFILE_GROUPS.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.profiles.map((profile) => (
+                      <option key={profile.id} value={profile.id}>
+                        {profile.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
               <p className={hint}>
                 {soundEnabled
-                  ? `Synthesized key, miss and correct cues. Current profile: ${SOUND_PROFILES[difficulty].label} — ${SOUND_PROFILES[difficulty].description} (${difficulty}).`
+                  ? `Synthesized key, miss and correct cues. Current profile: ${activeSoundProfile.label} — ${activeSoundProfile.description}${
+                      soundProfile === 'auto' ? ` (auto for ${difficulty})` : ''
+                    }.`
                   : 'No typing cues. Word audio still plays when you press Play audio.'}
               </p>
             </div>

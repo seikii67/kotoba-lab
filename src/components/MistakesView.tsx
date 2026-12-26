@@ -3,7 +3,7 @@ import { Check, Play, RefreshCw, Search, Send, X } from 'lucide-react';
 import type { Ease, StatRecord } from '../types';
 import { getAllStats } from '../lib/db';
 import { getDeckSource } from '../lib/anki';
-import { playWordAudio } from '../lib/audio';
+import { playWordAudio, stopWordAudio } from '../lib/audio';
 import { loadPrefs } from '../lib/storage';
 import { isSteady, isWeak, lastAttemptVerdict, verdictEase, weaknessScore, type AttemptVerdict } from '../lib/grade';
 import { sortStatsForBook, type BookSort } from '../lib/session';
@@ -109,7 +109,10 @@ export default function MistakesView({ onStart }: Props) {
     });
   }
 
+  useEffect(() => () => stopWordAudio(), []);
+
   async function handlePlayAudio(stat: StatRecord) {
+    stopWordAudio();
     const backend = loadPrefs().backend ?? 'anki';
     try {
       await playWordAudio(backend, stat.audio, stat.reading || stat.prompt);

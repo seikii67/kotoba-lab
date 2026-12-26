@@ -6,9 +6,11 @@ import type {
   FieldMapping,
   MappingsMap,
   OrderMode,
+  SoundProfileId,
   StudyMode,
 } from '../types';
 import { DEFAULT_JP_FONT, isJpFontId, type JpFontId } from './fonts';
+import { isSoundProfileId } from './sounds';
 
 const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
 const PREFS_KEY = 'kotoba-lab.prefs.v1';
@@ -23,6 +25,7 @@ export interface SavedPrefs {
   difficulty: Difficulty;
   cardType: CardKind;
   soundEnabled: boolean;
+  soundProfile: SoundProfileId;
   autoPlayAudio: boolean;
   jpFont: JpFontId;
 }
@@ -91,6 +94,8 @@ export function loadPrefs(): Partial<SavedPrefs> {
     }
     if (CARD_TYPES.includes(parsed.cardType as CardKind)) prefs.cardType = parsed.cardType as CardKind;
     if (typeof parsed.soundEnabled === 'boolean') prefs.soundEnabled = parsed.soundEnabled;
+    // Profile defaults to Auto (difficulty-linked) for prefs saved before the picker existed.
+    prefs.soundProfile = isSoundProfileId(parsed.soundProfile) ? parsed.soundProfile : 'auto';
     // Autoplay defaults to on, including for prefs saved before the setting existed.
     prefs.autoPlayAudio = typeof parsed.autoPlayAudio === 'boolean' ? parsed.autoPlayAudio : true;
     prefs.jpFont = isJpFontId(parsed.jpFont) ? parsed.jpFont : DEFAULT_JP_FONT;
