@@ -5,6 +5,7 @@ import type {
   Backend,
   CardSource,
   ConnectionStatus,
+  Difficulty,
   FieldMapping,
   MappingsMap,
   OrderMode,
@@ -13,6 +14,7 @@ import type {
 } from '../types';
 import { getDeckSource } from '../lib/anki';
 import { getAllStats } from '../lib/db';
+import { applyJapaneseFont, DEFAULT_JP_FONT, JP_FONTS, isJpFontId, type JpFontId } from '../lib/fonts';
 import { isSteady, isWeak } from '../lib/grade';
 import {
   cardToStudyCard,
@@ -53,6 +55,19 @@ const ORDERS: { value: OrderMode; label: string }[] = [
 const COUNTS = [10, 25, 50, 100];
 const SAMPLE_SIZE = 48;
 
+const DIFFICULTIES: { value: Difficulty; label: string }[] = [
+  { value: 'normal', label: 'Normal' },
+  { value: 'expert', label: 'Expert' },
+  { value: 'master', label: 'Master' },
+];
+
+const DIFFICULTY_HINTS: Record<Difficulty, string> = {
+  normal:
+    'Classic typing. A wrong key turns the input red and shakes; fix it with backspace or keep going before the word finishes.',
+  expert: 'A wrong key or wrong submit clears the input — retype the word from the start.',
+  master: 'One wrong key fails the card immediately and sends it to the retry round.',
+};
+
 interface DeskStats {
   total: number;
   weak: number;
@@ -78,7 +93,11 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     prefsRef.current.count && COUNTS.includes(prefsRef.current.count) ? prefsRef.current.count : 10,
   );
   const [mode, setMode] = useState<StudyMode>(prefsRef.current.mode ?? 'review');
+  const [difficulty, setDifficulty] = useState<Difficulty>(prefsRef.current.difficulty ?? 'normal');
   const [autoPlayAudio, setAutoPlayAudio] = useState<boolean>(prefsRef.current.autoPlayAudio ?? true);
+  const [jpFont, setJpFont] = useState<JpFontId>(
+    isJpFontId(prefsRef.current.jpFont) ? prefsRef.current.jpFont : DEFAULT_JP_FONT,
+  );
 
   const [counts, setCounts] = useState<Partial<Record<CardSource, number>> | null>(null);
   const [poolLoading, setPoolLoading] = useState(false);
@@ -232,11 +251,11 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
   /* ---------- Persisted prefs ---------- */
 
   useEffect(() => {
-    const prefs = { backend, deckName, source, order, count, mode, autoPlayAudio };
+    const prefs = { backend, deckName, source, order, count, mode, difficulty, autoPlayAudio, jpFont };
     // Do not overwrite a saved real deck name with the mock deck name.
     if (backend === 'mock' && prefsRef.current.deckName) prefs.deckName = prefsRef.current.deckName;
     savePrefs(prefs);
-  }, [backend, deckName, source, order, count, mode, autoPlayAudio]);
+  }, [backend, deckName, source, order, count, mode, difficulty, autoPlayAudio, jpFont]);
 
   /* ---------- Mapping edits ---------- */
 
@@ -281,7 +300,17 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     setStartError(null);
     const mappings: MappingsMap = { ...mappingsRef.current };
     for (const entry of models) mappings[mappingKey(deckName, entry.modelName)] = entry.mapping;
-    const config: SessionConfig = { backend, deckName, source, order, count, mode, autoPlayAudio, mappings };
+    const config: SessionConfig = {
+      backend,
+      deckName,
+      source,
+      order,
+      count,
+      mode,
+      difficulty,
+      autoPlayAudio,
+      mappings,
+    };
     const error = await onStart(config);
     if (error) setStartError(error);
   }
@@ -492,6 +521,31 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                   </p>
                 </div>
 
+                {/* Difficulty */}
+                <span id="difficulty-label" className={labelCell}>
+                  Difficulty
+                </span>
+                <div>
+                  <div
+                    className="kl-seg w-full sm:w-auto sm:justify-self-start"
+                    role="group"
+                    aria-labelledby="difficulty-label"
+                  >
+                    {DIFFICULTIES.map((entry) => (
+                      <button
+                        key={entry.value}
+                        type="button"
+                        className="kl-seg-btn flex-1 sm:flex-none"
+                        aria-pressed={difficulty === entry.value}
+                        onClick={() => setDifficulty(entry.value)}
+                      >
+                        {entry.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className={hint}>{DIFFICULTY_HINTS[difficulty]}</p>
+                </div>
+
                 {/* Autoplay audio */}
                 <span id="autoplay-label" className={labelCell}>
                   Autoplay audio
@@ -516,8 +570,33 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                     </button>
                   </div>
                   <p className={hint}>
-                    Play word audio automatically after a wrong attempt and when the result card appears.
+                    Play word audio automatically when the result card flips into view.
                   </p>
+                </div>
+
+                {/* Japanese font */}
+                <label htmlFor="jp-font-select" className={labelCell}>
+                  Japanese font
+                </label>
+                <div>
+                  <select
+                    id="jp-font-select"
+                    className="kl-select sm:max-w-xs"
+                    value={jpFont}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      if (!isJpFontId(next)) return;
+                      setJpFont(next);
+                      applyJapaneseFont(next);
+                    }}
+                  >
+                    {JP_FONTS.map((font) => (
+                      <option key={font.id} value={font.id}>
+                        {font.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="font-jp mt-2 text-base font-semibold">日本語の字形 — あいうえお 漢字</p>
                 </div>
               </>
             )}

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import * as wanakana from 'wanakana';
 import { CornerDownLeft, Play, X } from 'lucide-react';
-import type { CardOutcome, SessionConfig, StudyCard } from '../types';
+import type { CardOutcome, Difficulty, SessionConfig, StudyCard } from '../types';
 import { normalizeAnswer } from '../lib/text';
 import { recordFirstAttempt } from '../lib/db';
 
@@ -16,12 +17,25 @@ interface ResultInfo {
 interface Props {
   cards: StudyCard[];
   mode: SessionConfig['mode'];
+  difficulty: Difficulty;
   autoPlayAudio: boolean;
   onComplete: (outcomes: CardOutcome[]) => void;
   onExit: () => void;
   /** Play the word's audio. Receives candidate media filenames in preference order, plus fallback text for TTS. */
   playAudio?: (files: string[], fallbackText?: string) => Promise<void>;
 }
+
+const AUTO_ADVANCE_MS = 1800;
+
+const SHAKE_KEYFRAMES: Keyframe[] = [
+  { transform: 'translateX(0)' },
+  { transform: 'translateX(-8px)' },
+  { transform: 'translateX(8px)' },
+  { transform: 'translateX(-6px)' },
+  { transform: 'translateX(6px)' },
+  { transform: 'translateX(-3px)' },
+  { transform: 'translateX(0)' },
+];
 
 function formatTime(ms: number): string {
   const seconds = ms / 1000;
@@ -31,6 +45,7 @@ function formatTime(ms: number): string {
 export default function TypingView({
   cards: mainCards,
   mode,
+  difficulty,
   autoPlayAudio,
   onComplete,
   onExit,
@@ -41,6 +56,7 @@ export default function TypingView({
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState<Phase>('typing');
   const [shake, setShake] = useState(false);
+  const [inputWrong, setInputWrong] = useState(false);
   const [result, setResult] = useState<ResultInfo | null>(null);
 
   const roundCards = round === 1 ? mainCards : retryCards;
@@ -49,7 +65,9 @@ export default function TypingView({
   const startRef = useRef(performance.now());
   const firstMissRef = useRef<{ elapsedMs: number; typed: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef<HTMLDivElement>(null);
   const shakeTimerRef = useRef<number | null>(null);
+  const autoAdvanceRef = useRef<number | null>(null);
   const busyRef = useRef(false);
   const phaseRef = useRef<Phase>('typing');
   const advanceRef = useRef<() => void>(() => {});
@@ -57,6 +75,20 @@ export default function TypingView({
   function setPhaseValue(next: Phase) {
     phaseRef.current = next;
     setPhase(next);
+  }
+
+  function clearShakeTimer() {
+    if (shakeTimerRef.current !== null) {
+      window.clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = null;
+    }
+  }
+
+  function clearAutoAdvance() {
+    if (autoAdvanceRef.current !== null) {
+      window.clearTimeout(autoAdvanceRef.current);
+      autoAdvanceRef.current = null;
+    }
   }
 
   useEffect(() => {
@@ -68,15 +100,14 @@ export default function TypingView({
 
   useEffect(() => {
     const element = inputRef.current;
+    clearAutoAdvance();
+    clearShakeTimer();
     busyRef.current = false;
     phaseRef.current = 'typing';
     setPhase('typing');
     setResult(null);
     setShake(false);
-    if (shakeTimerRef.current !== null) {
-      window.clearTimeout(shakeTimerRef.current);
-      shakeTimerRef.current = null;
-    }
+    setInputWrong(false);
     firstMissRef.current = null;
     if (element) {
       element.value = '';
@@ -88,7 +119,8 @@ export default function TypingView({
 
   useEffect(
     () => () => {
-      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+      clearShakeTimer();
+      clearAutoAdvance();
     },
     [],
   );
@@ -98,7 +130,13 @@ export default function TypingView({
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Enter') return;
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'BUTTON' || target.tagName === 'A' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+      if (
+        target &&
+        (target.tagName === 'BUTTON' ||
+          target.tagName === 'A' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'TEXTAREA')
+      ) {
         return;
       }
       event.preventDefault();
@@ -125,25 +163,27 @@ export default function TypingView({
   }
 
   function triggerShake() {
-    if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+    clearShakeTimer();
     setShake(true);
+    const options: KeyframeAnimationOptions = { duration: 280, easing: 'ease' };
+    promptRef.current?.animate(SHAKE_KEYFRAMES, options);
+    inputRef.current?.animate(SHAKE_KEYFRAMES, options);
     shakeTimerRef.current = window.setTimeout(() => {
       shakeTimerRef.current = null;
       setShake(false);
-    }, 250);
+    }, 320);
   }
 
   function advance() {
     if (phaseRef.current !== 'result') return;
+    clearAutoAdvance();
+    clearShakeTimer();
     busyRef.current = false;
     phaseRef.current = 'typing';
     setPhase('typing');
     setResult(null);
     setShake(false);
-    if (shakeTimerRef.current !== null) {
-      window.clearTimeout(shakeTimerRef.current);
-      shakeTimerRef.current = null;
-    }
+    setInputWrong(false);
     const element = inputRef.current;
     if (element) {
       element.value = '';
@@ -171,7 +211,7 @@ export default function TypingView({
 
   advanceRef.current = advance;
 
-  function registerWrong(card: StudyCard, rawInput: string) {
+  function recordWrong(card: StudyCard, rawInput: string) {
     const elapsedMs = Math.max(0, Math.round(performance.now() - startRef.current));
     const typed = normalizeAnswer(rawInput);
     if (!firstMissRef.current) firstMissRef.current = { elapsedMs, typed };
@@ -196,14 +236,6 @@ export default function TypingView({
         resultsRef.current.set(card.cardId, { ...existing, retry: 'miss' });
       }
     }
-
-    const element = inputRef.current;
-    if (element) {
-      element.value = '';
-      element.focus();
-    }
-    triggerShake();
-    if (autoPlayAudio) void playCurrent(card);
   }
 
   function complete(card: StudyCard, rawInput: string) {
@@ -245,17 +277,43 @@ export default function TypingView({
       }
     }
 
+    clearShakeTimer();
+    clearAutoAdvance();
     if (inputRef.current) inputRef.current.readOnly = true;
+    setShake(false);
+    setInputWrong(false);
     setResult({ status, elapsedMs: displayMs, typed: displayTyped });
     setPhaseValue('result');
     busyRef.current = false;
+
+    // Autoplay belongs to the result card flip — never to a wrong typing attempt.
     if (autoPlayAudio) void playCurrent(card);
+
+    if (status === 'correct') {
+      autoAdvanceRef.current = window.setTimeout(() => {
+        autoAdvanceRef.current = null;
+        advanceRef.current();
+      }, AUTO_ADVANCE_MS);
+    }
+  }
+
+  function flip(card: StudyCard, rawInput: string) {
+    const normalized = normalizeAnswer(rawInput);
+    if (normalized && card.accepted.includes(normalized)) {
+      complete(card, rawInput);
+      return;
+    }
+    recordWrong(card, rawInput);
+    complete(card, rawInput);
   }
 
   function handleInput(raw: string) {
-    if (!current || phaseRef.current !== 'typing') return;
+    if (!current || phaseRef.current !== 'typing' || busyRef.current) return;
     const normalized = normalizeAnswer(raw);
-    if (!normalized) return;
+    if (!normalized) {
+      setInputWrong(false);
+      return;
+    }
 
     const accepted = current.accepted;
     if (accepted.includes(normalized)) {
@@ -264,7 +322,10 @@ export default function TypingView({
     }
 
     const isPrefix = accepted.some((reading) => reading.startsWith(normalized));
-    if (isPrefix) return;
+    if (isPrefix) {
+      setInputWrong(false);
+      return;
+    }
 
     // Let partial romaji through while wanakana converts it; reject once it cannot
     // become the reading.
@@ -274,24 +335,41 @@ export default function TypingView({
       const readingRomaji = wanakana.toRomaji(reading).toLowerCase();
       return readingRomaji.startsWith(romaji) || readingRomaji.startsWith(rawLower);
     });
-    if (pendingRomaji) return;
+    if (pendingRomaji) {
+      setInputWrong(false);
+      return;
+    }
 
-    registerWrong(current, raw);
+    recordWrong(current, raw);
+
+    if (difficulty === 'master') {
+      // Master: one wrong key fails the card immediately.
+      complete(current, raw);
+      return;
+    }
+
+    if (difficulty === 'expert') {
+      // Expert: clear the field so the word is retyped from the start.
+      const element = inputRef.current;
+      if (element) {
+        element.value = '';
+        element.focus();
+      }
+      setInputWrong(false);
+    } else {
+      // Normal: keep the wrong text visible in red so it can be edited.
+      setInputWrong(true);
+    }
+    triggerShake();
   }
 
-  function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (phaseRef.current !== 'typing') return;
     if (event.key !== 'Enter') return;
     event.preventDefault();
     if (!current || busyRef.current) return;
     const raw = inputRef.current?.value ?? '';
-    const normalized = normalizeAnswer(raw);
-    if (!normalized) return;
-    if (current.accepted.includes(normalized)) {
-      complete(current, raw);
-      return;
-    }
-    registerWrong(current, raw);
+    flip(current, raw);
   }
 
   function handleExit() {
@@ -313,6 +391,7 @@ export default function TypingView({
   const reading = current.accepted[0] ?? '';
   const isRetry = round === 2;
   const isResult = phase === 'result' && result !== null;
+  const showWrong = shake || inputWrong;
 
   return (
     <div className="kl-shell pb-16 pt-6">
@@ -395,22 +474,23 @@ export default function TypingView({
               </div>
 
               <p className="mt-3 text-xs text-[var(--faint)]">
-                {isRetry
-                  ? 'Finished for this card.'
-                  : result.status === 'miss'
-                    ? 'Comes back in the retry round.'
-                    : 'Press Enter to continue.'}
+                {result.status === 'correct'
+                  ? 'Auto-advancing — press Enter to continue now.'
+                  : isRetry
+                    ? 'Finished for this card.'
+                    : 'Comes back in the retry round.'}
               </p>
             </div>
           ) : (
             <>
               <div
                 key={`${round}-${index}-prompt`}
-                className={`flex min-h-[7.5rem] items-center justify-center sm:min-h-[10rem] ${shake ? 'kl-shake' : ''}`}
+                ref={promptRef}
+                className="flex min-h-[7.5rem] items-center justify-center sm:min-h-[10rem]"
               >
                 <h1
                   className={`font-jp break-words text-[clamp(3.75rem,14vw,7rem)] font-semibold leading-[1.1] tracking-tight ${
-                    shake ? 'text-[var(--bad)]' : ''
+                    showWrong ? 'text-[var(--bad)]' : ''
                   }`}
                 >
                   {current.prompt}
@@ -419,7 +499,7 @@ export default function TypingView({
 
               <p id="typing-help" className="mt-3 text-sm text-[var(--muted)]">
                 Romaji or kana <span className="mx-1 text-[var(--faint)]">·</span>
-                <span className="kl-kbd">Enter</span> to check
+                <span className="kl-kbd">Enter</span> to flip the card
               </p>
             </>
           )}
@@ -430,8 +510,8 @@ export default function TypingView({
           <input
             ref={inputRef}
             id="reading-input"
-            className={`kl-input mt-8 text-center ${isResult ? 'hidden' : ''} ${shake ? 'kl-shake' : ''}`}
-            data-state={shake ? 'wrong' : undefined}
+            className={`kl-input mt-8 text-center ${isResult ? 'hidden' : ''}`}
+            data-state={showWrong ? 'wrong' : undefined}
             type="text"
             inputMode="text"
             lang="ja"

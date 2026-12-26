@@ -1,4 +1,5 @@
-import type { Backend, CardSource, FieldMapping, MappingsMap, OrderMode, StudyMode } from '../types';
+import type { Backend, CardSource, Difficulty, FieldMapping, MappingsMap, OrderMode, StudyMode } from '../types';
+import { DEFAULT_JP_FONT, isJpFontId, type JpFontId } from './fonts';
 
 const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
 const PREFS_KEY = 'kotoba-lab.prefs.v1';
@@ -10,12 +11,15 @@ export interface SavedPrefs {
   order: OrderMode;
   count: number;
   mode: StudyMode;
+  difficulty: Difficulty;
   autoPlayAudio: boolean;
+  jpFont: JpFontId;
 }
 
 const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
 const ORDERS: OrderMode[] = ['weak-first', 'shuffle', 'deck-order'];
 const MODES: StudyMode[] = ['practice', 'review'];
+const DIFFICULTIES: Difficulty[] = ['normal', 'expert', 'master'];
 
 function storageAvailable(): boolean {
   return typeof localStorage !== 'undefined';
@@ -64,8 +68,12 @@ export function loadPrefs(): Partial<SavedPrefs> {
     if (ORDERS.includes(parsed.order as OrderMode)) prefs.order = parsed.order as OrderMode;
     if (typeof parsed.count === 'number' && Number.isFinite(parsed.count)) prefs.count = parsed.count;
     if (MODES.includes(parsed.mode as StudyMode)) prefs.mode = parsed.mode as StudyMode;
+    if (DIFFICULTIES.includes(parsed.difficulty as Difficulty)) {
+      prefs.difficulty = parsed.difficulty as Difficulty;
+    }
     // Autoplay defaults to on, including for prefs saved before the setting existed.
     prefs.autoPlayAudio = typeof parsed.autoPlayAudio === 'boolean' ? parsed.autoPlayAudio : true;
+    prefs.jpFont = isJpFontId(parsed.jpFont) ? parsed.jpFont : DEFAULT_JP_FONT;
     return prefs;
   } catch {
     return {};

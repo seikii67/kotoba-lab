@@ -12,6 +12,7 @@ const baseConfig: SessionConfig = {
   order: 'weak-first',
   count: 5,
   mode: 'review',
+  difficulty: 'normal',
   autoPlayAudio: true,
   mappings: {},
 };

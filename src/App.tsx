@@ -4,6 +4,8 @@ import type { CardOutcome, SessionConfig, SessionReport, StudyCard } from './typ
 import { getDeckSource } from './lib/anki';
 import { playWordAudio } from './lib/audio';
 import { getAllStats } from './lib/db';
+import { applyJapaneseFont } from './lib/fonts';
+import { loadPrefs } from './lib/storage';
 import { buildSessionCards } from './lib/session';
 import SetupView from './components/SetupView';
 import TypingView from './components/TypingView';
@@ -30,6 +32,10 @@ export default function App() {
       // Theme still applies for this session if storage is unavailable.
     }
   }, [theme]);
+
+  useEffect(() => {
+    applyJapaneseFont(loadPrefs().jpFont);
+  }, []);
 
   const [config, setConfig] = useState<SessionConfig | null>(null);
   const [cards, setCards] = useState<StudyCard[]>([]);
@@ -96,10 +102,6 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <a href="#main" className="kl-skip">
-        Skip to content
-      </a>
-
       <header className="sticky top-0 z-20 border-b border-[var(--line)] bg-[var(--bg)]">
         <div className="kl-shell flex h-14 items-center justify-between gap-4">
           <button
@@ -167,6 +169,7 @@ export default function App() {
             key={cards[0]?.cardId ?? 'session'}
             cards={cards}
             mode={config.mode}
+            difficulty={config.difficulty}
             autoPlayAudio={config.autoPlayAudio}
             onComplete={handleTypingComplete}
             onExit={goDesk}

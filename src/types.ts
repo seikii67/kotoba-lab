@@ -2,6 +2,7 @@ export type Ease = 1 | 2 | 3 | 4;
 export type CardSource = 'whole' | 'due-today' | 'due-tomorrow';
 export type OrderMode = 'weak-first' | 'shuffle' | 'deck-order';
 export type StudyMode = 'practice' | 'review';
+export type Difficulty = 'normal' | 'expert' | 'master';
 export type Backend = 'anki' | 'mock';
 export type ConnectionStatus = 'checking' | 'online' | 'offline';
 
@@ -59,7 +60,9 @@ export interface SessionConfig {
   order: OrderMode;
   count: number;
   mode: StudyMode;
-  /** Play word audio automatically on wrong attempts and when the result card appears. */
+  /** Typing strictness: normal keeps red input editable, expert resets, master fails on one wrong key. */
+  difficulty: Difficulty;
+  /** Play word audio automatically when the result card flips into view. */
   autoPlayAudio: boolean;
   /** Keyed by mappingKey(deckName, modelName). */
   mappings: MappingsMap;
