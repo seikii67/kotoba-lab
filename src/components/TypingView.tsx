@@ -2,18 +2,28 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import * as wanakana from 'wanakana';
 import { CornerDownLeft, Play, X } from 'lucide-react';
-import type { CardOutcome, Difficulty, SessionConfig, SoundProfileId, StudyCard } from '../types';
+import type {
+  CardOutcome,
+  Difficulty,
+  SessionConfig,
+  SoundProfileId,
+  StatRecord,
+  StudyCard,
+  TypingProgress,
+} from '../types';
 import { normalizeAnswer } from '../lib/text';
 import { normalizeSentenceAnswer, sentenceHowToType } from '../lib/sentence';
 import { stopWordAudio } from '../lib/audio';
 import { playSoundCue } from '../lib/sounds';
-import { recordFirstAttempt } from '../lib/db';
+import { recordFirstAttemptWithPrevious, restoreStat } from '../lib/db';
+import { jishoUrl } from '../lib/jisho';
 import SentenceText from './SentenceText';
 
 type Phase = 'typing' | 'result';
+type ResultStatus = 'correct' | 'miss' | 'typo';
 
 interface ResultInfo {
-  status: 'correct' | 'miss';
+  status: ResultStatus;
   elapsedMs: number;
   typed?: string;
 }
@@ -29,6 +39,14 @@ interface Props {
   /** Milliseconds on a result before advancing automatically; 0 disables. */
   autoNextDelayMs: number;
   autoPlayAudio: boolean;
+  /** Play the card audio as soon as the card appears. */
+  listenFirst?: boolean;
+  /** Resume point for a snapshotted session. */
+  initial?: TypingProgress;
+  /** Called whenever position or recorded outcomes change, for crash recovery. */
+  onProgress?: (progress: TypingProgress) => void;
+  /** Toggle the persisted sound setting (Alt+M). */
+  onToggleSound?: () => void;
   onComplete: (outcomes: CardOutcome[]) => void;
   onExit: () => void;
   /** Play the word's audio. Receives candidate media filenames in preference order, plus fallback text for TTS. */
@@ -54,6 +72,12 @@ function normalizeForCard(card: StudyCard, raw: string): string {
   return card.kind === 'sentence' ? normalizeSentenceAnswer(raw) : normalizeAnswer(raw);
 }
 
+function resultLabel(status: ResultStatus): string {
+  if (status === 'correct') return 'Correct';
+  if (status === 'miss') return 'Missed';
+  return 'Typo';
+}
+
 export default function TypingView({
   cards: mainCards,
   mode,
@@ -63,33 +87,62 @@ export default function TypingView({
   autoRevealAfter,
   autoNextDelayMs,
   autoPlayAudio,
+  listenFirst = false,
+  initial,
+  onProgress,
+  onToggleSound,
   onComplete,
   onExit,
   playAudio,
 }: Props) {
-  const [round, setRound] = useState<1 | 2>(1);
-  const [retryCards, setRetryCards] = useState<StudyCard[]>([]);
-  const [index, setIndex] = useState(0);
+  const [round, setRound] = useState<1 | 2>(initial?.round ?? 1);
+  const [retryCards, setRetryCards] = useState<StudyCard[]>(initial?.retryCards ?? []);
+  const [index, setIndex] = useState(initial?.index ?? 0);
   const [phase, setPhase] = useState<Phase>('typing');
   const [shake, setShake] = useState(false);
   const [inputWrong, setInputWrong] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [result, setResult] = useState<ResultInfo | null>(null);
+  const [resultStreak, setResultStreak] = useState(0);
+  const [barProgress, setBarProgress] = useState(0);
+  const barProgressRef = useRef(0);
+  const cleanTimesRef = useRef<number[]>([]);
 
   const roundCards = round === 1 ? mainCards : retryCards;
-  const current = roundCards[index];
+  const current = roundCards[Math.min(index, Math.max(0, roundCards.length - 1))];
+  const totalSteps = mainCards.length + retryCards.length;
+  const stepNumber = Math.min(totalSteps, (round === 1 ? 0 : mainCards.length) + index + 1);
+  const targetProgress = totalSteps > 0 ? Math.round(((stepNumber - 1) / totalSteps) * 100) : 0;
+  const retryMilestone = totalSteps > 0 && retryCards.length > 0 ? (mainCards.length / totalSteps) * 100 : null;
   const resultsRef = useRef(new Map<number, CardOutcome>());
+  if (initial) {
+    for (const outcome of initial.outcomes ?? []) resultsRef.current.set(outcome.card.cardId, outcome);
+  }
   const startRef = useRef(performance.now());
   const firstMissRef = useRef<{ elapsedMs: number; typed: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLDivElement>(null);
   const shakeTimerRef = useRef<number | null>(null);
   const autoAdvanceRef = useRef<number | null>(null);
+  const autoNextRemainingRef = useRef(0);
+  const autoNextStartedRef = useRef<number | null>(null);
   const busyRef = useRef(false);
   const phaseRef = useRef<Phase>('typing');
   const advanceRef = useRef<() => void>(() => {});
   const lastRawInputRef = useRef('');
   const wrongTryCountRef = useRef(0);
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+  const listRef = useRef({ round, index, retryCards, mainCards });
+  listRef.current = { round, index, retryCards, mainCards };
+  const lastFinalizedRef = useRef<{
+    cardId: number;
+    promise: Promise<{ previous: StatRecord | undefined }>;
+  } | null>(null);
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+  const listenFirstRef = useRef(listenFirst);
+  listenFirstRef.current = listenFirst;
 
   function setPhaseValue(next: Phase) {
     phaseRef.current = next;
@@ -103,11 +156,63 @@ export default function TypingView({
     }
   }
 
-  function clearAutoAdvance() {
+  function cancelAutoAdvance() {
     if (autoAdvanceRef.current !== null) {
       window.clearTimeout(autoAdvanceRef.current);
       autoAdvanceRef.current = null;
     }
+    autoNextRemainingRef.current = 0;
+    autoNextStartedRef.current = null;
+  }
+
+  function emitProgress(roundVal: number, indexVal: number, retryVal: StudyCard[]) {
+    const list = listRef.current.mainCards;
+    const outcomes = list
+      .map((card) => resultsRef.current.get(card.cardId))
+      .filter((outcome): outcome is CardOutcome => Boolean(outcome));
+    onProgressRef.current?.({
+      round: roundVal === 2 ? 2 : 1,
+      index: indexVal,
+      retryCards: retryVal,
+      outcomes,
+    });
+  }
+
+  function scheduleAutoAdvance(ms: number) {
+    if (ms <= 0) return;
+    autoNextRemainingRef.current = ms;
+    autoNextStartedRef.current = Date.now();
+    autoAdvanceRef.current = window.setTimeout(() => {
+      autoAdvanceRef.current = null;
+      autoNextStartedRef.current = null;
+      autoNextRemainingRef.current = 0;
+      advanceRef.current();
+    }, ms);
+  }
+
+  function pauseAutoAdvance() {
+    if (autoAdvanceRef.current === null) return;
+    window.clearTimeout(autoAdvanceRef.current);
+    autoAdvanceRef.current = null;
+    const started = autoNextStartedRef.current;
+    if (started !== null) {
+      autoNextRemainingRef.current = Math.max(0, autoNextRemainingRef.current - (Date.now() - started));
+    }
+    autoNextStartedRef.current = null;
+  }
+
+  function resumeAutoAdvance() {
+    if (phaseRef.current !== 'result' || autoAdvanceRef.current !== null) return;
+    if (document.visibilityState === 'hidden') return;
+    const remaining = autoNextRemainingRef.current;
+    if (remaining <= 0) return;
+    autoNextStartedRef.current = Date.now();
+    autoAdvanceRef.current = window.setTimeout(() => {
+      autoAdvanceRef.current = null;
+      autoNextStartedRef.current = null;
+      autoNextRemainingRef.current = 0;
+      advanceRef.current();
+    }, remaining);
   }
 
   useEffect(() => {
@@ -121,7 +226,7 @@ export default function TypingView({
     // A new card silences whatever the previous card was playing.
     stopWordAudio();
     const element = inputRef.current;
-    clearAutoAdvance();
+    cancelAutoAdvance();
     clearShakeTimer();
     busyRef.current = false;
     phaseRef.current = 'typing';
@@ -139,37 +244,124 @@ export default function TypingView({
       element.focus();
     }
     startRef.current = performance.now();
+    if (listenFirstRef.current && current) {
+      void playCurrent(current);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round, index]);
 
   useEffect(
     () => () => {
       clearShakeTimer();
-      clearAutoAdvance();
+      cancelAutoAdvance();
       stopWordAudio();
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
+  // Let the progress fill pause a beat at the halfway mark before carrying on.
+  useEffect(() => {
+    if (targetProgress >= 50 && barProgressRef.current < 50) {
+      barProgressRef.current = 50;
+      setBarProgress(50);
+      const timer = window.setTimeout(() => {
+        barProgressRef.current = targetProgress;
+        setBarProgress(targetProgress);
+      }, 120);
+      return () => window.clearTimeout(timer);
+    }
+    barProgressRef.current = targetProgress;
+    setBarProgress(targetProgress);
+    return undefined;
+  }, [targetProgress]);
+
+  // Auto-next waits while the tab is hidden or the window loses focus.
+  useEffect(() => {
+    function onVisibility() {
+      if (document.visibilityState === 'hidden') pauseAutoAdvance();
+      else resumeAutoAdvance();
+    }
+    window.addEventListener('blur', pauseAutoAdvance);
+    window.addEventListener('focus', resumeAutoAdvance);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', pauseAutoAdvance);
+      window.removeEventListener('focus', resumeAutoAdvance);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (phase !== 'result') return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Enter') return;
+      // The Enter that flipped the card into this result already did its job;
+      // don't let the same keypress advance straight past the revealed answer.
+      if (event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
-      if (
+      const typingInField =
         target &&
         (target.tagName === 'BUTTON' ||
           target.tagName === 'A' ||
           target.tagName === 'SELECT' ||
-          target.tagName === 'TEXTAREA')
-      ) {
+          target.tagName === 'TEXTAREA');
+      if (event.key === 'Enter') {
+        if (typingInField) return;
+        event.preventDefault();
+        advanceRef.current();
         return;
       }
-      event.preventDefault();
-      advanceRef.current();
+      if (
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'p' &&
+        !typingInField
+      ) {
+        event.preventDefault();
+        if (current) void playCurrent(current);
+      }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, current]);
+
+  // Typing shortcuts: Alt combos leave letter input untouched.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        handleExit();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        void undoLast();
+        return;
+      }
+      if (event.altKey && event.code === 'KeyP') {
+        event.preventDefault();
+        if (event.shiftKey) stopWordAudio();
+        else if (current) void playCurrent(current);
+        return;
+      }
+      if (event.altKey && !event.shiftKey && event.code === 'KeyM') {
+        event.preventDefault();
+        onToggleSound?.();
+        return;
+      }
+      if (event.altKey && !event.shiftKey && event.code === 'KeyT') {
+        event.preventDefault();
+        if (current && phaseRef.current === 'typing') completeAsTypo(current);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, onToggleSound]);
 
   const finish = useCallback(() => {
     const ordered = mainCards
@@ -202,10 +394,26 @@ export default function TypingView({
     }, 320);
   }
 
+  function finalizeCurrent(card: StudyCard, roundNow: 1 | 2) {
+    if (roundNow !== 1) return;
+    const outcome = resultsRef.current.get(card.cardId);
+    if (!outcome) return;
+    const promise = recordFirstAttemptWithPrevious(card, outcome.firstTry, outcome.elapsedMs)
+      .then(({ previous }) => ({ previous }))
+      .catch((error) => {
+        console.error('Could not save attempt', error);
+        return { previous: undefined };
+      });
+    lastFinalizedRef.current = { cardId: card.cardId, promise };
+  }
+
   function advance() {
     if (phaseRef.current !== 'result') return;
+    const roundNow = round;
+    const card = current;
+    const nextIndex = index + 1;
     stopWordAudio();
-    clearAutoAdvance();
+    cancelAutoAdvance();
     clearShakeTimer();
     busyRef.current = false;
     phaseRef.current = 'typing';
@@ -220,19 +428,21 @@ export default function TypingView({
       element.value = '';
       element.readOnly = false;
     }
+    if (card) finalizeCurrent(card, roundNow);
 
-    const next = index + 1;
-    if (next < roundCards.length) {
-      setIndex(next);
+    if (nextIndex < roundCards.length) {
+      setIndex(nextIndex);
+      emitProgress(roundNow, nextIndex, retryCards);
       return;
     }
 
-    if (round === 1) {
-      const missed = mainCards.filter((card) => resultsRef.current.get(card.cardId)?.firstTry === 'miss');
+    if (roundNow === 1) {
+      const missed = mainCards.filter((cardItem) => resultsRef.current.get(cardItem.cardId)?.firstTry === 'miss');
       if (missed.length > 0) {
         setRetryCards(missed);
         setRound(2);
         setIndex(0);
+        emitProgress(2, 0, missed);
         return;
       }
     }
@@ -253,17 +463,16 @@ export default function TypingView({
 
     if (round === 1) {
       const existing = resultsRef.current.get(card.cardId);
-      if (!existing) {
-        const outcome: CardOutcome = {
-          card,
-          firstTry: 'miss',
-          typed,
-          elapsedMs,
-        };
-        resultsRef.current.set(card.cardId, outcome);
-        void recordFirstAttempt(card, 'miss', elapsedMs).catch((error) => {
-          console.error('Could not save attempt', error);
-        });
+      if (!existing || existing.firstTry !== 'typo') {
+        if (!existing) {
+          const outcome: CardOutcome = {
+            card,
+            firstTry: 'miss',
+            typed,
+            elapsedMs,
+          };
+          resultsRef.current.set(card.cardId, outcome);
+        }
       }
     } else {
       const existing = resultsRef.current.get(card.cardId);
@@ -271,6 +480,37 @@ export default function TypingView({
         resultsRef.current.set(card.cardId, { ...existing, retry: 'miss' });
       }
     }
+    emitProgress(round, index, retryCards);
+  }
+
+  function showResult(card: StudyCard, status: ResultStatus, elapsedMs: number, typed?: string, velocity = 0) {
+    clearShakeTimer();
+    cancelAutoAdvance();
+    if (inputRef.current) inputRef.current.readOnly = true;
+    setShake(false);
+    setInputWrong(false);
+    setResult({ status, elapsedMs, typed });
+    setResultStreak((previous) => {
+      if (status === 'miss') return 0;
+      if (status === 'correct') return previous + 1;
+      return previous;
+    });
+    setPhaseValue('result');
+    busyRef.current = false;
+
+    playSoundCue(
+      soundProfile,
+      difficulty,
+      status === 'miss' ? 'wrong' : 'correct',
+      soundEnabled,
+      status === 'correct' ? velocity : 0,
+    );
+
+    // The result card flip owns autoplay; wrong typing attempts never play it.
+    if (autoPlayAudio) void playCurrent(card);
+
+    if (autoNextDelayMs > 0) scheduleAutoAdvance(autoNextDelayMs);
+    emitProgress(round, index, retryCards);
   }
 
   function complete(card: StudyCard, rawInput: string) {
@@ -281,13 +521,18 @@ export default function TypingView({
     const elapsedMs = Math.max(0, Math.round(performance.now() - startRef.current));
     const typed = normalizeForCard(card, rawInput);
     const existing = resultsRef.current.get(card.cardId);
-    let status: 'correct' | 'miss' = 'correct';
+    let status: ResultStatus = 'correct';
     let displayMs = elapsedMs;
     let displayTyped: string | undefined;
+    let velocity = 0;
 
     if (round === 1) {
       if (existing && existing.firstTry === 'miss') {
         status = 'miss';
+        displayMs = existing.elapsedMs;
+        displayTyped = existing.typed;
+      } else if (existing && existing.firstTry === 'typo') {
+        status = 'typo';
         displayMs = existing.elapsedMs;
         displayTyped = existing.typed;
       } else if (!existing) {
@@ -298,9 +543,13 @@ export default function TypingView({
           elapsedMs,
         };
         resultsRef.current.set(card.cardId, outcome);
-        void recordFirstAttempt(card, 'correct', elapsedMs).catch((error) => {
-          console.error('Could not save attempt', error);
-        });
+        const history = cleanTimesRef.current;
+        if (history.length > 0) {
+          const average = history.reduce((sum, value) => sum + value, 0) / history.length;
+          if (average > 0) velocity = Math.max(-1, Math.min(1, (average - elapsedMs) / average));
+        }
+        history.push(elapsedMs);
+        if (history.length > 8) history.shift();
       }
     } else if (existing) {
       const retry = existing.retry === 'miss' ? 'miss' : 'correct';
@@ -312,26 +561,104 @@ export default function TypingView({
       }
     }
 
-    clearShakeTimer();
-    clearAutoAdvance();
-    if (inputRef.current) inputRef.current.readOnly = true;
-    setShake(false);
-    setInputWrong(false);
-    setResult({ status, elapsedMs: displayMs, typed: displayTyped });
-    setPhaseValue('result');
-    busyRef.current = false;
+    showResult(card, status, displayMs, displayTyped, velocity);
+  }
 
-    playSoundCue(soundProfile, difficulty, status === 'correct' ? 'correct' : 'wrong', soundEnabled);
+  /** Alt+T: the miss was a keyboard slip. Record it as a typo, never a miss, and show the answer. */
+  function completeAsTypo(card: StudyCard) {
+    if (busyRef.current || phaseRef.current !== 'typing') return;
+    busyRef.current = true;
+    phaseRef.current = 'result';
+    const elapsedMs = Math.max(0, Math.round(performance.now() - startRef.current));
+    const raw = inputRef.current?.value ?? '';
+    const typed = normalizeForCard(card, raw);
+    const existing = resultsRef.current.get(card.cardId);
+    const displayMs = existing?.elapsedMs ?? elapsedMs;
+    resultsRef.current.set(card.cardId, { card, firstTry: 'typo', typed, elapsedMs: displayMs });
+    showResult(card, 'typo', displayMs, typed);
+  }
 
-    // Autoplay belongs to the result card flip — never to a wrong typing attempt.
-    if (autoPlayAudio) void playCurrent(card);
-
-    if (autoNextDelayMs > 0) {
-      autoAdvanceRef.current = window.setTimeout(() => {
-        autoAdvanceRef.current = null;
-        advanceRef.current();
-      }, autoNextDelayMs);
+  /** Ctrl+Z: on a result, reopen that card; on the next blank card, bring the last card back. */
+  async function undoLast() {
+    if (busyRef.current && phaseRef.current === 'typing') return;
+    if (phaseRef.current === 'result') {
+      const card = current;
+      if (!card) return;
+      stopWordAudio();
+      cancelAutoAdvance();
+      clearShakeTimer();
+      const existing = resultsRef.current.get(card.cardId);
+      if (round === 2 && existing) {
+        const { retry: _retry, ...restored } = existing;
+        resultsRef.current.set(card.cardId, restored);
+      } else {
+        resultsRef.current.delete(card.cardId);
+      }
+      if (result?.status === 'correct') setResultStreak((previous) => Math.max(0, previous - 1));
+      busyRef.current = false;
+      phaseRef.current = 'typing';
+      setPhase('typing');
+      setResult(null);
+      setShake(false);
+      setInputWrong(false);
+      setRevealed(false);
+      wrongTryCountRef.current = 0;
+      lastRawInputRef.current = '';
+      firstMissRef.current = null;
+      const element = inputRef.current;
+      if (element) {
+        element.value = '';
+        element.readOnly = false;
+        element.focus();
+      }
+      startRef.current = performance.now();
+      emitProgress(round, index, retryCards);
+      return;
     }
+
+    // Only step back from a card where nothing has been typed yet.
+    const typedNow = inputRef.current?.value ?? '';
+    if (typedNow.length > 0) return;
+    if (round === 1 && index === 0) return;
+
+    let prevRound: 1 | 2 = round;
+    let prevIndex = index - 1;
+    let prevRetry = retryCards;
+    if (round === 2 && index === 0) {
+      if (mainCards.length === 0) return;
+      prevRound = 1;
+      prevIndex = mainCards.length - 1;
+      prevRetry = [];
+    }
+    const prevCard = (prevRound === 1 ? mainCards : prevRetry)[prevIndex];
+    if (!prevCard) return;
+
+    const finalized = lastFinalizedRef.current;
+    if (prevRound === 1 && finalized && finalized.cardId === prevCard.cardId) {
+      const { previous } = await finalized.promise;
+      try {
+        await restoreStat(prevCard.cardId, previous);
+      } catch (error) {
+        console.error('Could not restore attempt', error);
+      }
+      lastFinalizedRef.current = null;
+    }
+
+    const existing = resultsRef.current.get(prevCard.cardId);
+    if (prevRound === 2 && existing) {
+      const { retry: _retry, ...restored } = existing;
+      resultsRef.current.set(prevCard.cardId, restored);
+    } else {
+      resultsRef.current.delete(prevCard.cardId);
+    }
+    stopWordAudio();
+    busyRef.current = false;
+    if (prevRound === 1 && prevRetry.length === 0 && round === 2) {
+      setRetryCards([]);
+      setRound(1);
+    }
+    setIndex(prevIndex);
+    emitProgress(prevRound, prevIndex, prevRetry);
   }
 
   function flip(card: StudyCard, rawInput: string) {
@@ -413,9 +740,13 @@ export default function TypingView({
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (phaseRef.current !== 'typing') return;
-    if (event.key !== 'Enter' && event.key !== 'Tab') return;
+    const revealKey = event.key === 'Enter' || event.key === 'Tab' || event.key === ' ';
+    if (!revealKey) return;
     if (event.key === 'Tab' && event.shiftKey) return;
+    // IME conversion uses Space/Enter; let the composition finish before revealing.
+    if (event.nativeEvent.isComposing) return;
     event.preventDefault();
+    event.stopPropagation();
     if (!current || busyRef.current) return;
     const raw = inputRef.current?.value ?? '';
     flip(current, raw);
@@ -435,9 +766,6 @@ export default function TypingView({
 
   if (!current) return null;
 
-  const totalSteps = mainCards.length + retryCards.length;
-  const stepNumber = Math.min(totalSteps, (round === 1 ? 0 : mainCards.length) + index + 1);
-  const progress = totalSteps > 0 ? Math.round(((stepNumber - 1) / totalSteps) * 100) : 0;
   const reading = current.accepted[0] ?? '';
   const isSentence = current.kind === 'sentence' && Boolean(current.sentence);
   const displayReading = isSentence ? (current.sentence?.reading ?? '') : reading;
@@ -448,13 +776,19 @@ export default function TypingView({
   const autoNextSeconds = autoNextDelayMs > 0 ? autoNextDelayMs / 1000 : 0;
   const showWrong = shake || inputWrong;
   const revealReading = isSentence ? (current.sentence?.reading || 'Reading not available') : (reading || '—');
+  const recovered = isRetry
+    ? retryCards.filter((card) => resultsRef.current.get(card.cardId)?.retry === 'correct').length
+    : 0;
+  const glowActive = isResult && result?.status === 'correct';
 
   return (
     <div className="kl-shell pb-16 pt-6">
       <div className="mx-auto max-w-2xl">
         <div className="mb-2 flex items-center justify-between gap-3">
           <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-            <span className="font-medium">{isRetry ? 'Retry round' : 'Round 1'}</span>
+            <span className="font-medium">
+              {isRetry ? `${recovered} of ${retryCards.length} recovered` : 'Round 1'}
+            </span>
             <span className="text-xs text-[var(--faint)]">
               {isRetry
                 ? 'Retries do not change your suggested grade.'
@@ -484,10 +818,20 @@ export default function TypingView({
           aria-valuemax={totalSteps}
           aria-valuenow={stepNumber}
         >
-          <div className="kl-progress-bar" style={{ width: `${progress}%` }} />
+          <div className="kl-progress-bar" style={{ width: `${barProgress}%` }} />
+          {retryMilestone !== null && (
+            <span
+              className="kl-progress-tick"
+              style={{ left: `${retryMilestone}%` }}
+              aria-hidden="true"
+            />
+          )}
         </div>
 
-        <div className="kl-panel mt-6 px-5 py-9 text-center sm:px-10 sm:py-12">
+        <div
+          className={`kl-panel mt-6 px-5 py-9 text-center sm:px-10 sm:py-12 ${glowActive ? 'kl-panel-glow' : ''}`}
+          data-streak={glowActive ? Math.min(resultStreak, 5) : undefined}
+        >
           {isResult && result ? (
             <div key={`${round}-${index}-result`} className="animate-in" role="status" aria-live="polite">
               {isSentence ? (
@@ -525,21 +869,30 @@ export default function TypingView({
               <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
                 <span
                   className={`font-semibold ${
-                    result.status === 'correct' ? 'text-[var(--good)]' : 'text-[var(--bad)]'
+                    result.status === 'correct'
+                      ? 'text-[var(--good)]'
+                      : result.status === 'typo'
+                        ? 'text-[var(--warn)]'
+                        : 'text-[var(--bad)]'
                   }`}
                 >
-                  {result.status === 'correct' ? 'Correct' : 'Missed'}
+                  {resultLabel(result.status)}
                 </span>
                 <span aria-hidden="true" className="text-[var(--faint)]">
                   ·
                 </span>
                 <span className="tabular-nums text-[var(--muted)]">{formatTime(result.elapsedMs)}</span>
-                {result.status === 'miss' && result.typed && (
+                {result.status !== 'correct' && result.typed && (
                   <span className="text-xs text-[var(--faint)]">
                     you typed <span className="font-jp-sans text-[var(--bad)]">{result.typed}</span>
                   </span>
                 )}
               </div>
+              {result.status === 'typo' && (
+                <p className="mt-1 text-xs text-[var(--warn)]">
+                  Marked as a typo — not counted as a miss; suggestion will be Good.
+                </p>
+              )}
               {howToType && (
                 <p className="mt-2 text-xs text-[var(--faint)]">
                   How to type <span className="kl-howto break-all text-[var(--muted)]">{howToType}</span>
@@ -551,7 +904,7 @@ export default function TypingView({
                   type="button"
                   className="kl-btn kl-btn-ghost px-3! py-2! text-sm"
                   onClick={handlePlayAudio}
-                  title="Play word audio"
+                  title="Play word audio (P)"
                 >
                   <Play size={15} />
                   Play audio
@@ -570,13 +923,17 @@ export default function TypingView({
                     Next card in {autoNextSeconds}s — press Enter or Continue to move now.
                     {result.status === 'miss' && !isRetry && ' Comes back in the retry round.'}
                   </>
-                ) : result.status === 'correct' ? (
+                ) : result.status === 'correct' || result.status === 'typo' ? (
                   'Press Enter or Continue for the next card.'
                 ) : isRetry ? (
                   'Finished for this card.'
                 ) : (
                   'Comes back in the retry round.'
                 )}
+              </p>
+              <p className="mt-1.5 text-[11px] text-[var(--faint)]">
+                <span className="kl-kbd">Ctrl</span> + <span className="kl-kbd">Z</span> brings this card back to fix a
+                misclick · <span className="kl-kbd">P</span> replays audio
               </p>
             </div>
           ) : (
@@ -591,9 +948,15 @@ export default function TypingView({
                     {current.target && (
                       <p className="text-xs font-medium uppercase tracking-wider text-[var(--faint)]">
                         Target ·{' '}
-                        <span className="font-jp text-sm normal-case tracking-normal text-[var(--muted)]">
+                        <a
+                          href={jishoUrl(current.target)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="kl-jisho-link font-jp text-sm normal-case tracking-normal text-[var(--muted)]"
+                          title={`Open ${current.target} on Jisho in a new tab`}
+                        >
                           {current.target}
-                        </span>
+                        </a>
                       </p>
                     )}
                     <h1
@@ -610,14 +973,35 @@ export default function TypingView({
                       showWrong ? 'text-[var(--bad)]' : ''
                     }`}
                   >
-                    {current.prompt}
+                    <a
+                      href={jishoUrl(current.prompt)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="kl-jisho-link"
+                      title={`Open ${current.prompt} on Jisho in a new tab`}
+                    >
+                      {current.prompt}
+                    </a>
                   </h1>
                 )}
               </div>
 
               <p id="typing-help" className="mt-3 text-sm text-[var(--muted)]">
+                {listenFirst && (
+                  <>
+                    <span className="text-[var(--accent)]">Listen first</span>
+                    <span className="mx-1 text-[var(--faint)]">·</span>
+                  </>
+                )}
                 Romaji or kana <span className="mx-1 text-[var(--faint)]">·</span>
-                <span className="kl-kbd">Enter</span> or <span className="kl-kbd">Tab</span> to flip the card
+                <span className="kl-kbd">Enter</span>, <span className="kl-kbd">Tab</span>, or{' '}
+                <span className="kl-kbd">Space</span> to flip the card
+                {!soundEnabled && (
+                  <>
+                    <span className="mx-1 text-[var(--faint)]">·</span>
+                    <span>Sound muted</span> <span className="kl-kbd">Alt+M</span>
+                  </>
+                )}
               </p>
             </>
           )}
@@ -674,6 +1058,13 @@ export default function TypingView({
           {mode === 'review'
             ? 'After typing, you rate each card and confirm before anything reaches Anki.'
             : 'Practice mode skips ratings; nothing is sent to Anki.'}
+        </p>
+        <p className="mt-1 text-center text-[11px] text-[var(--faint)]">
+          <span className="kl-kbd">Alt</span>+<span className="kl-kbd">T</span> typo ·{' '}
+          <span className="kl-kbd">Alt</span>+<span className="kl-kbd">P</span> audio ·{' '}
+          <span className="kl-kbd">Alt</span>+<span className="kl-kbd">M</span> mute ·{' '}
+          <span className="kl-kbd">Ctrl</span>+<span className="kl-kbd">Z</span> undo ·{' '}
+          <span className="kl-kbd">F1</span> shortcuts
         </p>
       </div>
     </div>

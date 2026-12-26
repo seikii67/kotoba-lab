@@ -398,7 +398,28 @@ function scheduleNoise(ctx: AudioContext, spec: NoiseEvent, origin: number): voi
   source.stop(end + 0.02);
 }
 
-function playProfile(profile: SoundProfile, cue: SoundCue, ctx: AudioContext): void {
+const MAX_VELOCITY_PITCH = 0.07;
+const MAX_VELOCITY_TEMPO = 0.1;
+
+/** Shape the correct cue by pace: faster than your rolling average lifts pitch and tightens the tail. */
+function shapeByVelocity(events: SoundEvent[], velocity: number): SoundEvent[] {
+  if (!velocity) return events;
+  const clamped = Math.max(-1, Math.min(1, velocity));
+  const pitch = 1 + clamped * MAX_VELOCITY_PITCH;
+  const tempo = 1 - clamped * MAX_VELOCITY_TEMPO;
+  return events.map((event) => {
+    const shaped = {
+      ...event,
+      frequency: event.frequency * pitch,
+      delay: event.delay * tempo,
+      duration: event.duration * tempo,
+      ...(event.endFrequency !== undefined ? { endFrequency: event.endFrequency * pitch } : {}),
+    };
+    return shaped;
+  });
+}
+
+function playProfile(profile: SoundProfile, cue: SoundCue, ctx: AudioContext, velocity = 0): void {
   const origin = ctx.currentTime + 0.005;
   if (cue === 'key' && profile.keyNotes) {
     const notes = profile.keyNotes;
@@ -412,32 +433,37 @@ function playProfile(profile: SoundProfile, cue: SoundCue, ctx: AudioContext): v
     return;
   }
   const events = cue === 'key' ? profile.key : profile[cue];
-  for (const event of events) {
+  const shaped = cue === 'correct' ? shapeByVelocity(events, velocity) : events;
+  for (const event of shaped) {
     if (event.type === 'noise') scheduleNoise(ctx, event, origin);
     else scheduleTone(ctx, event, origin);
   }
 }
 
-function play(profileId: SoundProfileId, difficulty: Difficulty, cue: SoundCue): void {
+function play(profileId: SoundProfileId, difficulty: Difficulty, cue: SoundCue, velocity = 0): void {
   const ctx = getContext();
   if (!ctx) return;
   try {
     if (ctx.state === 'suspended') void ctx.resume();
-    playProfile(resolveSoundProfile(profileId, difficulty), cue, ctx);
+    playProfile(resolveSoundProfile(profileId, difficulty), cue, ctx, velocity);
   } catch {
     // Audio is a nicety; typing must keep working if the device rejects playback.
   }
 }
 
-/** Play a synthesized typing cue. Silently no-ops when disabled or Web Audio is unavailable. */
+/**
+ * Play a synthesized typing cue. Silently no-ops when disabled or Web Audio is unavailable.
+ * `velocity` is -1..1: positive for an answer faster than the rolling average, negative for slower.
+ */
 export function playSoundCue(
   profileId: SoundProfileId | undefined,
   difficulty: Difficulty,
   cue: SoundCue,
   enabled: boolean,
+  velocity = 0,
 ): void {
   if (!enabled) return;
-  play(profileId ?? 'auto', difficulty, cue);
+  play(profileId ?? 'auto', difficulty, cue, velocity);
 }
 
 /** Audition the key cue for the picker, even when typing sounds are switched off. */

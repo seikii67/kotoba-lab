@@ -1,4 +1,4 @@
-import type { DeckSource, FieldMapping, OrderMode, SessionConfig, StatRecord, StudyCard } from '../types';
+import type { AnkiCardInfo, Backend, DeckSource, FieldMapping, OrderMode, SessionConfig, StatRecord, StudyCard } from '../types';
 import {
   cardToSentenceStudyCard,
   cardToStudyCard,
@@ -87,8 +87,51 @@ export function sortStatsForBook(stats: StatRecord[], now: number, sort: BookSor
 }
 
 /**
+ * Keep only card IDs the chosen backend can look up. AnkiConnect rejects non-positive IDs,
+ * which show up when demo-deck rows are still sitting in the mistake book after switching back to Anki.
+ */
+export function filterDrillCardsForBackend<T extends { cardId: number }>(backend: Backend, cards: readonly T[]): T[] {
+  if (backend !== 'anki') return [...cards];
+  return cards.filter((card) => Number.isSafeInteger(card.cardId) && card.cardId > 0);
+}
+
+async function buildCardFromInfo(
+  info: AnkiCardInfo,
+  sample: AnkiCardInfo[],
+  config: SessionConfig,
+  resolvedMappings: Map<string, FieldMapping>,
+  seenNotes: Set<number>,
+): Promise<StudyCard | null> {
+  if (seenNotes.has(info.noteId)) return null;
+  seenNotes.add(info.noteId);
+
+  const sentenceMode = config.cardType === 'sentence';
+  const deckName = info.deckName || config.deckName;
+  const key = mappingKey(deckName, info.modelName);
+  let mapping = resolvedMappings.get(key) ?? config.mappings[key];
+  if (!mapping) {
+    const modelSample = sample.filter((entry) => entry.modelName === info.modelName);
+    mapping = inferMapping(modelSample.length > 0 ? modelSample : sample);
+    resolvedMappings.set(key, mapping);
+  } else if (sentenceMode && !mapping.sentence) {
+    // Saved word-only mappings predate sentence fields: fill them from a sample.
+    const modelSample = sample.filter((entry) => entry.modelName === info.modelName);
+    mapping = { ...mapping, ...inferSentenceMapping(modelSample.length > 0 ? modelSample : sample) };
+    resolvedMappings.set(key, mapping);
+  }
+
+  if (sentenceMode) {
+    const built = cardToSentenceStudyCard(info, mapping);
+    if (!built) return null;
+    return enrichSentenceCard(built);
+  }
+  return cardToStudyCard(info, mapping);
+}
+
+/**
  * Build one session's cards. Only local stats are read here; callers pass them in,
  * which keeps this unit testable and keeps deck pools honest (no outside cards pulled in).
+ * When `config.drillCardIds` is set, those exact cards are built for a mistake-book drill.
  */
 export async function buildSessionCards(
   source: DeckSource,
@@ -98,6 +141,25 @@ export async function buildSessionCards(
   rng: Rng = Math.random,
 ): Promise<StudyCard[]> {
   source.clearCache?.();
+  const resolvedMappings = new Map<string, FieldMapping>();
+
+  if (config.drillCardIds && config.drillCardIds.length > 0) {
+    const ids = [...new Set(config.drillCardIds)];
+    const infos = await source.cardsInfo(ids);
+    const byId = new Map(infos.map((info) => [info.cardId, info]));
+    const seenNotes = new Set<number>();
+    const drilled: StudyCard[] = [];
+    for (const id of ids) {
+      const info = byId.get(id);
+      if (!info) continue;
+      const drillKind = config.drillCardKinds?.[id] ?? config.cardType;
+      const cardConfig = drillKind === config.cardType ? config : { ...config, cardType: drillKind };
+      const card = await buildCardFromInfo(info, infos, cardConfig, resolvedMappings, seenNotes);
+      if (card) drilled.push(card);
+    }
+    return fillMissingMeanings(drilled);
+  }
+
   const pool = await source.listCards(config.deckName, config.source);
   if (pool.length === 0) return [];
 
@@ -106,8 +168,6 @@ export async function buildSessionCards(
 
   const cards: StudyCard[] = [];
   const seenNotes = new Set<number>();
-  const resolvedMappings = new Map<string, FieldMapping>();
-  const sentenceMode = config.cardType === 'sentence';
   let cursor = 0;
 
   while (cards.length < config.count && cursor < maxExamined) {
@@ -122,31 +182,9 @@ export async function buildSessionCards(
     for (const id of ids) {
       if (cards.length >= config.count) break;
       const info = byId.get(id);
-      if (!info || seenNotes.has(info.noteId)) continue;
-      seenNotes.add(info.noteId);
-
-      const key = mappingKey(config.deckName, info.modelName);
-      let mapping = resolvedMappings.get(key) ?? config.mappings[key];
-      if (!mapping) {
-        const modelSample = infos.filter((entry) => entry.modelName === info.modelName);
-        mapping = inferMapping(modelSample);
-        resolvedMappings.set(key, mapping);
-      } else if (sentenceMode && !mapping.sentence) {
-        // Saved word-only mappings predate sentence fields: fill them from a sample.
-        const modelSample = infos.filter((entry) => entry.modelName === info.modelName);
-        mapping = { ...mapping, ...inferSentenceMapping(modelSample) };
-        resolvedMappings.set(key, mapping);
-      }
-
-      if (sentenceMode) {
-        const built = cardToSentenceStudyCard(info, mapping);
-        if (!built) continue;
-        const ready = await enrichSentenceCard(built);
-        if (ready) cards.push(ready);
-      } else {
-        const studyCard = cardToStudyCard(info, mapping);
-        if (studyCard) cards.push(studyCard);
-      }
+      if (!info) continue;
+      const card = await buildCardFromInfo(info, infos, config, resolvedMappings, seenNotes);
+      if (card) cards.push(card);
     }
   }
 

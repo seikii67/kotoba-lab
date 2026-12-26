@@ -58,3 +58,18 @@ export function applyJapaneseFont(id: string | undefined): void {
   if (typeof document === 'undefined') return;
   document.documentElement.style.setProperty('--font-jp-family', resolveJpFont(id).stack);
 }
+
+export const FONT_SCALES = [0.9, 1, 1.1, 1.2] as const;
+export type FontScale = (typeof FONT_SCALES)[number];
+export const DEFAULT_FONT_SCALE: FontScale = 1;
+
+export function isFontScale(value: unknown): value is FontScale {
+  return typeof value === 'number' && (FONT_SCALES as readonly number[]).includes(value);
+}
+
+/** Scale the whole rem-based interface; 16px root keeps Tailwind spacing and type in step. */
+export function applyFontScale(scale: number | undefined): void {
+  if (typeof document === 'undefined') return;
+  const resolved = isFontScale(scale) ? scale : DEFAULT_FONT_SCALE;
+  document.documentElement.style.fontSize = `${16 * resolved}px`;
+}

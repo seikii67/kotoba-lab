@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Send, X } from 'lucide-react';
 import type { CardOutcome, Ease, SessionConfig, SessionReport, SendSummary } from '../types';
 import { EASE_META, GRADE_ORDER, suggestEase, suggestEaseReason } from '../lib/grade';
 import { getDeckSource } from '../lib/anki';
+import { jishoUrl } from '../lib/jisho';
 
 interface Props {
   config: SessionConfig;
@@ -96,6 +97,11 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
       if (event.key === 'Enter') {
         event.preventDefault();
         choose(3);
+        return;
+      }
+      if (event.key === ' ') {
+        event.preventDefault();
+        choose(suggested);
         return;
       }
       const map: Record<string, Ease> = {
@@ -330,7 +336,15 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
                   <li key={outcome.card.cardId} className="flex items-center gap-3 px-5 py-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2.5">
-                        <span className="font-jp text-lg font-semibold">{outcome.card.prompt}</span>
+                        <a
+                          href={jishoUrl(outcome.card.prompt)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="kl-jisho-link font-jp text-lg font-semibold"
+                          title={`Open ${outcome.card.prompt} on Jisho in a new tab`}
+                        >
+                          {outcome.card.prompt}
+                        </a>
                         <span className="font-jp-sans text-sm text-[var(--muted)]">{outcome.card.accepted[0]}</span>
                       </div>
                       <p className="mt-0.5 truncate text-xs text-[var(--faint)]">
@@ -461,7 +475,15 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
 
             <div className="px-1 pb-1 pt-7 text-center">
               <h1 className="font-jp break-words text-[clamp(3.5rem,12vw,6.5rem)] font-semibold leading-[1.1] tracking-tight">
-                {card.prompt}
+                <a
+                  href={jishoUrl(card.prompt)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="kl-jisho-link"
+                  title={`Open ${card.prompt} on Jisho in a new tab`}
+                >
+                  {card.prompt}
+                </a>
               </h1>
               <p className="font-jp-sans mt-4 text-2xl font-semibold tracking-wide text-[var(--good)]">{reading}</p>
               {card.meaning && (
@@ -540,7 +562,7 @@ export default function RatingView({ config, outcomes, onComplete, onExit }: Pro
             <ArrowLeft size={14} />
             Previous card
           </button>
-          <span>Drag the card, use arrow keys / 1–4, Enter = Good, Ctrl+Z = undo.</span>
+          <span>Drag the card, arrows / 1–4, Space = suggested, Enter = Good, Ctrl+Z = undo.</span>
         </div>
       </div>
     </div>

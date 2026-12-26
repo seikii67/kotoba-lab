@@ -1,0 +1,13 @@
+name = "kotoba"
+main = "worker/index.js"
+compatibility_date = "2026-12-26"
+workers_dev = true
+
+# Serve the built app straight from the edge; only the two proxy routes hit
+# the Worker script. Run `npm run build` before deploying.
+assets = { directory = "./dist", binding = "ASSETS", run_worker_first = ["/anki/*", "/jisho/*"] }
+
+[vars]
+# Origin that reaches local AnkiConnect through Vite's /anki proxy. `npm run
+# deploy:tunnel` rewrites this line to the current quick-tunnel URL.
+ANKI_UPSTREAM = "https://resorts-lucky-accessed-colleges.trycloudflare.com"

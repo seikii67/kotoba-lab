@@ -1,4 +1,6 @@
 import type { SessionConfig, SessionReport } from '../types';
+import { computeDashboard } from '../lib/dashboard';
+import { loadDailyLog } from '../lib/storage';
 
 interface Props {
   config: SessionConfig;
@@ -40,6 +42,9 @@ export default function SummaryView({ config, report, onNewSession, onOpenMistak
   const accuracy = graded > 0 ? Math.round((clean / graded) * 100) : 0;
   const cleanTimes = outcomes.filter((outcome) => outcome.firstTry === 'correct').map((outcome) => outcome.elapsedMs);
   const averageMs = cleanTimes.length > 0 ? cleanTimes.reduce((sum, value) => sum + value, 0) / cleanTimes.length : 0;
+  const weeklyCleanMs = computeDashboard(loadDailyLog(), Date.now()).sevenDayCleanMs;
+  const beatWeeklyBest = weeklyCleanMs > 0 && averageMs < weeklyCleanMs;
+  const showCleanTime = cleanTimes.length > 0 && (weeklyCleanMs === 0 || beatWeeklyBest);
   const message = sendMessage(config, report);
   const sendFailed = config.mode === 'review' && send && !send.demo && !send.skipped && send.failed > 0;
 
@@ -54,7 +59,11 @@ export default function SummaryView({ config, report, onNewSession, onOpenMistak
           </p>
         </header>
 
-        <div className="kl-panel mt-6 grid grid-cols-3 divide-x divide-[var(--line)]">
+        <div
+          className={`kl-panel mt-6 grid divide-x divide-[var(--line)] ${
+            showCleanTime ? 'grid-cols-3' : 'grid-cols-2'
+          }`}
+        >
           <div className="p-4 sm:p-5">
             <p className="text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">{accuracy}%</p>
             <p className="mt-1 text-xs font-medium">First-try recall</p>
@@ -69,13 +78,17 @@ export default function SummaryView({ config, report, onNewSession, onOpenMistak
               {misses.length} missed{typos.length > 0 ? ` · ${typos.length} typo${typos.length === 1 ? '' : 's'}` : ''}
             </p>
           </div>
-          <div className="p-4 sm:p-5">
-            <p className="text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
-              {cleanTimes.length > 0 ? formatSeconds(averageMs) : '—'}
-            </p>
-            <p className="mt-1 text-xs font-medium">Avg. clean time</p>
-            <p className="mt-0.5 text-xs text-[var(--faint)]">Per correct first try</p>
-          </div>
+          {showCleanTime && (
+            <div className="p-4 sm:p-5">
+              <p className="text-2xl font-semibold tabular-nums tracking-tight text-[var(--good)] sm:text-3xl">
+                {formatSeconds(averageMs)}
+              </p>
+              <p className="mt-1 text-xs font-medium">Avg. clean time</p>
+              <p className="mt-0.5 text-xs text-[var(--faint)]">
+                {beatWeeklyBest ? 'Beat your 7-day average' : 'Per correct first try'}
+              </p>
+            </div>
+          )}
         </div>
 
         <section className="kl-panel mt-4 p-5 sm:p-6" aria-label="Words to review">

@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
-import type { CardOutcome, SessionConfig, SessionReport, StudyCard } from './types';
+import type { CardKind, CardOutcome, SessionConfig, SessionReport, StudyCard } from './types';
 import { getDeckSource } from './lib/anki';
 import { playWordAudio } from './lib/audio';
 import { getAllStats } from './lib/db';
-import { applyJapaneseFont } from './lib/fonts';
-import { loadPrefs } from './lib/storage';
-import { buildSessionCards } from './lib/session';
+import {
+  applyFontScale,
+  applyJapaneseFont,
+  DEFAULT_FONT_SCALE,
+  isFontScale,
+  type FontScale,
+} from './lib/fonts';
+import { appendDailyLog, loadPrefs, loadSavedMappings } from './lib/storage';
+import { buildSessionCards, filterDrillCardsForBackend } from './lib/session';
 import SetupView from './components/SetupView';
 import TypingView from './components/TypingView';
 import RatingView from './components/RatingView';
@@ -34,7 +40,9 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    applyJapaneseFont(loadPrefs().jpFont);
+    const prefs = loadPrefs();
+    applyJapaneseFont(prefs.jpFont);
+    applyFontScale(prefs.fontScale);
   }, []);
 
   const [config, setConfig] = useState<SessionConfig | null>(null);
@@ -75,9 +83,62 @@ export default function App() {
     }
   }, []);
 
+  const startDrill = useCallback(
+    async (cards: { cardId: number; kind: CardKind }[]): Promise<string | null> => {
+      if (cards.length === 0) return 'No cards in the current filter.';
+      const prefs = loadPrefs();
+      const backend = prefs.backend ?? 'anki';
+      const usableCards = filterDrillCardsForBackend(backend, cards);
+      if (usableCards.length === 0) {
+        return backend === 'anki'
+          ? 'No real Anki cards in this filter. Demo-deck rows stay in the book — switch the backend to Demo deck to drill them.'
+          : 'No cards in the current filter.';
+      }
+      const drillCardKinds: Record<number, CardKind> = {};
+      for (const entry of usableCards) drillCardKinds[entry.cardId] = entry.kind;
+      const firstKind = usableCards[0]?.kind ?? 'word';
+      const drillConfig: SessionConfig = {
+        backend,
+        deckName: prefs.deckName ?? '',
+        source: prefs.source ?? 'due-today',
+        order: prefs.order ?? 'weak-first',
+        count: usableCards.length,
+        mode: 'review',
+        difficulty: prefs.difficulty ?? 'normal',
+        cardType: firstKind,
+        soundEnabled: prefs.soundEnabled ?? true,
+        soundProfile: prefs.soundProfile ?? 'auto',
+        autoRevealAfter: prefs.autoRevealAfter ?? 0,
+        autoNextDelayMs: prefs.autoNextDelayMs ?? 2000,
+        autoPlayAudio: prefs.autoPlayAudio ?? true,
+        ratingPrefill: prefs.ratingPrefill ?? false,
+        listenFirst: prefs.listenFirst ?? false,
+        drillCardIds: usableCards.map((entry) => entry.cardId),
+        drillCardKinds,
+        mappings: loadSavedMappings(),
+      };
+      return startSession(drillConfig);
+    },
+    [startSession],
+  );
+
   const handleTypingComplete = useCallback(
     (nextOutcomes: CardOutcome[]) => {
       if (!config) return;
+      const cleanOutcomes = nextOutcomes.filter((outcome) => outcome.firstTry === 'correct');
+      const avgCleanMs =
+        cleanOutcomes.length > 0
+          ? cleanOutcomes.reduce((sum, outcome) => sum + outcome.elapsedMs, 0) / cleanOutcomes.length
+          : 0;
+      appendDailyLog({
+        at: Date.now(),
+        deckName: config.deckName,
+        total: nextOutcomes.length,
+        clean: cleanOutcomes.length,
+        misses: nextOutcomes.filter((outcome) => outcome.firstTry === 'miss').length,
+        typos: nextOutcomes.filter((outcome) => outcome.firstTry === 'typo').length,
+        avgCleanMs,
+      });
       setOutcomes(nextOutcomes);
       if (config.mode === 'practice') {
         setReport({ outcomes: nextOutcomes, ratings: {}, send: null });
@@ -196,7 +257,7 @@ export default function App() {
           />
         )}
 
-        {view === 'mistakes' && <MistakesView onStart={goDesk} />}
+        {view === 'mistakes' && <MistakesView onStart={goDesk} onDrill={startDrill} />}
       </main>
 
       <footer className="kl-shell py-5 text-center text-xs text-[var(--faint)]">

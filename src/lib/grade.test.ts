@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CardOutcome, StatRecord, StudyCard } from '../types';
-import { applyAttempt, isSteady, isWeak, lastAttemptVerdict, suggestEase, verdictEase, weaknessScore } from './grade';
+import { applyAttempt, isSteady, isWeak, lastAttemptVerdict, statKind, suggestEase, verdictEase, weaknessScore } from './grade';
 
 const card: StudyCard = {
   cardId: 1,
@@ -85,6 +85,33 @@ describe('applyAttempt and steady status', () => {
     expect(stat.currentCleanStreak).toBe(0);
     expect(stat.lastCleanDates).toEqual([]);
     expect(stat.misses).toBe(1);
+  });
+});
+
+describe('statKind', () => {
+  it('stores the card kind on a new stat row', () => {
+    const sentenceCard: StudyCard = {
+      ...card,
+      cardId: 2,
+      kind: 'sentence',
+      prompt: '私は学生です。',
+      accepted: ['わたしはがくせいです'],
+    };
+    const row = applyAttempt(undefined, sentenceCard, { firstTry: 'miss', elapsedMs: 1000, now: Date.now() });
+    expect(row.kind).toBe('sentence');
+    expect(statKind(row)).toBe('sentence');
+  });
+
+  it('infers sentence vs word for rows saved before kind existed', () => {
+    const legacySentence = {
+      ...applyAttempt(undefined, card, { firstTry: 'miss', elapsedMs: 1000, now: Date.now() }),
+      kind: undefined,
+      prompt: '今日はいい天気ですね',
+      reading: 'きょうはいいてんきですね',
+    };
+    const legacyWord = { ...legacySentence, prompt: '天気', reading: 'てんき' };
+    expect(statKind(legacySentence)).toBe('sentence');
+    expect(statKind(legacyWord)).toBe('word');
   });
 });
 

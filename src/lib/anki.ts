@@ -130,7 +130,9 @@ class AnkiDeckSource implements DeckSource {
 
   async answerCards(ratings: { card: number; ease: Ease }[]): Promise<boolean[]> {
     if (ratings.length === 0) return [];
-    const result = await ankiRequest<boolean[]>('answerCards', { answers: ratings });
+    // AnkiConnect names the field cardId; our internal shape uses card.
+    const answers = ratings.map(({ card, ease }) => ({ cardId: card, ease }));
+    const result = await ankiRequest<boolean[]>('answerCards', { answers });
     this.cardIdCache.clear();
     return Array.isArray(result) ? result.map(Boolean) : ratings.map(() => false);
   }

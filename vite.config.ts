@@ -62,11 +62,14 @@ export default defineConfig({
   resolve: {
     alias: [{ find: /^kuromoji$/, replacement: kuromojiBrowser }],
   },
+  // A tunnel or custom domain sends its own Host header; allow it so the page
+  // loads through https://<domain> instead of being rejected as unknown.
   server: {
     port: 5173,
+    allowedHosts: true,
     proxy: { '/anki': ankiProxy, '/jisho': jishoProxy },
     watch: { ignored: ['**/public/kuromoji-dict/**'] },
   },
-  preview: { port: 4173, proxy: { '/anki': ankiProxy, '/jisho': jishoProxy } },
+  preview: { port: 4173, allowedHosts: true, proxy: { '/anki': ankiProxy, '/jisho': jishoProxy } },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },
 });

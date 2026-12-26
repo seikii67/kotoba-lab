@@ -69,6 +69,7 @@ export function applyAttempt(existing: StatRecord | undefined, card: StudyCard, 
     reading: card.accepted[0] ?? '',
     meaning: card.meaning,
     audio: card.audio?.length ? [...card.audio] : [...(base.audio ?? [])],
+    kind: card.kind ?? 'word',
     updatedAt: input.now,
   };
 
@@ -110,6 +111,12 @@ export function lastAttemptVerdict(stat: StatRecord): AttemptVerdict | null {
 /** Mistake-book shortcut: passed words become Good, failed words Again. */
 export function verdictEase(verdict: AttemptVerdict): Ease {
   return verdict === 'pass' ? 3 : 1;
+}
+
+/** Word vs sentence, falling back to punctuation/length for rows saved before `kind` existed. */
+export function statKind(stat: Pick<StatRecord, 'kind' | 'prompt' | 'reading'>): 'word' | 'sentence' {
+  if (stat.kind === 'sentence' || stat.kind === 'word') return stat.kind;
+  return /[。！？!?]/.test(stat.prompt) || stat.reading.length > 10 ? 'sentence' : 'word';
 }
 
 /** Steady = three clean first tries in a row, spread across at least two days. */

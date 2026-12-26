@@ -116,8 +116,63 @@ export interface SessionConfig {
   autoNextDelayMs: number;
   /** Play word audio automatically when the result card flips into view. */
   autoPlayAudio: boolean;
+  /** Start the rating screen already filled with suggested grades for confirmation. */
+  ratingPrefill?: boolean;
+  /** Play the card's audio as soon as it appears, before the answer is shown. */
+  listenFirst?: boolean;
+  /** When set, build the session from these exact card IDs (mistake-book drill). */
+  drillCardIds?: number[];
+  /** Per-card kind for a mixed mistake-book drill; falls back to cardType. */
+  drillCardKinds?: Record<number, CardKind>;
   /** Keyed by mappingKey(deckName, modelName). */
   mappings: MappingsMap;
+}
+
+/** In-progress typing state saved so a refresh can resume at the current card. */
+export interface TypingProgress {
+  round: 1 | 2;
+  index: number;
+  retryCards: StudyCard[];
+  outcomes: CardOutcome[];
+}
+
+/** In-progress rating state saved with the session snapshot. */
+export interface RatingProgress {
+  index: number;
+  ratings: Partial<Record<number, Ease>>;
+  phase: 'rate' | 'confirm';
+  outcomes: CardOutcome[];
+}
+
+export interface SessionSnapshot {
+  version: 1;
+  savedAt: number;
+  view: 'typing' | 'rating';
+  config: SessionConfig;
+  cards: StudyCard[];
+  outcomes: CardOutcome[];
+  typing?: TypingProgress;
+  rating?: RatingProgress;
+}
+
+export interface PendingRating {
+  id: string;
+  card: number;
+  ease: Ease;
+  deckName: string;
+  prompt: string;
+  reading: string;
+  createdAt: number;
+}
+
+export interface SessionLogEntry {
+  at: number;
+  deckName: string;
+  total: number;
+  clean: number;
+  misses: number;
+  typos: number;
+  avgCleanMs: number;
 }
 
 export interface StatRecord {
@@ -134,11 +189,20 @@ export interface StatRecord {
   lastCleanDates: string[];
   /** Word audio media filenames captured for the mistake book. */
   audio?: string[];
+  /** Word vs full-sentence card; absent on rows saved before this field existed. */
+  kind?: CardKind;
   /** Result of the latest graded first attempt; null when only typos were logged. */
   lastResult?: 'pass' | 'fail' | null;
   lastAttemptAt: number | null;
   lastMissAt: number | null;
   updatedAt: number;
+}
+
+/** A stat row already rated and moved out of the active mistake book. */
+export interface ArchivedRecord extends StatRecord {
+  verdict: 'pass' | 'fail';
+  ease: Ease;
+  archivedAt: number;
 }
 
 export interface SendSummary {

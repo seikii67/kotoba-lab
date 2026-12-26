@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { MOCK_DECK_NAME, mockDeckSource } from '../data/mockDeck';
+import { MOCK_DECK_NAME, mockDeckCards, mockDeckSource } from '../data/mockDeck';
 import type { AnkiCardInfo, DeckSource, SessionConfig, StatRecord } from '../types';
 import { applyAttempt } from './grade';
 import { buildAnkiQuery } from './anki';
-import { buildSessionCards, orderCandidates, pickEvenly, sortStatsForBook } from './session';
+import { buildSessionCards, filterDrillCardsForBackend, orderCandidates, pickEvenly, sortStatsForBook } from './session';
 
 const baseConfig: SessionConfig = {
   backend: 'mock',
@@ -168,6 +168,94 @@ describe('buildSessionCards in sentence mode', () => {
     expect(cards[1].target).toBe('べくもない');
     expect(cards[1].sentence?.segments.some((segment) => segment.target)).toBe(true);
     expect(cards[1].accepted[0]).not.toMatch(/[。、]/);
+  });
+});
+
+describe('filterDrillCardsForBackend', () => {
+  it('drops demo and invalid IDs before an Anki drill or rating send', () => {
+    const cards = [
+      { cardId: -1000, kind: 'word' as const },
+      { cardId: 0, kind: 'word' as const },
+      { cardId: 1.5, kind: 'word' as const },
+      { cardId: 1700000000001, kind: 'sentence' as const },
+    ];
+    expect(filterDrillCardsForBackend('anki', cards)).toEqual([
+      { cardId: 1700000000001, kind: 'sentence' },
+    ]);
+  });
+
+  it('keeps the demo deck rows untouched for the mock backend', () => {
+    const cards = [
+      { cardId: -1000, kind: 'word' as const },
+      { cardId: 1700000000001, kind: 'word' as const },
+    ];
+    expect(filterDrillCardsForBackend('mock', cards)).toEqual(cards);
+  });
+});
+
+describe('buildSessionCards mistake-book drills', () => {
+  it('builds the exact requested card IDs in request order without pulling in the pool', async () => {
+    const cards = await buildSessionCards(
+      mockDeckSource,
+      {
+        ...baseConfig,
+        count: 2,
+        cardType: 'word',
+        drillCardIds: [-1003, -1001],
+      },
+      [],
+    );
+    expect(cards.map((card) => card.cardId)).toEqual([-1003, -1001]);
+    expect(cards.every((card) => (card.kind ?? 'word') === 'word')).toBe(true);
+  });
+
+  it('uses per-card kinds for a mixed word and sentence drill', async () => {
+    const wordCard = mockDeckCards().find((card) => card.cardId === -1000);
+    expect(wordCard).toBeTruthy();
+    const field = (value: string, order: number) => ({ value, order });
+    const sentenceInfo: AnkiCardInfo = {
+      cardId: 1,
+      noteId: 1001,
+      deckName: 'Grammar',
+      modelName: 'A Dictionary of Japanese Grammar',
+      fields: {
+        Japanese: field('<ruby>現在<rt>げんざい</rt></ruby>の<ruby>政党<rt>せいとう</rt></ruby>は<ruby>乱立<rt>らんりつ</rt></ruby>している。', 0),
+        Reading: field('', 1),
+        'Grammar Point': field('あるいは', 2),
+        English: field('Right now there are too many political parties.', 3),
+      },
+    };
+    const mixedSource: DeckSource = {
+      backend: 'mock',
+      async listDecks() {
+        return ['Grammar', MOCK_DECK_NAME];
+      },
+      async listCards() {
+        return [-1000, 1];
+      },
+      async cardsInfo(ids) {
+        return [wordCard!, sentenceInfo].filter((card) => ids.includes(card.cardId));
+      },
+      async answerCards() {
+        return [];
+      },
+    };
+
+    const cards = await buildSessionCards(
+      mixedSource,
+      {
+        ...baseConfig,
+        deckName: 'Grammar',
+        count: 2,
+        drillCardIds: [-1000, 1],
+        drillCardKinds: { [-1000]: 'word', 1: 'sentence' },
+      },
+      [],
+    );
+    expect(cards.map((card) => card.cardId)).toEqual([-1000, 1]);
+    expect(cards[0].kind ?? 'word').toBe('word');
+    expect(cards[1].kind).toBe('sentence');
+    expect(cards[1].sentence?.segments.length).toBeGreaterThan(0);
   });
 });
 

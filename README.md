@@ -26,6 +26,53 @@ npm run build    # tsc -b + vite build
 npm run preview  # preview the production build on http://127.0.0.1:4173 (also proxies /anki)
 ```
 
+## Run on a domain
+
+The Vite dev and preview servers allow any Host header (`allowedHosts: true`), so a tunnel or custom domain works without touching the app. Run the production build behind a tunnel so `/anki` and `/jisho` keep working:
+
+```powershell
+npm run build
+npm run preview    # serves dist/ on http://localhost:4173
+```
+
+**Instant public URL (no account, no domain):** Cloudflare Quick Tunnel.
+
+```powershell
+winget install --id Cloudflare.cloudflared
+npm run tunnel
+```
+
+`npm run tunnel` starts the preview server if it is not already up, opens the quick tunnel, and prints a random `https://<words>.trycloudflare.com` URL. The URL changes every run.
+
+**No domain?** Named tunnels need a zone (domain) in the Cloudflare account. Either register one in Cloudflare Registrar, or get a free subdomain from a provider that lets you set custom nameservers (for example DigitalPlat FreeDomain), add that subdomain as a site in Cloudflare, and point its nameservers at the pair Cloudflare assigns. Then the named-tunnel steps below work unchanged.
+
+**Your own domain (Cloudflare):** add the domain to Cloudflare, then:
+
+```powershell
+cloudflared tunnel login
+cloudflared tunnel create kotoba
+cloudflared tunnel route dns kotoba kotoba.example.com
+cloudflared tunnel run --url http://localhost:4173 kotoba
+```
+
+**Local-only name (no internet):** add `127.0.0.1 kotoba.lab` to `C:\Windows\System32\drivers\etc\hosts` (admin), then open `http://kotoba.lab:4173`. For phones on the same Wi-Fi: `npm run preview -- --host` and open `http://<pc-ip>:4173`.
+
+**Stable `workers.dev` URL (this repo's Worker):** `wrangler.toml` deploys the built `dist/` as Workers Assets at **https://kotoba.uogh.workers.dev/**. The Worker also proxies `/jisho/*` straight to jisho.org at the edge, and forwards `/anki/*` to the quick tunnel currently recorded in `ANKI_UPSTREAM`.
+
+```powershell
+npx wrangler login              # once; or reuse the saved login
+npm run deploy                  # builds, then deploys dist/ + worker/index.js as "kotoba"
+npm run deploy:tunnel           # starts the tunnel, rewrites ANKI_UPSTREAM, rebuilds + deploys
+```
+
+`npm run deploy` runs `npm run build` first (predeploy hook), so it is the one command to push app updates live. Git push only updates the repo; it does not publish the site unless you add a CI workflow with a Cloudflare API token.
+
+The static app and Jisho lookups work even when the tunnel is closed. Anki sync over the `workers.dev` URL needs the quick tunnel running and `ANKI_UPSTREAM` refreshed — `npm run deploy:tunnel` does both automatically. `npm run deploy` reuses the last tunnel URL written to `wrangler.toml`.
+
+**Static host (Cloudflare Pages / Netlify / Vercel):** upload `dist/` and attach the domain in the dashboard. Static hosting has no `/anki` or `/jisho` proxy, so Anki sync, audio fetch and Jisho definition lookups only work through the tunnel/Worker/preview routes above; the demo deck and direct Jisho links still work.
+
+While the tunnel is open, `/anki` also forwards to your local AnkiConnect whenever Anki is running — use Cloudflare Access on a named tunnel, or keep Anki closed when a link is shared.
+
 ## What it does
 
 - **Session builder** – choose Anki or the demo deck, a deck, a card pool (whole deck / due today / due tomorrow), order (weak first / shuffle / deck order), count (10/25/50/100) and mode (Practice / Review).

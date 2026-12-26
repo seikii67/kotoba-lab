@@ -16,7 +16,18 @@ import type {
 } from '../types';
 import { getDeckSource } from '../lib/anki';
 import { getAllStats } from '../lib/db';
-import { applyJapaneseFont, DEFAULT_JP_FONT, JP_FONTS, isJpFontId, type JpFontId } from '../lib/fonts';
+import {
+  applyFontScale,
+  applyJapaneseFont,
+  DEFAULT_FONT_SCALE,
+  FONT_SCALES,
+  DEFAULT_JP_FONT,
+  isFontScale,
+  JP_FONTS,
+  isJpFontId,
+  type FontScale,
+  type JpFontId,
+} from '../lib/fonts';
 import { isSteady, isWeak } from '../lib/grade';
 import {
   cardToSentenceStudyCard,
@@ -136,6 +147,9 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
   const [autoPlayAudio, setAutoPlayAudio] = useState<boolean>(prefsRef.current.autoPlayAudio ?? true);
   const [jpFont, setJpFont] = useState<JpFontId>(
     isJpFontId(prefsRef.current.jpFont) ? prefsRef.current.jpFont : DEFAULT_JP_FONT,
+  );
+  const [fontScale, setFontScale] = useState<FontScale>(
+    isFontScale(prefsRef.current.fontScale) ? prefsRef.current.fontScale : DEFAULT_FONT_SCALE,
   );
 
   const [counts, setCounts] = useState<Partial<Record<CardSource, number>> | null>(null);
@@ -310,6 +324,13 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
       autoNextDelayMs,
       autoPlayAudio,
       jpFont,
+      fontScale,
+      ratingPrefill: prefsRef.current.ratingPrefill ?? false,
+      listenFirst: prefsRef.current.listenFirst ?? false,
+      dailyGoalCards: prefsRef.current.dailyGoalCards ?? 25,
+      autoLaunchPreset: prefsRef.current.autoLaunchPreset ?? false,
+      lastPresetId: prefsRef.current.lastPresetId ?? null,
+      deckPrefs: prefsRef.current.deckPrefs ?? {},
     };
     // Do not overwrite a saved real deck name with the mock deck name.
     if (backend === 'mock' && prefsRef.current.deckName) prefs.deckName = prefsRef.current.deckName;
@@ -329,6 +350,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     autoNextDelayMs,
     autoPlayAudio,
     jpFont,
+    fontScale,
   ]);
 
   /* ---------- Mapping edits ---------- */
@@ -689,8 +711,8 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                 {autoRevealAfter > 0
                   ? `Shows the answer under the input after ${autoRevealAfter} consecutive wrong ${
                       autoRevealAfter === 1 ? 'try' : 'tries'
-                    }. Enter/Tab and failed cards still reveal it immediately.`
-                  : 'Off — the answer stays hidden until Enter/Tab or the card fails.'}
+                    }. Enter/Tab/Space and failed cards still reveal it immediately.`
+                  : 'Off — the answer stays hidden until Enter/Tab/Space or the card fails.'}
               </p>
             </div>
 
@@ -836,6 +858,31 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                 ))}
               </select>
               <p className="font-jp mt-2 text-base font-semibold">日本語の字形 — あいうえお 漢字</p>
+            </div>
+
+            {/* Text size */}
+            <label htmlFor="font-scale-select" className={labelCell}>
+              Text size
+            </label>
+            <div>
+              <select
+                id="font-scale-select"
+                className="kl-select sm:max-w-xs"
+                value={fontScale}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  if (!isFontScale(next)) return;
+                  setFontScale(next);
+                  applyFontScale(next);
+                }}
+              >
+                {FONT_SCALES.map((scale) => (
+                  <option key={scale} value={scale}>
+                    {scale === 1 ? 'Default (100%)' : `${Math.round(scale * 100)}%`}
+                  </option>
+                ))}
+              </select>
+              <p className={hint}>Scales the whole interface, including Japanese prompts and the mistake book.</p>
             </div>
           </div>
 
