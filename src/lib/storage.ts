@@ -1,0 +1,79 @@
+import type { Backend, CardSource, FieldMapping, MappingsMap, OrderMode, StudyMode } from '../types';
+
+const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
+const PREFS_KEY = 'kotoba-lab.prefs.v1';
+
+export interface SavedPrefs {
+  backend: Backend;
+  deckName: string;
+  source: CardSource;
+  order: OrderMode;
+  count: number;
+  mode: StudyMode;
+}
+
+const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
+const ORDERS: OrderMode[] = ['weak-first', 'shuffle', 'deck-order'];
+const MODES: StudyMode[] = ['practice', 'review'];
+
+function storageAvailable(): boolean {
+  return typeof localStorage !== 'undefined';
+}
+
+function isMapping(value: unknown): value is FieldMapping {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as Record<string, unknown>;
+  return typeof entry.expression === 'string' && typeof entry.reading === 'string' && typeof entry.meaning === 'string';
+}
+
+export function loadSavedMappings(): MappingsMap {
+  if (!storageAvailable()) return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(MAPPINGS_KEY) ?? '{}') as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const result: MappingsMap = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (isMapping(value)) result[key] = value;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function saveMapping(key: string, mapping: FieldMapping): void {
+  if (!storageAvailable()) return;
+  try {
+    const all = loadSavedMappings();
+    all[key] = mapping;
+    localStorage.setItem(MAPPINGS_KEY, JSON.stringify(all));
+  } catch {
+    // Storage can be full or disabled; mapping still works for this session.
+  }
+}
+
+export function loadPrefs(): Partial<SavedPrefs> {
+  if (!storageAvailable()) return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Record<string, unknown>;
+    const prefs: Partial<SavedPrefs> = {};
+    if (parsed.backend === 'anki' || parsed.backend === 'mock') prefs.backend = parsed.backend;
+    if (typeof parsed.deckName === 'string') prefs.deckName = parsed.deckName;
+    if (SOURCES.includes(parsed.source as CardSource)) prefs.source = parsed.source as CardSource;
+    if (ORDERS.includes(parsed.order as OrderMode)) prefs.order = parsed.order as OrderMode;
+    if (typeof parsed.count === 'number' && Number.isFinite(parsed.count)) prefs.count = parsed.count;
+    if (MODES.includes(parsed.mode as StudyMode)) prefs.mode = parsed.mode as StudyMode;
+    return prefs;
+  } catch {
+    return {};
+  }
+}
+
+export function savePrefs(prefs: SavedPrefs): void {
+  if (!storageAvailable()) return;
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Non-fatal: preferences just won't persist.
+  }
+}

@@ -1,0 +1,132 @@
+import type { AnkiCardInfo, Backend, CardSource, DeckSource, Ease, FieldValue } from '../types';
+import { mockDeckSource } from '../data/mockDeck';
+
+interface AnkiResponse<T> {
+  result: T | null;
+  error: string | null;
+}
+
+export class AnkiUnavailableError extends Error {}
+
+const ANKI_ENDPOINT = '/anki';
+
+async function ankiRequest<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(ANKI_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, version: 6, params }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    throw new AnkiUnavailableError('Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.');
+  }
+
+  if (!response.ok) {
+    throw new AnkiUnavailableError('Anki is not answering on localhost:8765. Is Anki open?');
+  }
+
+  let payload: AnkiResponse<T>;
+  try {
+    payload = (await response.json()) as AnkiResponse<T>;
+  } catch {
+    throw new AnkiUnavailableError('Anki returned an unexpected response. Is AnkiConnect enabled?');
+  }
+
+  if (payload.error) throw new AnkiUnavailableError(payload.error);
+  return payload.result as T;
+}
+
+function quoteDeckName(name: string): string {
+  return `"${name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/** Anki search behind each card-source option. Due today excludes new cards, like TangoType. */
+export function buildAnkiQuery(deckName: string, source: CardSource): string {
+  const base = `deck:${quoteDeckName(deckName)} -is:suspended`;
+  if (source === 'due-today') return `${base} is:due`;
+  if (source === 'due-tomorrow') return `${base} prop:due=1`;
+  return base;
+}
+
+interface RawAnkiCard {
+  cardId: number;
+  note: number;
+  deckName?: string;
+  modelName?: string;
+  fields?: Record<string, { value?: unknown; order?: unknown }>;
+  due?: number;
+  queue?: number;
+}
+
+function mapRawCard(raw: RawAnkiCard): AnkiCardInfo {
+  const fields: Record<string, FieldValue> = {};
+  for (const [name, field] of Object.entries(raw.fields ?? {})) {
+    fields[name] = {
+      value: field?.value == null ? '' : String(field.value),
+      order: Number.isFinite(Number(field?.order)) ? Number(field?.order) : 0,
+    };
+  }
+  return {
+    cardId: Number(raw.cardId),
+    noteId: Number(raw.note),
+    deckName: String(raw.deckName ?? ''),
+    modelName: String(raw.modelName ?? ''),
+    fields,
+    due: typeof raw.due === 'number' ? raw.due : undefined,
+    queue: typeof raw.queue === 'number' ? raw.queue : undefined,
+  };
+}
+
+class AnkiDeckSource implements DeckSource {
+  readonly backend = 'anki' as const;
+  private cardIdCache = new Map<string, number[]>();
+
+  clearCache(): void {
+    this.cardIdCache.clear();
+  }
+
+  async listDecks(): Promise<string[]> {
+    await ankiRequest<number>('version');
+    const decks = await ankiRequest<string[]>('deckNames');
+    return [...(decks ?? [])].sort((a, b) => a.localeCompare(b));
+  }
+
+  async listCards(deck: string, source: CardSource): Promise<number[]> {
+    const key = `${deck}\u241F${source}`;
+    const cached = this.cardIdCache.get(key);
+    if (cached) return cached;
+    const ids = (await ankiRequest<number[]>('findCards', { query: buildAnkiQuery(deck, source) })) ?? [];
+    const normalized = ids.map(Number).filter(Number.isFinite);
+    this.cardIdCache.set(key, normalized);
+    return normalized;
+  }
+
+  async cardsInfo(cardIds: number[]): Promise<AnkiCardInfo[]> {
+    if (cardIds.length === 0) return [];
+    const byId = new Map<number, AnkiCardInfo>();
+    for (let start = 0; start < cardIds.length; start += 100) {
+      const chunk = cardIds.slice(start, start + 100);
+      const raw = (await ankiRequest<RawAnkiCard[]>('cardsInfo', { cards: chunk })) ?? [];
+      for (const card of raw) {
+        const mapped = mapRawCard(card);
+        byId.set(mapped.cardId, mapped);
+      }
+    }
+    return cardIds.map((id) => byId.get(id)).filter((card): card is AnkiCardInfo => Boolean(card));
+  }
+
+  async answerCards(ratings: { card: number; ease: Ease }[]): Promise<boolean[]> {
+    if (ratings.length === 0) return [];
+    const result = await ankiRequest<boolean[]>('answerCards', { answers: ratings });
+    this.cardIdCache.clear();
+    return Array.isArray(result) ? result.map(Boolean) : ratings.map(() => false);
+  }
+}
+
+export const realDeckSource = new AnkiDeckSource();
+
+export function getDeckSource(backend: Backend): DeckSource {
+  return backend === 'mock' ? mockDeckSource : realDeckSource;
+}
