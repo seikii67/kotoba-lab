@@ -400,7 +400,8 @@ export default function TypingView({
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (phaseRef.current !== 'typing') return;
-    if (event.key !== 'Enter') return;
+    if (event.key !== 'Enter' && event.key !== 'Tab') return;
+    if (event.key === 'Tab' && event.shiftKey) return;
     event.preventDefault();
     if (!current || busyRef.current) return;
     const raw = inputRef.current?.value ?? '';
@@ -595,7 +596,7 @@ export default function TypingView({
 
               <p id="typing-help" className="mt-3 text-sm text-[var(--muted)]">
                 Romaji or kana <span className="mx-1 text-[var(--faint)]">·</span>
-                <span className="kl-kbd">Enter</span> to flip the card
+                <span className="kl-kbd">Enter</span> or <span className="kl-kbd">Tab</span> to flip the card
               </p>
             </>
           )}
