@@ -8,19 +8,49 @@ interface AnkiResponse<T> {
 
 export class AnkiUnavailableError extends Error {}
 
-const ANKI_ENDPOINT = '/anki';
+const PROXY_ENDPOINT = '/anki';
+const DIRECT_ENDPOINT = 'http://127.0.0.1:8765';
+
+function originAllowsDirectAnki(): boolean {
+  if (typeof window === 'undefined') return false;
+  const { protocol, hostname } = window.location;
+  if (protocol !== 'http:' && protocol !== 'https:') return false;
+  // Local dev/preview already proxies /anki without a network hop.
+  return hostname !== 'localhost' && hostname !== '127.0.0.1' && hostname !== '[::1]';
+}
+
+// On the deployed site, talk straight to AnkiConnect like TangoType does. It is
+// effectively instant compared with the Worker/tunnel fallback. The browser only
+// lets this through when the site origin is in AnkiConnect's webCorsOriginList;
+// otherwise we stay on the proxy for this page load.
+let preferDirect = originAllowsDirectAnki();
+
+function postAnki(body: string, endpoint: string, timeoutMs: number): Promise<Response> {
+  return fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
 
 async function ankiRequest<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(ANKI_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, version: 6, params }),
-      signal: AbortSignal.timeout(20000),
-    });
-  } catch {
-    throw new AnkiUnavailableError('Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.');
+  const body = JSON.stringify({ action, version: 6, params });
+  let response: Response | null = null;
+  if (preferDirect) {
+    try {
+      response = await postAnki(body, DIRECT_ENDPOINT, 8000);
+    } catch {
+      // Direct connection refused or blocked by CORS; fall through to the proxy.
+    }
+  }
+  if (!response) {
+    try {
+      response = await postAnki(body, PROXY_ENDPOINT, 20000);
+      preferDirect = false;
+    } catch {
+      throw new AnkiUnavailableError('Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.');
+    }
   }
 
   if (!response.ok) {
