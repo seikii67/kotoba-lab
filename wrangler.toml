@@ -10,4 +10,4 @@ assets = { directory = "./dist", binding = "ASSETS", run_worker_first = ["/anki/
 [vars]
 # Origin that reaches local AnkiConnect through Vite's /anki proxy. `npm run
 # deploy:tunnel` rewrites this line to the current quick-tunnel URL.
-ANKI_UPSTREAM = "https://resorts-lucky-accessed-colleges.trycloudflare.com"
+ANKI_UPSTREAM = "https://5737c6a572ff0cea-115-79-165-7.serveousercontent.com"

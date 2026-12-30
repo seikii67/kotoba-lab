@@ -1,25 +1,11 @@
-// Starts the production preview (if not already up) and a Cloudflare Quick
-// Tunnel, then prints the public https URL. No Cloudflare account needed.
-// For a stable custom hostname, use a named tunnel instead (see README).
+// Starts the production preview (if not already up) and a Serveo SSH tunnel,
+// then points the Cloudflare Worker's /anki route at it.
+// No Cloudflare account or custom domain is needed for the tunnel.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const PORT = 4173;
 const ORIGIN = `http://localhost:${PORT}`;
-const CLOUDFLARED_CANDIDATES = [
-  process.env.CLOUDFLARED,
-  'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
-  'C:\\Program Files\\cloudflared\\cloudflared.exe',
-  'cloudflared',
-].filter(Boolean);
-
-function findCloudflared() {
-  for (const candidate of CLOUDFLARED_CANDIDATES) {
-    if (candidate === 'cloudflared') return candidate;
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
 
 async function previewUp() {
   try {
@@ -39,12 +25,6 @@ async function waitForPreview(ms) {
   return false;
 }
 
-const cloudflared = findCloudflared();
-if (!cloudflared) {
-  console.error('cloudflared not found. Install it with: winget install --id Cloudflare.cloudflared');
-  process.exit(1);
-}
-
 let preview = null;
 if (!(await previewUp())) {
   console.log('Starting preview server on ' + ORIGIN + ' ...');
@@ -57,15 +37,23 @@ if (!(await previewUp())) {
 }
 
 const tunnel = spawn(
-  cloudflared,
-  ['tunnel', '--url', ORIGIN, '--no-autoupdate'],
+  'ssh',
+  [
+    '-T',
+    '-o', 'StrictHostKeyChecking=no',
+    '-o', 'UserKnownHostsFile=NUL',
+    '-o', 'ServerAliveInterval=30',
+    '-o', 'ServerAliveCountMax=3',
+    '-R', `80:localhost:${PORT}`,
+    'serveo.net',
+  ],
   { stdio: ['ignore', 'pipe', 'pipe'] },
 );
 
 let url = null;
 function scan(chunk) {
   const text = chunk.toString();
-  const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
+  const match = text.match(/https:\/\/[a-z0-9-]+\.serveousercontent\.com/);
   if (match && !url) {
     url = match[0];
     console.log('Public URL: ' + url);
@@ -96,7 +84,7 @@ function scan(chunk) {
 tunnel.stdout.on('data', scan);
 tunnel.stderr.on('data', scan);
 tunnel.on('error', (error) => {
-  console.error('Could not start cloudflared: ' + error.message);
+  console.error('Could not start Serveo tunnel: ' + error.message);
   if (preview) preview.kill();
   process.exit(1);
 });

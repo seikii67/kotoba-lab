@@ -17,7 +17,7 @@ async function ankiRequest<T>(action: string, params: Record<string, unknown> = 
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, version: 6, params }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(20000),
     });
   } catch {
     throw new AnkiUnavailableError('Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.');
@@ -50,33 +50,21 @@ export function buildAnkiQuery(deckName: string, source: CardSource): string {
   return base;
 }
 
-interface RawAnkiCard {
-  cardId: number;
-  note: number;
-  deckName?: string;
+interface RawNoteInfo {
+  noteId: number;
   modelName?: string;
   fields?: Record<string, { value?: unknown; order?: unknown }>;
-  due?: number;
-  queue?: number;
 }
 
-function mapRawCard(raw: RawAnkiCard): AnkiCardInfo {
+function mapFields(raw: Record<string, { value?: unknown; order?: unknown }> | undefined): Record<string, FieldValue> {
   const fields: Record<string, FieldValue> = {};
-  for (const [name, field] of Object.entries(raw.fields ?? {})) {
+  for (const [name, field] of Object.entries(raw ?? {})) {
     fields[name] = {
       value: field?.value == null ? '' : String(field.value),
       order: Number.isFinite(Number(field?.order)) ? Number(field?.order) : 0,
     };
   }
-  return {
-    cardId: Number(raw.cardId),
-    noteId: Number(raw.note),
-    deckName: String(raw.deckName ?? ''),
-    modelName: String(raw.modelName ?? ''),
-    fields,
-    due: typeof raw.due === 'number' ? raw.due : undefined,
-    queue: typeof raw.queue === 'number' ? raw.queue : undefined,
-  };
+  return fields;
 }
 
 function audioMime(filename: string): string {
@@ -116,16 +104,47 @@ class AnkiDeckSource implements DeckSource {
 
   async cardsInfo(cardIds: number[]): Promise<AnkiCardInfo[]> {
     if (cardIds.length === 0) return [];
-    const byId = new Map<number, AnkiCardInfo>();
+    // cardsInfo includes rendered question/answer HTML and CSS (~100 KB per card).
+    // cardsToNotes + notesInfo returns the same fields without that extra payload,
+    // which keeps the proxy/tunnel usable for 100-card sessions.
+    const noteByCard = new Map<number, number>();
     for (let start = 0; start < cardIds.length; start += 100) {
       const chunk = cardIds.slice(start, start + 100);
-      const raw = (await ankiRequest<RawAnkiCard[]>('cardsInfo', { cards: chunk })) ?? [];
-      for (const card of raw) {
-        const mapped = mapRawCard(card);
-        byId.set(mapped.cardId, mapped);
+      const notes = (await ankiRequest<(number | null)[]>('cardsToNotes', { cards: chunk })) ?? [];
+      chunk.forEach((cardId, index) => {
+        const noteId = Number(notes[index]);
+        if (Number.isFinite(noteId) && noteId > 0) noteByCard.set(cardId, noteId);
+      });
+    }
+
+    const noteIds = [...new Set(noteByCard.values())];
+    const noteById = new Map<number, RawNoteInfo>();
+    for (let start = 0; start < noteIds.length; start += 100) {
+      const chunk = noteIds.slice(start, start + 100);
+      const raw = (await ankiRequest<RawNoteInfo[]>('notesInfo', { notes: chunk })) ?? [];
+      for (const note of raw) {
+        if (note && Number.isFinite(Number(note.noteId))) noteById.set(Number(note.noteId), note);
       }
     }
-    return cardIds.map((id) => byId.get(id)).filter((card): card is AnkiCardInfo => Boolean(card));
+
+    const cards: AnkiCardInfo[] = [];
+    const seen = new Set<number>();
+    for (const cardId of cardIds) {
+      if (seen.has(cardId)) continue;
+      const noteId = noteByCard.get(cardId);
+      if (noteId === undefined) continue;
+      const note = noteById.get(noteId);
+      if (!note) continue;
+      seen.add(cardId);
+      cards.push({
+        cardId,
+        noteId,
+        deckName: '',
+        modelName: String(note.modelName ?? ''),
+        fields: mapFields(note.fields),
+      });
+    }
+    return cards;
   }
 
   async answerCards(ratings: { card: number; ease: Ease }[]): Promise<boolean[]> {
