@@ -14,11 +14,10 @@ import type {
   StudyMode,
 } from '../types';
 import {
-  DEFAULT_FONT_SCALE,
   DEFAULT_JP_FONT,
-  isFontScale,
+  DEFAULT_TEXT_SIZES,
   isJpFontId,
-  type FontScale,
+  isTextSize,
   type JpFontId,
 } from './fonts';
 import { isSoundProfileId } from './sounds';
@@ -38,6 +37,8 @@ export const AUTO_NEXT_DELAYS = [0, 1000, 2000, 3000, 5000] as const;
 export const DEFAULT_AUTO_NEXT_DELAY_MS = 2000;
 /** Selectable daily card goals; 0 turns the goal off. */
 export const DAILY_GOAL_OPTIONS = [0, 10, 25, 50, 100] as const;
+/** How long missed or hint-used words wait before coming back, in minutes. */
+export const RETRY_DELAY_LIMITS = { min: 1, max: 15, step: 1, default: 5 } as const;
 export const MAX_PRESETS = 9;
 
 export interface DeckPoolPref {
@@ -66,7 +67,12 @@ export interface SavedPrefs {
   lastPresetId: string | null;
   deckPrefs: Record<string, DeckPoolPref>;
   jpFont: JpFontId;
-  fontScale: FontScale;
+  /** Typing-card text sizes in rem (main expression, reading/input, definition). */
+  promptSize: number;
+  readingSize: number;
+  meaningSize: number;
+  /** Minutes a missed or hint-used word waits before returning. */
+  retryDelayMin: number;
 }
 
 /** The session settings captured by a preset (mappings and font stay global). */
@@ -223,12 +229,84 @@ export function loadPrefs(): Partial<SavedPrefs> {
   prefs.lastPresetId = typeof parsed.lastPresetId === 'string' ? parsed.lastPresetId : null;
   prefs.deckPrefs = parseDeckPrefs(parsed.deckPrefs);
   prefs.jpFont = isJpFontId(parsed.jpFont) ? parsed.jpFont : DEFAULT_JP_FONT;
-  prefs.fontScale = isFontScale(parsed.fontScale) ? parsed.fontScale : DEFAULT_FONT_SCALE;
+  prefs.promptSize = isTextSize('prompt', parsed.promptSize) ? parsed.promptSize : DEFAULT_TEXT_SIZES.prompt;
+  prefs.readingSize = isTextSize('reading', parsed.readingSize) ? parsed.readingSize : DEFAULT_TEXT_SIZES.reading;
+  prefs.meaningSize = isTextSize('meaning', parsed.meaningSize) ? parsed.meaningSize : DEFAULT_TEXT_SIZES.meaning;
+  const delay = Number(parsed.retryDelayMin);
+  prefs.retryDelayMin =
+    Number.isInteger(delay) && delay >= RETRY_DELAY_LIMITS.min && delay <= RETRY_DELAY_LIMITS.max
+      ? delay
+      : RETRY_DELAY_LIMITS.default;
   return prefs;
 }
 
 export function savePrefs(prefs: SavedPrefs): void {
   writeJson(PREFS_KEY, prefs);
+}
+
+const DEFAULT_PREFS: SavedPrefs = {
+  backend: 'anki',
+  deckName: '',
+  source: 'due-today',
+  order: 'weak-first',
+  count: 10,
+  mode: 'review',
+  difficulty: 'normal',
+  cardType: 'word',
+  soundEnabled: true,
+  soundProfile: 'auto',
+  autoRevealAfter: 0,
+  autoNextDelayMs: DEFAULT_AUTO_NEXT_DELAY_MS,
+  autoPlayAudio: true,
+  ratingPrefill: false,
+  listenFirst: false,
+  dailyGoalCards: 25,
+  autoLaunchPreset: false,
+  lastPresetId: null,
+  deckPrefs: {},
+  jpFont: DEFAULT_JP_FONT,
+  promptSize: DEFAULT_TEXT_SIZES.prompt,
+  readingSize: DEFAULT_TEXT_SIZES.reading,
+  meaningSize: DEFAULT_TEXT_SIZES.meaning,
+  retryDelayMin: RETRY_DELAY_LIMITS.default,
+};
+
+/** All preferences with defaults filled in for first-time users. */
+export function loadFullPrefs(): SavedPrefs {
+  const saved = loadPrefs();
+  return {
+    backend: saved.backend ?? DEFAULT_PREFS.backend,
+    deckName: saved.deckName ?? DEFAULT_PREFS.deckName,
+    source: saved.source ?? DEFAULT_PREFS.source,
+    order: saved.order ?? DEFAULT_PREFS.order,
+    count: saved.count ?? DEFAULT_PREFS.count,
+    mode: saved.mode ?? DEFAULT_PREFS.mode,
+    difficulty: saved.difficulty ?? DEFAULT_PREFS.difficulty,
+    cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
+    soundEnabled: saved.soundEnabled ?? DEFAULT_PREFS.soundEnabled,
+    soundProfile: saved.soundProfile ?? DEFAULT_PREFS.soundProfile,
+    autoRevealAfter: saved.autoRevealAfter ?? DEFAULT_PREFS.autoRevealAfter,
+    autoNextDelayMs: saved.autoNextDelayMs ?? DEFAULT_PREFS.autoNextDelayMs,
+    autoPlayAudio: saved.autoPlayAudio ?? DEFAULT_PREFS.autoPlayAudio,
+    ratingPrefill: saved.ratingPrefill ?? DEFAULT_PREFS.ratingPrefill,
+    listenFirst: saved.listenFirst ?? DEFAULT_PREFS.listenFirst,
+    dailyGoalCards: saved.dailyGoalCards ?? DEFAULT_PREFS.dailyGoalCards,
+    autoLaunchPreset: saved.autoLaunchPreset ?? DEFAULT_PREFS.autoLaunchPreset,
+    lastPresetId: saved.lastPresetId ?? DEFAULT_PREFS.lastPresetId,
+    deckPrefs: saved.deckPrefs ?? DEFAULT_PREFS.deckPrefs,
+    jpFont: saved.jpFont ?? DEFAULT_PREFS.jpFont,
+    promptSize: saved.promptSize ?? DEFAULT_PREFS.promptSize,
+    readingSize: saved.readingSize ?? DEFAULT_PREFS.readingSize,
+    meaningSize: saved.meaningSize ?? DEFAULT_PREFS.meaningSize,
+    retryDelayMin: saved.retryDelayMin ?? DEFAULT_PREFS.retryDelayMin,
+  };
+}
+
+/** Merge a partial change into stored preferences and return the full result. */
+export function updatePrefs(patch: Partial<SavedPrefs>): SavedPrefs {
+  const next = { ...loadFullPrefs(), ...patch };
+  savePrefs(next);
+  return next;
 }
 
 /* ---------- Session presets ---------- */

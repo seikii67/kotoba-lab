@@ -1,33 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, LoaderCircle, RefreshCw, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoaderCircle, RefreshCw, RotateCcw } from 'lucide-react';
 import type {
   AnkiCardInfo,
   Backend,
   CardKind,
   CardSource,
   ConnectionStatus,
-  Difficulty,
   FieldMapping,
   MappingsMap,
-  OrderMode,
-  SessionConfig,
-  SoundProfileId,
-  StudyMode,
 } from '../types';
 import { getDeckSource } from '../lib/anki';
 import { getAllStats } from '../lib/db';
-import {
-  applyFontScale,
-  applyJapaneseFont,
-  DEFAULT_FONT_SCALE,
-  FONT_SCALES,
-  DEFAULT_JP_FONT,
-  isFontScale,
-  JP_FONTS,
-  isJpFontId,
-  type FontScale,
-  type JpFontId,
-} from '../lib/fonts';
 import { isSteady, isWeak } from '../lib/grade';
 import {
   cardToSentenceStudyCard,
@@ -40,27 +23,16 @@ import {
 } from '../lib/mapping';
 import { pickEvenly } from '../lib/session';
 import {
-  isSoundProfileId,
-  previewSoundProfile,
-  resolveSoundProfile,
-  SOUND_PROFILE_GROUPS,
-} from '../lib/sounds';
-import {
-  AUTO_NEXT_DELAYS,
-  AUTO_REVEAL_THRESHOLDS,
-  DEFAULT_AUTO_NEXT_DELAY_MS,
-  loadPrefs,
+  loadFullPrefs,
   loadSavedMappings,
   saveMapping,
-  savePrefs,
+  updatePrefs,
 } from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
 import SentenceSample from './SentenceSample';
 
 interface Props {
-  onStart: (config: SessionConfig) => Promise<string | null>;
   onOpenMistakes: () => void;
-  building: boolean;
 }
 
 interface ModelMapping {
@@ -70,25 +42,16 @@ interface ModelMapping {
   sample: AnkiCardInfo[];
 }
 
+interface DeskStats {
+  total: number;
+  weak: number;
+  steady: number;
+}
+
 const SOURCES: { value: CardSource; label: string }[] = [
   { value: 'whole', label: 'Whole deck' },
   { value: 'due-today', label: 'Due today' },
   { value: 'due-tomorrow', label: 'Due tomorrow' },
-];
-
-const ORDERS: { value: OrderMode; label: string }[] = [
-  { value: 'weak-first', label: 'Weak first' },
-  { value: 'shuffle', label: 'Shuffle' },
-  { value: 'deck-order', label: 'Deck order' },
-];
-
-const COUNTS = [10, 25, 50, 100];
-const SAMPLE_SIZE = 48;
-
-const DIFFICULTIES: { value: Difficulty; label: string }[] = [
-  { value: 'normal', label: 'Normal' },
-  { value: 'expert', label: 'Expert' },
-  { value: 'master', label: 'Master' },
 ];
 
 const CARD_TYPES: { value: CardKind; label: string }[] = [
@@ -96,61 +59,30 @@ const CARD_TYPES: { value: CardKind; label: string }[] = [
   { value: 'sentence', label: 'Sentence' },
 ];
 
-const DIFFICULTY_HINTS: Record<Difficulty, string> = {
-  normal:
-    'Forgiving typing. A wrong key turns the input red and shakes; fix it with backspace or keep typing before submitting.',
-  expert:
-    'Strict typing. Any wrong key clears the input completely, so you retype from the first character.',
-  master:
-    'One strike. A single wrong key fails the card immediately and sends it to the retry round.',
-};
-
 const CARD_TYPE_HINTS: Record<CardKind, string> = {
   word: 'Type the reading of each vocabulary word on its own.',
   sentence:
-    'Type the reading of the whole sentence (typingdouzo style). The word you are learning stays highlighted; furigana comes from the deck or is derived automatically.',
+    'Type the reading of the whole sentence. The word you are learning stays highlighted; furigana comes from the deck or is derived automatically.',
 };
 
-interface DeskStats {
-  total: number;
-  weak: number;
-  steady: number;
-}
+const SAMPLE_SIZE = 48;
 
-export default function SetupView({ onStart, onOpenMistakes, building }: Props) {
-  const prefsRef = useRef(loadPrefs());
+export default function AnkiView({ onOpenMistakes }: Props) {
+  const [initial] = useState(() => loadFullPrefs());
   const mappingsRef = useRef<MappingsMap>(loadSavedMappings());
+  const savedDeckRef = useRef(initial.deckName);
 
-  const [backend, setBackend] = useState<Backend>(prefsRef.current.backend ?? 'anki');
+  const [backend, setBackend] = useState<Backend>(initial.backend);
   const [connection, setConnection] = useState<ConnectionStatus>(
-    (prefsRef.current.backend ?? 'anki') === 'mock' ? 'online' : 'checking',
+    initial.backend === 'mock' ? 'online' : 'checking',
   );
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
   const [decks, setDecks] = useState<string[]>([]);
-  const [deckName, setDeckName] = useState('');
-  const [source, setSource] = useState<CardSource>(prefsRef.current.source ?? 'due-today');
-  const [order, setOrder] = useState<OrderMode>(prefsRef.current.order ?? 'weak-first');
-  const [count, setCount] = useState<number>(
-    prefsRef.current.count && COUNTS.includes(prefsRef.current.count) ? prefsRef.current.count : 10,
-  );
-  const [mode, setMode] = useState<StudyMode>(prefsRef.current.mode ?? 'review');
-  const [cardType, setCardType] = useState<CardKind>(prefsRef.current.cardType ?? 'word');
-  const [difficulty, setDifficulty] = useState<Difficulty>(prefsRef.current.difficulty ?? 'normal');
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(prefsRef.current.soundEnabled ?? true);
-  const [soundProfile, setSoundProfile] = useState<SoundProfileId>(prefsRef.current.soundProfile ?? 'auto');
-  const [autoRevealAfter, setAutoRevealAfter] = useState<number>(prefsRef.current.autoRevealAfter ?? 0);
-  const [autoNextDelayMs, setAutoNextDelayMs] = useState<number>(
-    prefsRef.current.autoNextDelayMs ?? DEFAULT_AUTO_NEXT_DELAY_MS,
-  );
-  const [autoPlayAudio, setAutoPlayAudio] = useState<boolean>(prefsRef.current.autoPlayAudio ?? true);
-  const [jpFont, setJpFont] = useState<JpFontId>(
-    isJpFontId(prefsRef.current.jpFont) ? prefsRef.current.jpFont : DEFAULT_JP_FONT,
-  );
-  const [fontScale, setFontScale] = useState<FontScale>(
-    isFontScale(prefsRef.current.fontScale) ? prefsRef.current.fontScale : DEFAULT_FONT_SCALE,
-  );
+  const [deckName, setDeckName] = useState(initial.backend === 'mock' ? MOCK_DECK_NAME : initial.deckName);
+  const [source, setSource] = useState<CardSource>(initial.source);
+  const [cardType, setCardType] = useState<CardKind>(initial.cardType);
 
   const [counts, setCounts] = useState<Partial<Record<CardSource, number>> | null>(null);
   const [poolLoading, setPoolLoading] = useState(false);
@@ -159,23 +91,20 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
   const [sampleError, setSampleError] = useState<string | null>(null);
 
   const [desk, setDesk] = useState<DeskStats | null>(null);
-  const [startError, setStartError] = useState<string | null>(null);
 
   /* ---------- Connection + deck list ---------- */
 
   useEffect(() => {
     let cancelled = false;
-    setStartError(null);
+    setSampleError(null);
 
     if (backend === 'mock') {
-      const src = getDeckSource('mock');
-      void src.listDecks().then((list) => {
-        if (cancelled) return;
-        setConnection('online');
-        setConnectionError(null);
-        setDecks(list);
-        setDeckName(MOCK_DECK_NAME);
-      });
+      setConnection('online');
+      setConnectionError(null);
+      setDecks([MOCK_DECK_NAME]);
+      setDeckName(MOCK_DECK_NAME);
+      setCounts(null);
+      setModels([]);
       return () => {
         cancelled = true;
       };
@@ -191,7 +120,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
         if (cancelled) return;
         setConnection('online');
         setDecks(list);
-        const saved = prefsRef.current.deckName;
+        const saved = savedDeckRef.current;
         const preferred =
           saved && list.includes(saved)
             ? saved
@@ -199,6 +128,10 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
               ? 'Mining'
               : (list.find((name) => name !== 'Default') ?? list[0] ?? '');
         setDeckName(preferred);
+        if (preferred && preferred !== saved) {
+          savedDeckRef.current = preferred;
+          updatePrefs({ deckName: preferred });
+        }
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
@@ -241,7 +174,13 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
   const deckReady = Boolean(deckName) && (backend === 'mock' || connection === 'online');
 
   useEffect(() => {
-    if (!deckReady) return;
+    if (!deckReady) {
+      setCounts(null);
+      setModels([]);
+      setPoolLoading(false);
+      setSampleLoading(false);
+      return;
+    }
     let cancelled = false;
     const src = getDeckSource(backend);
 
@@ -306,52 +245,40 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     };
   }, [backend, deckName, source, deckReady, reloadToken]);
 
-  /* ---------- Persisted prefs ---------- */
+  /* ---------- Preference changes ---------- */
 
-  useEffect(() => {
-    const prefs = {
-      backend,
-      deckName,
-      source,
-      order,
-      count,
-      mode,
-      difficulty,
-      cardType,
-      soundEnabled,
-      soundProfile,
-      autoRevealAfter,
-      autoNextDelayMs,
-      autoPlayAudio,
-      jpFont,
-      fontScale,
-      ratingPrefill: prefsRef.current.ratingPrefill ?? false,
-      listenFirst: prefsRef.current.listenFirst ?? false,
-      dailyGoalCards: prefsRef.current.dailyGoalCards ?? 25,
-      autoLaunchPreset: prefsRef.current.autoLaunchPreset ?? false,
-      lastPresetId: prefsRef.current.lastPresetId ?? null,
-      deckPrefs: prefsRef.current.deckPrefs ?? {},
-    };
-    // Do not overwrite a saved real deck name with the mock deck name.
-    if (backend === 'mock' && prefsRef.current.deckName) prefs.deckName = prefsRef.current.deckName;
-    savePrefs(prefs);
-  }, [
-    backend,
-    deckName,
-    source,
-    order,
-    count,
-    mode,
-    difficulty,
-    cardType,
-    soundEnabled,
-    soundProfile,
-    autoRevealAfter,
-    autoNextDelayMs,
-    autoPlayAudio,
-    jpFont,
-    fontScale,
-  ]);
+  function changeBackend(next: Backend) {
+    if (next === backend) return;
+    updatePrefs({ backend: next });
+    setBackend(next);
+    if (next === 'anki') {
+      setConnection('checking');
+      setConnectionError(null);
+      setDeckName(savedDeckRef.current);
+    } else {
+      setConnection('online');
+      setConnectionError(null);
+      setDeckName(MOCK_DECK_NAME);
+    }
+  }
+
+  function changeDeck(next: string) {
+    setDeckName(next);
+    if (backend === 'anki') {
+      savedDeckRef.current = next;
+      updatePrefs({ deckName: next });
+    }
+  }
+
+  function changeSource(next: CardSource) {
+    setSource(next);
+    updatePrefs({ source: next });
+  }
+
+  function changeCardType(next: CardKind) {
+    setCardType(next);
+    updatePrefs({ cardType: next });
+  }
 
   /* ---------- Mapping edits ---------- */
 
@@ -385,58 +312,23 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
     [deckName],
   );
 
-  /* ---------- Start ---------- */
-
-  const poolCount = counts ? counts[source] : undefined;
-  const effectiveCount = poolCount === undefined ? count : Math.min(count, poolCount);
-  const readyToStart = deckReady && !poolLoading && !sampleLoading && !building && effectiveCount > 0;
-
-  async function handleStart() {
-    if (!readyToStart) return;
-    setStartError(null);
-    const mappings: MappingsMap = { ...mappingsRef.current };
-    for (const entry of models) mappings[mappingKey(deckName, entry.modelName)] = entry.mapping;
-    const config: SessionConfig = {
-      backend,
-      deckName,
-      source,
-      order,
-      count,
-      mode,
-      difficulty,
-      cardType,
-      soundEnabled,
-      soundProfile,
-      autoRevealAfter,
-      autoNextDelayMs,
-      autoPlayAudio,
-      mappings,
-    };
-    const error = await onStart(config);
-    if (error) setStartError(error);
-  }
-
-  const sourceHint = useMemo(() => {
-    if (order === 'weak-first') {
-      return 'Weak-first only reorders cards inside the pool you chose. Weak cards outside it stay out.';
-    }
-    if (order === 'shuffle') return 'Shuffle ignores your local history and mixes the chosen pool.';
-    return 'Deck order follows the order Anki returns for this search.';
-  }, [order]);
-
   const ankiOffline = backend === 'anki' && connection === 'offline';
   const labelCell = 'kl-label sm:mb-0 sm:pt-2';
   const hint = 'mt-2 text-xs leading-relaxed text-[var(--faint)]';
-  const activeSoundProfile = resolveSoundProfile(soundProfile, difficulty);
 
   return (
     <div className="kl-shell pb-16 pt-8 sm:pt-10">
       <header className="mb-8 max-w-2xl">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Study desk</h1>
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--faint)]">Anki</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Deck &amp; fields</h1>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
+          Connect AnkiConnect, choose the deck and card type, and check the field mapping your sessions use.
+        </p>
       </header>
+
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <section className="kl-panel p-5 sm:p-7" aria-label="Build a session">
-          <h2 className="mb-6 text-base font-semibold">New session</h2>
+        <section className="kl-panel p-5 sm:p-7" aria-label="Anki connection and deck">
+          <h2 className="mb-6 text-base font-semibold">Connection</h2>
 
           <div className="grid gap-x-6 gap-y-5 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
             {/* Card source */}
@@ -449,7 +341,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                   type="button"
                   className="kl-seg-btn"
                   aria-pressed={backend === 'anki'}
-                  onClick={() => setBackend('anki')}
+                  onClick={() => changeBackend('anki')}
                 >
                   Anki collection
                 </button>
@@ -457,7 +349,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                   type="button"
                   className="kl-seg-btn"
                   aria-pressed={backend === 'mock'}
-                  onClick={() => setBackend('mock')}
+                  onClick={() => changeBackend('mock')}
                 >
                   Demo deck
                 </button>
@@ -479,7 +371,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                 <p className="font-semibold">Anki is not answering</p>
                 <p className="mt-0.5">
                   Open the Anki desktop app with AnkiConnect installed, then retry. Kotoba Lab reaches it at
-                  127.0.0.1:8765 through its local proxy.
+                  127.0.0.1:8765 directly, with a local proxy fallback.
                 </p>
                 {connectionError && <p className="mt-1 text-xs opacity-80">{connectionError}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -490,7 +382,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                   >
                     <RefreshCw size={14} /> Retry connection
                   </button>
-                  <button type="button" className="kl-btn" onClick={() => setBackend('mock')}>
+                  <button type="button" className="kl-btn" onClick={() => changeBackend('mock')}>
                     Try the demo deck
                   </button>
                 </div>
@@ -507,7 +399,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                     className="kl-select min-w-0 flex-1"
                     value={deckName}
                     disabled={decks.length === 0}
-                    onChange={(event) => setDeckName(event.target.value)}
+                    onChange={(event) => changeDeck(event.target.value)}
                   >
                     {decks.length === 0 && <option value="">Loading decks…</option>}
                     {decks.map((name) => (
@@ -541,7 +433,7 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                           type="button"
                           className="kl-seg-btn flex-1 sm:flex-none"
                           aria-pressed={source === entry.value}
-                          onClick={() => setSource(entry.value)}
+                          onClick={() => changeSource(entry.value)}
                         >
                           {entry.label}
                           <span className="kl-seg-count">
@@ -551,380 +443,43 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                       );
                     })}
                   </div>
-                  <p className={hint}>Counts are unsuspended cards in the deck.</p>
+                  <p className={hint}>
+                    Counts are unsuspended cards in the deck. Field mapping previews sample from this pool.
+                  </p>
                 </div>
 
-                {/* Order */}
-                <span id="order-label" className={labelCell}>
-                  Order
+                {/* Card type */}
+                <span id="card-type-label" className={labelCell}>
+                  Card type
                 </span>
                 <div>
-                  <div className="kl-seg w-full sm:w-auto" role="group" aria-labelledby="order-label">
-                    {ORDERS.map((entry) => (
+                  <div
+                    className="kl-seg w-full sm:w-auto sm:justify-self-start"
+                    role="group"
+                    aria-labelledby="card-type-label"
+                  >
+                    {CARD_TYPES.map((entry) => (
                       <button
                         key={entry.value}
                         type="button"
                         className="kl-seg-btn flex-1 sm:flex-none"
-                        aria-pressed={order === entry.value}
-                        onClick={() => setOrder(entry.value)}
+                        aria-pressed={cardType === entry.value}
+                        onClick={() => changeCardType(entry.value)}
                       >
                         {entry.label}
                       </button>
                     ))}
                   </div>
-                  <p className={hint}>{sourceHint}</p>
+                  <p className={hint}>{CARD_TYPE_HINTS[cardType]}</p>
                 </div>
-
-                {/* Count */}
-                <span id="count-label" className={labelCell}>
-                  How many cards
-                </span>
-                <div className="kl-seg w-full sm:w-auto sm:justify-self-start" role="group" aria-labelledby="count-label">
-                  {COUNTS.map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className="kl-seg-btn flex-1 tabular-nums sm:flex-none"
-                      aria-pressed={count === value}
-                      onClick={() => setCount(value)}
-                    >
-                      {value}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Mode */}
-                <span id="mode-label" className={labelCell}>
-                  Mode
-                </span>
-                <div>
-                  <div className="kl-seg w-full sm:w-auto" role="group" aria-labelledby="mode-label">
-                    <button
-                      type="button"
-                      className="kl-seg-btn flex-1 sm:flex-none"
-                      aria-pressed={mode === 'practice'}
-                      onClick={() => setMode('practice')}
-                    >
-                      Practice
-                    </button>
-                    <button
-                      type="button"
-                      className="kl-seg-btn flex-1 sm:flex-none"
-                      aria-pressed={mode === 'review'}
-                      onClick={() => setMode('review')}
-                    >
-                      Review
-                    </button>
-                  </div>
-                  <p className={hint}>
-                    {mode === 'review'
-                      ? 'Rate each card after typing, then send the grades to Anki once you confirm.'
-                      : 'Type only. No rating screen, and nothing is sent to Anki.'}
-                  </p>
-                </div>
-
               </>
             )}
-
-            <div className="border-t border-[var(--line)] pt-5 sm:col-span-2">
-              <h3 className="text-sm font-semibold">Typing options</h3>
-              <p className="mt-1 text-xs text-[var(--faint)]">
-                Saved in this browser and applied to every session.
-              </p>
-            </div>
-
-            {/* Card type */}
-            <span id="card-type-label" className={labelCell}>
-              Card type
-            </span>
-            <div>
-              <div
-                className="kl-seg w-full sm:w-auto sm:justify-self-start"
-                role="group"
-                aria-labelledby="card-type-label"
-              >
-                {CARD_TYPES.map((entry) => (
-                  <button
-                    key={entry.value}
-                    type="button"
-                    className="kl-seg-btn flex-1 sm:flex-none"
-                    aria-pressed={cardType === entry.value}
-                    onClick={() => setCardType(entry.value)}
-                  >
-                    {entry.label}
-                  </button>
-                ))}
-              </div>
-              <p className={hint}>{CARD_TYPE_HINTS[cardType]}</p>
-            </div>
-
-            {/* Difficulty */}
-            <span id="difficulty-label" className={labelCell}>
-              Difficulty
-            </span>
-            <div>
-              <div
-                className="kl-seg w-full sm:w-auto sm:justify-self-start"
-                role="group"
-                aria-labelledby="difficulty-label"
-              >
-                {DIFFICULTIES.map((entry) => (
-                  <button
-                    key={entry.value}
-                    type="button"
-                    className="kl-seg-btn flex-1 sm:flex-none"
-                    aria-pressed={difficulty === entry.value}
-                    onClick={() => setDifficulty(entry.value)}
-                  >
-                    {entry.label}
-                  </button>
-                ))}
-              </div>
-              <p className={hint}>{DIFFICULTY_HINTS[difficulty]}</p>
-              <p className={hint}>Difficulty sets typing strictness only; the sound profile is picked below.</p>
-            </div>
-
-            {/* Auto reveal */}
-            <label htmlFor="auto-reveal-select" className={labelCell}>
-              Auto reveal
-            </label>
-            <div>
-              <select
-                id="auto-reveal-select"
-                className="kl-select sm:max-w-xs"
-                value={autoRevealAfter}
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  if (!AUTO_REVEAL_THRESHOLDS.includes(next as (typeof AUTO_REVEAL_THRESHOLDS)[number])) return;
-                  setAutoRevealAfter(next);
-                }}
-              >
-                {AUTO_REVEAL_THRESHOLDS.map((value) => (
-                  <option key={value} value={value}>
-                    {value === 0
-                      ? 'Off'
-                      : `After ${value} wrong ${value === 1 ? 'try' : 'tries'}`}
-                  </option>
-                ))}
-              </select>
-              <p className={hint}>
-                {autoRevealAfter > 0
-                  ? `Shows the answer under the input after ${autoRevealAfter} consecutive wrong ${
-                      autoRevealAfter === 1 ? 'try' : 'tries'
-                    }. Enter/Tab/Space and failed cards still reveal it immediately.`
-                  : 'Off — the answer stays hidden until Enter/Tab/Space or the card fails.'}
-              </p>
-            </div>
-
-            {/* Typing sounds */}
-            <span id="sounds-label" className={labelCell}>
-              Typing sounds
-            </span>
-            <div>
-              <div
-                className="kl-seg w-full sm:w-auto sm:justify-self-start"
-                role="group"
-                aria-labelledby="sounds-label"
-              >
-                <button
-                  type="button"
-                  className="kl-seg-btn flex-1 sm:flex-none"
-                  aria-pressed={soundEnabled}
-                  onClick={() => setSoundEnabled(true)}
-                >
-                  On
-                </button>
-                <button
-                  type="button"
-                  className="kl-seg-btn flex-1 sm:flex-none"
-                  aria-pressed={!soundEnabled}
-                  onClick={() => setSoundEnabled(false)}
-                >
-                  Off
-                </button>
-              </div>
-              <label htmlFor="sound-profile-select" className="mt-3 block text-xs font-medium text-[var(--muted)]">
-                Sound profile
-              </label>
-              <select
-                id="sound-profile-select"
-                className="kl-select mt-1.5 sm:max-w-xs"
-                value={soundProfile}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  if (!isSoundProfileId(next)) return;
-                  setSoundProfile(next);
-                  if (soundEnabled) previewSoundProfile(next, difficulty);
-                }}
-              >
-                <option value="auto">Auto (by difficulty)</option>
-                {SOUND_PROFILE_GROUPS.map((group) => (
-                  <optgroup key={group.label} label={group.label}>
-                    {group.profiles.map((profile) => (
-                      <option key={profile.id} value={profile.id}>
-                        {profile.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <p className={hint}>
-                {soundEnabled
-                  ? `Synthesized key, miss and correct cues. Current profile: ${activeSoundProfile.label} — ${activeSoundProfile.description}${
-                      soundProfile === 'auto' ? ` (auto for ${difficulty})` : ''
-                    }.`
-                  : 'No typing cues. Word audio still plays when you press Play audio.'}
-              </p>
-            </div>
-
-            {/* Autoplay audio */}
-            <span id="autoplay-label" className={labelCell}>
-              Autoplay audio
-            </span>
-            <div>
-              <div className="kl-seg w-full sm:w-auto sm:justify-self-start" role="group" aria-labelledby="autoplay-label">
-                <button
-                  type="button"
-                  className="kl-seg-btn flex-1 sm:flex-none"
-                  aria-pressed={autoPlayAudio}
-                  onClick={() => setAutoPlayAudio(true)}
-                >
-                  On
-                </button>
-                <button
-                  type="button"
-                  className="kl-seg-btn flex-1 sm:flex-none"
-                  aria-pressed={!autoPlayAudio}
-                  onClick={() => setAutoPlayAudio(false)}
-                >
-                  Off
-                </button>
-              </div>
-              <p className={hint}>
-                {cardType === 'sentence'
-                  ? 'Play sentence audio automatically when the result card flips into view.'
-                  : 'Play word audio automatically when the result card flips into view.'}
-              </p>
-            </div>
-
-            {/* Auto next card */}
-            <label htmlFor="auto-next-select" className={labelCell}>
-              Auto next card
-            </label>
-            <div>
-              <select
-                id="auto-next-select"
-                className="kl-select sm:max-w-xs"
-                value={autoNextDelayMs}
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  if (!AUTO_NEXT_DELAYS.includes(next as (typeof AUTO_NEXT_DELAYS)[number])) return;
-                  setAutoNextDelayMs(next);
-                }}
-              >
-                {AUTO_NEXT_DELAYS.map((value) => (
-                  <option key={value} value={value}>
-                    {value === 0 ? 'Off' : `${value / 1000}s after result`}
-                  </option>
-                ))}
-              </select>
-              <p className={hint}>
-                {autoNextDelayMs > 0
-                  ? `Moves to the next card ${autoNextDelayMs / 1000}s after a correct or missed result. Enter or Continue moves sooner.`
-                  : 'Off — stay on the result until you press Continue or Enter.'}
-              </p>
-            </div>
-
-            {/* Japanese font */}
-            <label htmlFor="jp-font-select" className={labelCell}>
-              Japanese font
-            </label>
-            <div>
-              <select
-                id="jp-font-select"
-                className="kl-select sm:max-w-xs"
-                value={jpFont}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  if (!isJpFontId(next)) return;
-                  setJpFont(next);
-                  applyJapaneseFont(next);
-                }}
-              >
-                {JP_FONTS.map((font) => (
-                  <option key={font.id} value={font.id}>
-                    {font.label}
-                  </option>
-                ))}
-              </select>
-              <p className="font-jp mt-2 text-base font-semibold">日本語の字形 — あいうえお 漢字</p>
-            </div>
-
-            {/* Text size */}
-            <label htmlFor="font-scale-select" className={labelCell}>
-              Text size
-            </label>
-            <div>
-              <select
-                id="font-scale-select"
-                className="kl-select sm:max-w-xs"
-                value={fontScale}
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  if (!isFontScale(next)) return;
-                  setFontScale(next);
-                  applyFontScale(next);
-                }}
-              >
-                {FONT_SCALES.map((scale) => (
-                  <option key={scale} value={scale}>
-                    {scale === 1 ? 'Default (100%)' : `${Math.round(scale * 100)}%`}
-                  </option>
-                ))}
-              </select>
-              <p className={hint}>Scales the whole interface, including Japanese prompts and the mistake book.</p>
-            </div>
           </div>
 
-          {!ankiOffline && (
-            <>
-              {poolCount === 0 && (
-                <p className="mt-5 rounded-[10px] border border-[var(--line)] bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--muted)]">
-                  Nothing in this pool right now. Pick another pool or deck.
-                </p>
-              )}
-
-              {startError && (
-                <p className="kl-alert mt-5" role="alert">
-                  {startError}
-                </p>
-              )}
-
-              <div className="mt-6 flex flex-col gap-3 border-t border-[var(--line)] pt-5 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs leading-relaxed text-[var(--faint)]">
-                  {mode === 'review'
-                    ? 'Nothing reaches Anki until you finish rating and confirm.'
-                    : 'Practice ends after typing, with no ratings to send.'}
-                </p>
-                <button
-                  type="button"
-                  className="kl-btn kl-btn-primary kl-btn-lg shrink-0"
-                  disabled={!readyToStart}
-                  onClick={() => void handleStart()}
-                >
-                  {building ? (
-                    <>
-                      <LoaderCircle size={16} className="animate-spin" /> Building session…
-                    </>
-                  ) : (
-                    <>
-                      Start {mode} · {effectiveCount} card{effectiveCount === 1 ? '' : 's'}
-                      <ArrowRight size={16} />
-                    </>
-                  )}
-                </button>
-              </div>
-            </>
+          {!ankiOffline && deckReady && counts && counts[source] === 0 && (
+            <p className="mt-5 rounded-[10px] border border-[var(--line)] bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--muted)]">
+              Nothing in this pool right now. Pick another pool or deck.
+            </p>
           )}
         </section>
 
@@ -951,6 +506,14 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
             <button type="button" className="kl-btn mt-4 w-full" onClick={onOpenMistakes}>
               Open mistake book
             </button>
+          </section>
+
+          <section className="kl-panel p-5" aria-label="Typing settings">
+            <h2 className="text-base font-semibold">Next step</h2>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">
+              Card text sizes, retry delay, font, theme and sounds live in the CONFIG tab. Pick your session pool,
+              order and card count in the TYPE tab.
+            </p>
           </section>
         </aside>
       </div>
@@ -991,7 +554,10 @@ export default function SetupView({ onStart, onOpenMistakes, building }: Props) 
                   </option>
                 ));
                 return (
-                  <div key={entry.modelName} className="border-t border-[var(--line)] py-5 first:border-t-0 first:pt-0 last:pb-0">
+                  <div
+                    key={entry.modelName}
+                    className="border-t border-[var(--line)] py-5 first:border-t-0 first:pt-0 last:pb-0"
+                  >
                     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                       <div className="flex flex-wrap items-baseline gap-x-2.5">
                         <h3 className="text-sm font-semibold">{entry.modelName}</h3>

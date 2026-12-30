@@ -59,17 +59,52 @@ export function applyJapaneseFont(id: string | undefined): void {
   document.documentElement.style.setProperty('--font-jp-family', resolveJpFont(id).stack);
 }
 
-export const FONT_SCALES = [0.9, 1, 1.1, 1.2] as const;
-export type FontScale = (typeof FONT_SCALES)[number];
-export const DEFAULT_FONT_SCALE: FontScale = 1;
-
-export function isFontScale(value: unknown): value is FontScale {
-  return typeof value === 'number' && (FONT_SCALES as readonly number[]).includes(value);
+/** Typing-card text sizes in rem; the rest of the interface always keeps the normal 16px root. */
+export interface TextSizes {
+  /** Main expression (kanji prompt) size. */
+  prompt: number;
+  /** Reading line and typing input size. */
+  reading: number;
+  /** Definition (meaning) size. */
+  meaning: number;
 }
 
-/** Scale the whole rem-based interface; 16px root keeps Tailwind spacing and type in step. */
-export function applyFontScale(scale: number | undefined): void {
-  if (typeof document === 'undefined') return;
-  const resolved = isFontScale(scale) ? scale : DEFAULT_FONT_SCALE;
-  document.documentElement.style.fontSize = `${16 * resolved}px`;
+export const TEXT_SIZE_LIMITS = {
+  prompt: { min: 1.5, max: 8, step: 0.25, default: 3.75 },
+  reading: { min: 1, max: 4, step: 0.25, default: 2 },
+  meaning: { min: 0.75, max: 2.25, step: 0.25, default: 1 },
+} as const;
+
+export type TextSizeKey = keyof typeof TEXT_SIZE_LIMITS;
+
+export const DEFAULT_TEXT_SIZES: TextSizes = {
+  prompt: TEXT_SIZE_LIMITS.prompt.default,
+  reading: TEXT_SIZE_LIMITS.reading.default,
+  meaning: TEXT_SIZE_LIMITS.meaning.default,
+};
+
+export function isTextSize(key: TextSizeKey, value: unknown): value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+  const { min, max } = TEXT_SIZE_LIMITS[key];
+  return value >= min && value <= max;
+}
+
+export function resolveTextSizes(sizes: Partial<TextSizes> | undefined): TextSizes {
+  return {
+    prompt: isTextSize('prompt', sizes?.prompt) ? (sizes!.prompt as number) : DEFAULT_TEXT_SIZES.prompt,
+    reading: isTextSize('reading', sizes?.reading) ? (sizes!.reading as number) : DEFAULT_TEXT_SIZES.reading,
+    meaning: isTextSize('meaning', sizes?.meaning) ? (sizes!.meaning as number) : DEFAULT_TEXT_SIZES.meaning,
+  };
+}
+
+/** Apply the typing text sizes as CSS variables so only the typing cards change. */
+export function applyTextSizes(sizes: Partial<TextSizes> | undefined): TextSizes {
+  const resolved = resolveTextSizes(sizes);
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    root.style.setProperty('--prompt-size', `${resolved.prompt}rem`);
+    root.style.setProperty('--reading-size', `${resolved.reading}rem`);
+    root.style.setProperty('--meaning-size', `${resolved.meaning}rem`);
+  }
+  return resolved;
 }

@@ -93,6 +93,8 @@ export interface CardOutcome {
   typed: string;
   elapsedMs: number;
   retry?: RetryResult;
+  /** True when a reading or meaning hint was used on the first attempt. */
+  hinted?: boolean;
 }
 
 export interface SessionConfig {
@@ -120,6 +122,8 @@ export interface SessionConfig {
   ratingPrefill?: boolean;
   /** Play the card's audio as soon as it appears, before the answer is shown. */
   listenFirst?: boolean;
+  /** How long missed or hint-used words wait before returning (default 5 minutes). */
+  retryDelayMs?: number;
   /** When set, build the session from these exact card IDs (mistake-book drill). */
   drillCardIds?: number[];
   /** Per-card kind for a mixed mistake-book drill; falls back to cardType. */

@@ -1,31 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
-import type { CardKind, CardOutcome, SessionConfig, SessionReport, StudyCard } from './types';
+import type { CardKind, CardOutcome, SessionConfig, StudyCard } from './types';
 import { getDeckSource } from './lib/anki';
 import { playWordAudio } from './lib/audio';
 import { getAllStats } from './lib/db';
-import {
-  applyFontScale,
-  applyJapaneseFont,
-  DEFAULT_FONT_SCALE,
-  isFontScale,
-  type FontScale,
-} from './lib/fonts';
-import { appendDailyLog, loadPrefs, loadSavedMappings } from './lib/storage';
+import { applyJapaneseFont, applyTextSizes } from './lib/fonts';
+import { appendDailyLog, loadFullPrefs, loadSavedMappings } from './lib/storage';
 import { buildSessionCards, filterDrillCardsForBackend } from './lib/session';
-import SetupView from './components/SetupView';
+import TypeView from './components/TypeView';
+import AnkiView from './components/AnkiView';
+import ConfigView from './components/ConfigView';
 import TypingView from './components/TypingView';
-import RatingView from './components/RatingView';
 import SummaryView from './components/SummaryView';
 import MistakesView from './components/MistakesView';
 
-type View = 'setup' | 'typing' | 'rating' | 'summary' | 'mistakes';
+type View = 'type' | 'anki' | 'config' | 'mistakes' | 'typing' | 'summary';
 type Theme = 'dark' | 'light';
 
 const THEME_KEY = 'kotoba-lab.theme.v1';
 
+const TABS: { view: Exclude<View, 'typing' | 'summary'>; label: string }[] = [
+  { view: 'type', label: 'Type' },
+  { view: 'anki', label: 'Anki' },
+  { view: 'config', label: 'Config' },
+  { view: 'mistakes', label: 'Mistakes' },
+];
+
 export default function App() {
-  const [view, setView] = useState<View>('setup');
+  const [view, setView] = useState<View>('type');
   const [theme, setTheme] = useState<Theme>(() =>
     document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
   );
@@ -40,15 +42,14 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    const prefs = loadPrefs();
+    const prefs = loadFullPrefs();
     applyJapaneseFont(prefs.jpFont);
-    applyFontScale(prefs.fontScale);
+    applyTextSizes({ prompt: prefs.promptSize, reading: prefs.readingSize, meaning: prefs.meaningSize });
   }, []);
 
   const [config, setConfig] = useState<SessionConfig | null>(null);
   const [cards, setCards] = useState<StudyCard[]>([]);
   const [outcomes, setOutcomes] = useState<CardOutcome[]>([]);
-  const [report, setReport] = useState<SessionReport | null>(null);
   const [building, setBuilding] = useState(false);
 
   const playAudio = useCallback(
@@ -73,7 +74,6 @@ export default function App() {
       setConfig(nextConfig);
       setCards(built);
       setOutcomes([]);
-      setReport(null);
       setView('typing');
       return null;
     } catch (cause) {
@@ -84,11 +84,11 @@ export default function App() {
   }, []);
 
   const startDrill = useCallback(
-    async (cards: { cardId: number; kind: CardKind }[]): Promise<string | null> => {
-      if (cards.length === 0) return 'No cards in the current filter.';
-      const prefs = loadPrefs();
-      const backend = prefs.backend ?? 'anki';
-      const usableCards = filterDrillCardsForBackend(backend, cards);
+    async (drillCards: { cardId: number; kind: CardKind }[]): Promise<string | null> => {
+      if (drillCards.length === 0) return 'No cards in the current filter.';
+      const prefs = loadFullPrefs();
+      const backend = prefs.backend;
+      const usableCards = filterDrillCardsForBackend(backend, drillCards);
       if (usableCards.length === 0) {
         return backend === 'anki'
           ? 'No real Anki cards in this filter. Demo-deck rows stay in the book — switch the backend to Demo deck to drill them.'
@@ -99,20 +99,19 @@ export default function App() {
       const firstKind = usableCards[0]?.kind ?? 'word';
       const drillConfig: SessionConfig = {
         backend,
-        deckName: prefs.deckName ?? '',
-        source: prefs.source ?? 'due-today',
-        order: prefs.order ?? 'weak-first',
+        deckName: prefs.deckName,
+        source: prefs.source,
+        order: prefs.order,
         count: usableCards.length,
         mode: 'review',
-        difficulty: prefs.difficulty ?? 'normal',
+        difficulty: 'normal',
         cardType: firstKind,
-        soundEnabled: prefs.soundEnabled ?? true,
-        soundProfile: prefs.soundProfile ?? 'auto',
-        autoRevealAfter: prefs.autoRevealAfter ?? 0,
-        autoNextDelayMs: prefs.autoNextDelayMs ?? 2000,
-        autoPlayAudio: prefs.autoPlayAudio ?? true,
-        ratingPrefill: prefs.ratingPrefill ?? false,
-        listenFirst: prefs.listenFirst ?? false,
+        soundEnabled: prefs.soundEnabled,
+        soundProfile: prefs.soundProfile,
+        autoRevealAfter: 0,
+        autoNextDelayMs: 0,
+        autoPlayAudio: prefs.autoPlayAudio,
+        retryDelayMs: prefs.retryDelayMin * 60_000,
         drillCardIds: usableCards.map((entry) => entry.cardId),
         drillCardKinds,
         mappings: loadSavedMappings(),
@@ -136,48 +135,38 @@ export default function App() {
         total: nextOutcomes.length,
         clean: cleanOutcomes.length,
         misses: nextOutcomes.filter((outcome) => outcome.firstTry === 'miss').length,
-        typos: nextOutcomes.filter((outcome) => outcome.firstTry === 'typo').length,
+        typos: 0,
         avgCleanMs,
       });
       setOutcomes(nextOutcomes);
-      if (config.mode === 'practice') {
-        setReport({ outcomes: nextOutcomes, ratings: {}, send: null });
-        setView('summary');
-      } else {
-        setView('rating');
-      }
+      setView('summary');
     },
     [config],
   );
 
-  const handleRatingComplete = useCallback((nextReport: SessionReport) => {
-    setReport(nextReport);
-    setView('summary');
-  }, []);
-
   const goDesk = useCallback(() => {
-    setView('setup');
-    setReport(null);
+    setView('type');
     setOutcomes([]);
   }, []);
 
-  const inSession = view === 'typing' || view === 'rating';
+  const inSession = view === 'typing';
+  const activeTab: View = view === 'summary' ? 'type' : view;
 
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-[var(--line)] bg-[var(--bg)]">
-        <div className="kl-shell flex h-14 items-center justify-between gap-4">
+        <div className="kl-shell flex h-14 items-center justify-between gap-3">
           <button
             type="button"
-            className="flex items-center gap-2.5 rounded-lg text-left"
-            onClick={inSession ? undefined : goDesk}
+            className="flex shrink-0 items-center gap-2.5 rounded-lg text-left"
+            onClick={inSession ? undefined : () => setView('type')}
             disabled={inSession}
-            aria-label="Kotoba Lab — study desk"
+            aria-label="Kotoba Lab — type"
           >
             <span className="font-jp-sans flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--text)] text-base font-semibold text-[var(--bg)]">
               言
             </span>
-            <span className="text-sm font-semibold tracking-tight">Kotoba Lab</span>
+            <span className="hidden text-sm font-semibold tracking-tight sm:inline">Kotoba Lab</span>
           </button>
 
           <div className="flex min-w-0 items-center gap-2">
@@ -192,23 +181,18 @@ export default function App() {
                 </span>
               </p>
             ) : (
-              <nav className="flex items-center gap-1" aria-label="Main">
-                <button
-                  type="button"
-                  className="kl-nav-btn"
-                  aria-current={view === 'mistakes' ? undefined : 'page'}
-                  onClick={goDesk}
-                >
-                  Study
-                </button>
-                <button
-                  type="button"
-                  className="kl-nav-btn"
-                  aria-current={view === 'mistakes' ? 'page' : undefined}
-                  onClick={() => setView('mistakes')}
-                >
-                  Mistakes
-                </button>
+              <nav className="flex items-center gap-0.5 sm:gap-1" aria-label="Main">
+                {TABS.map((tab) => (
+                  <button
+                    key={tab.view}
+                    type="button"
+                    className="kl-nav-btn kl-tab"
+                    aria-current={activeTab === tab.view ? 'page' : undefined}
+                    onClick={() => setView(tab.view)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </nav>
             )}
             <button
@@ -225,33 +209,35 @@ export default function App() {
       </header>
 
       <main id="main" className="flex-1">
-        {view === 'setup' && <SetupView onStart={startSession} onOpenMistakes={() => setView('mistakes')} building={building} />}
+        {view === 'type' && (
+          <TypeView
+            onStart={startSession}
+            onOpenAnki={() => setView('anki')}
+            onOpenMistakes={() => setView('mistakes')}
+            onOpenConfig={() => setView('config')}
+            building={building}
+          />
+        )}
+
+        {view === 'anki' && <AnkiView onOpenMistakes={() => setView('mistakes')} />}
+
+        {view === 'config' && <ConfigView theme={theme} onThemeChange={setTheme} />}
 
         {view === 'typing' && config && (
           <TypingView
             key={cards[0]?.cardId ?? 'session'}
             cards={cards}
-            mode={config.mode}
-            difficulty={config.difficulty}
-            soundEnabled={config.soundEnabled}
-            soundProfile={config.soundProfile}
-            autoRevealAfter={config.autoRevealAfter}
-            autoNextDelayMs={config.autoNextDelayMs}
-            autoPlayAudio={config.autoPlayAudio}
+            config={config}
             onComplete={handleTypingComplete}
             onExit={goDesk}
-            playAudio={(files: string[], fallbackText?: string) => playAudio(files, fallbackText)}
+            playAudio={playAudio}
           />
         )}
 
-        {view === 'rating' && config && (
-          <RatingView config={config} outcomes={outcomes} onComplete={handleRatingComplete} onExit={goDesk} />
-        )}
-
-        {view === 'summary' && config && report && (
+        {view === 'summary' && config && (
           <SummaryView
             config={config}
-            report={report}
+            outcomes={outcomes}
             onNewSession={goDesk}
             onOpenMistakes={() => setView('mistakes')}
           />
