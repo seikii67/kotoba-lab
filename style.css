@@ -1,0 +1,7239 @@
+:root {
+    --bg-color: #1a1e24;
+    --card-bg: #22272e;
+    --nav-bg: #282d35;
+    --text-primary: #adbac7;
+    --text-muted: #768390;
+    --accent-main: #539bf5;
+    --accent-hover: #4182d6;
+    --accent-green: #57ab5a;
+    --accent-red: #e5534b;
+    --border-color: #373e47;
+
+    --kanji-font-size: 2.2rem;
+    /* The reading under each word. Raised from 1.0rem, which was small against a 2.2rem
+       expression and set in muted grey. Only the default: CONFIG's ROMAJI FONT SIZE slider
+       stores its own value and keeps whatever you chose. */
+    --sub-font-size: 1.15rem;
+
+    /* Everything below the navbar shares one measure, wider than the navbar itself, so
+       the words, the results and the race board all line up with each other rather than
+       with the settings panel. Capped against the viewport since body hides horizontal
+       overflow and anything past it would be lost. */
+    --test-area-width: min(1320px, 94vw);
+
+    /* The runner's footprint on the track. Declared here because the lane position is worked
+       out in JS as "the lane less one runner", so the two had to agree and previously did so
+       by both hard-coding 52. */
+    --race-runner-width: 68px;
+    --race-avatar-size: 46px;
+}
+
+[data-theme="carbon"] {
+    --bg-color: #121212;
+    --card-bg: #1e1e1e;
+    --nav-bg: #252525;
+    --text-primary: #e0e0e0;
+    --text-muted: #888888;
+    --accent-main: #00adb5;
+    --accent-hover: #00888e;
+    --accent-green: #00e676;
+    --accent-red: #ff5252;
+    --border-color: #333333;
+}
+
+[data-theme="cyberpunk"] {
+    --bg-color: #0d0221;
+    --card-bg: #1b053a;
+    --nav-bg: #260950;
+    --text-primary: #00f0ff;
+    --text-muted: #a600ff;
+    --accent-main: #ff007f;
+    --accent-hover: #d00068;
+    --accent-green: #00ff66;
+    --accent-red: #ff0033;
+    --border-color: #ff007f;
+}
+
+/* True black, for OLED panels where an unlit pixel is genuinely off. Panels sit a
+   couple of steps above the page rather than being tinted, so the separation comes
+   from the borders. Text stops short of pure white, which blooms against black. */
+[data-theme="void"] {
+    --bg-color: #000000;
+    --card-bg: #080808;
+    --nav-bg: #0d0d0d;
+    --text-primary: #d6d6d6;
+    --text-muted: #828282;
+    --accent-main: #6ea8d8;
+    --accent-hover: #5a8fbb;
+    --accent-green: #6fbf73;
+    --accent-red: #d96a6a;
+    --border-color: #1c1c1c;
+}
+
+/* Cyberpunk's hues run through a manga colour page: cream newsprint instead of a
+   glowing panel, and the inks knocked back to what offset printing actually put on
+   paper. Cyan becomes faded teal ink, violet a grey-purple, and the magenta a dusty
+   rose — flat and limited the way a Jump colour spread is, rather than the saturated
+   process colour of a western comic. */
+[data-theme="manga-print"] {
+    --bg-color: #efe6d5;
+    --card-bg: #e7dcc7;
+    --nav-bg: #e0d3ba;
+    --text-primary: #34515a;
+    /* Upcoming words render muted at 0.35 opacity, so this is pitched darker than the
+       ink would otherwise be — at a lighter value they wash out on cream */
+    --text-muted: #6b606f;
+    --accent-main: #9c4166;
+    --accent-hover: #833556;
+    --accent-green: #46764f;
+    --accent-red: #ab3b34;
+    --border-color: #cbb8bd;
+}
+
+[data-theme="serika"] {
+    --bg-color: #323437;
+    --card-bg: #2c2e31;
+    --nav-bg: #26282b;
+    --text-primary: #d1d0c5;
+    --text-muted: #646669;
+    --accent-main: #e2b714;
+    --accent-hover: #c7a10f;
+    --accent-green: #71b142;
+    --accent-red: #ca4754;
+    --border-color: #44474a;
+}
+
+[data-theme="dracula"] {
+    --bg-color: #282a36;
+    --card-bg: #44475a;
+    --nav-bg: #343746;
+    --text-primary: #f8f8f2;
+    --text-muted: #6272a4;
+    --accent-main: #bd93f9;
+    --accent-hover: #a072e6;
+    --accent-green: #50fa7b;
+    --accent-red: #ff5555;
+    --border-color: #6272a4;
+}
+
+[data-theme="nord"] {
+    --bg-color: #2e3440;
+    --card-bg: #3b4252;
+    --nav-bg: #434c5e;
+    --text-primary: #e5e9f0;
+    --text-muted: #7b88a1;
+    --accent-main: #88c0d0;
+    --accent-hover: #6e9cae;
+    --accent-green: #a3be8c;
+    --accent-red: #bf616a;
+    --border-color: #4c566a;
+}
+
+[data-theme="tokyo-night"] {
+    --bg-color: #1a1b26;
+    --card-bg: #1f2335;
+    --nav-bg: #24283b;
+    --text-primary: #c0caf5;
+    --text-muted: #565f89;
+    --accent-main: #7aa2f7;
+    --accent-hover: #6489d6;
+    --accent-green: #9ece6a;
+    --accent-red: #f7768e;
+    --border-color: #292e42;
+}
+
+[data-theme="gruvbox"] {
+    --bg-color: #282828;
+    --card-bg: #3c3836;
+    --nav-bg: #32302f;
+    --text-primary: #ebdbb2;
+    --text-muted: #a89984;
+    --accent-main: #fe8019;
+    --accent-hover: #d65d0e;
+    --accent-green: #b8bb26;
+    --accent-red: #fb4934;
+    --border-color: #504945;
+}
+
+[data-theme="rose-pine"] {
+    --bg-color: #191724;
+    --card-bg: #1f1d2e;
+    --nav-bg: #26233a;
+    --text-primary: #e0def4;
+    --text-muted: #908caa;
+    --accent-main: #c4a7e7;
+    --accent-hover: #a888d1;
+    --accent-green: #31748f;
+    --accent-red: #eb6f92;
+    --border-color: #403d52;
+}
+
+[data-theme="monokai"] {
+    --bg-color: #2d2a2e;
+    --card-bg: #363337;
+    --nav-bg: #221f22;
+    --text-primary: #fcfcfa;
+    --text-muted: #939293;
+    --accent-main: #78dce8;
+    --accent-hover: #5cb8c4;
+    --accent-green: #a9dc76;
+    --accent-red: #ff6188;
+    --border-color: #4b494d;
+}
+
+[data-theme="one-dark"] {
+    --bg-color: #282c34;
+    --card-bg: #2c313c;
+    --nav-bg: #21252b;
+    --text-primary: #abb2bf;
+    --text-muted: #5c6370;
+    --accent-main: #61afef;
+    --accent-hover: #4d97d6;
+    --accent-green: #98c379;
+    --accent-red: #e06c75;
+    --border-color: #3e4451;
+}
+
+[data-theme="everforest"] {
+    --bg-color: #2d353b;
+    --card-bg: #343f44;
+    --nav-bg: #3d484d;
+    --text-primary: #d3c6aa;
+    --text-muted: #859289;
+    --accent-main: #a7c080;
+    --accent-hover: #8fae68;
+    --accent-green: #83c092;
+    --accent-red: #e67e80;
+    --border-color: #475258;
+}
+
+[data-theme="solarized-light"] {
+    --bg-color: #fdf6e3;
+    --card-bg: #eee8d5;
+    --nav-bg: #eee8d5;
+    --text-primary: #586e75;
+    --text-muted: #93a1a1;
+    --accent-main: #268bd2;
+    --accent-hover: #2075b8;
+    --accent-green: #859900;
+    --accent-red: #dc322f;
+    --border-color: #d3cbb7;
+}
+
+[data-theme="github-light"] {
+    --bg-color: #ffffff;
+    --card-bg: #f6f8fa;
+    --nav-bg: #f6f8fa;
+    --text-primary: #24292f;
+    --text-muted: #57606a;
+    --accent-main: #0969da;
+    --accent-hover: #0757ba;
+    --accent-green: #1a7f37;
+    --accent-red: #cf222e;
+    --border-color: #d0d7de;
+}
+
+/* Base Styles */
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background-color: var(--bg-color);
+    color: var(--text-primary);
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transition: background-color 0.25s ease, color 0.25s ease;
+    overflow-x: hidden;
+}
+
+/* Dynamic Font Families */
+.font-modern { font-family: 'Plus Jakarta Sans', sans-serif; }
+.font-noto { font-family: 'Noto Sans JP', sans-serif; }
+.font-serif { font-family: 'Kaisei Tokumin', serif; }
+.font-hina { font-family: 'Hina Mincho', serif; }
+.font-brush { font-family: 'Yuji Syuku', serif; }
+.font-yomogi { font-family: 'Yomogi', cursive; }
+.font-hachi { font-family: 'Hachi Maru Pop', cursive; }
+.font-mochiy { font-family: 'Mochiy Pop One', sans-serif; }
+.font-rounded { font-family: 'Zen Maru Gothic', sans-serif; }
+.font-pixel { font-family: 'DotGothic16', sans-serif; }
+.font-carved { font-family: 'Chokokutai', cursive; }
+.font-bomb { font-family: 'Cherry Bomb One', cursive; }
+.font-zoo { font-family: 'Zen Tokyo Zoo', cursive; }
+
+.hidden {
+    display: none !important;
+}
+
+/* NAVBAR */
+.top-navbar {
+    margin-top: 20px;
+    width: 90%;
+    /* Wide enough for the seven tabs and the brand beside them. At 950 the row of
+       labelled tabs came to within a couple of pixels of the whole measure, and what
+       gave way was the brand — 単語タイプ breaks between any two characters, so it
+       folded into three lines rather than the row admitting it was full. */
+    max-width: 1040px;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    overflow: hidden;
+    z-index: 10;
+}
+
+.nav-content {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 20px;
+}
+
+.nav-left-group {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.nav-brand {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    font-size: 1.1rem;
+    letter-spacing: 1px;
+    display: flex;
+    align-items: center;
+    /* A name, not a paragraph: it keeps its line at every width, and the row wraps or
+       the tabs shed their labels instead */
+    white-space: nowrap;
+    flex-shrink: 0;
+    gap: 8px;
+    color: var(--text-primary);
+    /* It restarts the run, so it has to look like something you can press. Dimming on the
+       press rather than lighting on hover: the name is already the brightest thing in the
+       bar, and there is nowhere above it to go. */
+    cursor: pointer;
+    user-select: none;
+    transition: opacity 0.15s ease;
+}
+
+.nav-brand:hover {
+    opacity: 0.75;
+}
+
+.nav-brand:active {
+    opacity: 0.5;
+}
+
+.logo-dot {
+    width: 10px;
+    height: 10px;
+    background-color: var(--accent-main);
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+.logo-text {
+    font-size: 2rem;
+}
+
+.nav-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+/* Separates the tabs that set up a test from the two that don't. Same rule as the one
+   between the option chips, sized to the taller buttons up here. */
+.nav-divider {
+    width: 1px;
+    height: 20px;
+    margin: 0 2px;
+    background-color: var(--border-color);
+    flex-shrink: 0;
+}
+
+.nav-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    font-size: 0.8rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    /* instant for the same reason as the option chips above */
+    transition: border-color 0.2s ease;
+}
+
+.nav-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* Square, unframed, and the same size as the icons it stands in for, so swapping one for the
+   other doesn't move the label beside it. Slightly rounded rather than a hard corner — at
+   18px a true square reads as a rendering artefact — and desaturated until the tab is yours,
+   which keeps a colourful avatar from being the loudest thing in the navbar. */
+.profile-tab-avatar {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    object-fit: cover;
+    display: block;
+    flex-shrink: 0;
+    filter: saturate(0.85);
+    transition: filter 0.2s ease, box-shadow 0.2s ease;
+}
+
+.nav-btn:hover .profile-tab-avatar {
+    filter: saturate(1);
+}
+
+/* On the active tab the button is already filled with the accent, so the picture gets a ring
+   of that fill to sit in rather than butting straight against it. */
+.nav-btn.active .profile-tab-avatar {
+    filter: saturate(1);
+    box-shadow: 0 0 0 1.5px var(--bg-color);
+}
+
+.nav-btn:hover {
+    color: var(--text-primary);
+    background-color: rgba(255,255,255,0.05);
+}
+
+.nav-btn.active {
+    color: var(--bg-color);
+    background-color: var(--accent-main);
+}
+
+.kanji-seed-icon {
+    font-size: 1rem;
+    line-height: 1;
+}
+
+/* DRAWER */
+.nav-drawer {
+    border-top: 1px solid var(--border-color);
+    background-color: var(--card-bg);
+    padding: 16px 20px;
+    animation: slideDown 0.2s ease;
+}
+
+@keyframes slideDown {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.drawer-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.drawer-inner.grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+.drawer-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.drawer-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 1px;
+}
+
+/* STATUS BADGE */
+.status-badge {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 6px;
+    letter-spacing: 0.5px;
+}
+
+.status-online { background-color: rgba(87, 171, 90, 0.2); color: var(--accent-green); }
+.status-offline { background-color: rgba(229, 83, 75, 0.2); color: var(--accent-red); }
+.status-loading { background-color: rgba(83, 155, 245, 0.2); color: var(--accent-main); }
+
+/* ANKI CONNECTION HELP */
+.anki-warning {
+    background-color: rgba(229, 83, 75, 0.1);
+    border: 1px solid var(--accent-red);
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.anki-warning-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: var(--accent-red);
+}
+
+.anki-warning p {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--text-primary);
+}
+
+.anki-warning code {
+    font-family: ui-monospace, 'Consolas', monospace;
+    font-size: 0.75rem;
+    background-color: var(--bg-color);
+    border-radius: 4px;
+    padding: 1px 5px;
+    word-break: break-all;
+}
+
+.anki-warning kbd {
+    font-family: ui-monospace, 'Consolas', monospace;
+    font-size: 0.7rem;
+    font-weight: 700;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 1px 6px;
+    white-space: nowrap;
+}
+
+.anki-note {
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+/* CONTROL GROUPS & SELECTORS */
+/* Two gaps, and the difference between them is the whole layout. What the eye measures is
+   not the gap but the white between the words, and each chip carries 10px of its own padding
+   into that — so the numbers are set against 20px of it, not against each other: 2px between
+   chips reads as 22px, 34px between groups reads as 54px. Two and a half times the distance,
+   which is enough to sort them into clusters without being shown a single line.
+
+   The row gap answers the same question a line down. When the bar wraps, and on a phone
+   where every group gets a line to itself, it is all that separates one group from the
+   next — so it is set well above the 2px a group's own wrapped rows sit at, and a group
+   that has broken over two lines still reads as one thing. */
+.word-count-nav {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px 34px;
+}
+
+/* No box and no rule of its own: the chips are the only thing that draws. Grouping is read
+   from the spacing alone, so the one filled chip is the only mark on the row and the
+   selected option is what the eye lands on.
+
+   Rules between the groups were tried and taken out again. They were separate elements
+   rather than part of a group, so a group being hidden — and most of them are, in any one
+   mode — left its rule behind: kana mode drew four of them in a row between "saved text"
+   and the times, a picket fence separating nothing from nothing. Spacing cannot come apart
+   from what it separates, since it only exists between two things that are both there.
+
+   No padding either. It sat inside the group's own width and ate into the space between
+   groups, which is now the only thing saying where one ends. */
+.count-selector-group {
+    display: flex;
+    gap: 2px;
+}
+
+/* Selection is a state, not an animation. Transitioning background-color meant the
+   option you just left held its fill for 200ms while the new one filled in, so both read
+   as selected at once — and because switching a source also rebuilds the word list, the
+   delayed paint turned that overlap into a flash of the old choice. Only border-color
+   eases now; the highlight itself is instant. */
+.mode-btn, .source-btn, .count-btn, .time-btn, .kana-count-btn, .tango-level-btn, .kana-filter-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: border-color 0.2s ease;
+}
+
+.mode-btn:hover, .source-btn:hover, .count-btn:hover, .time-btn:hover, .kana-count-btn:hover, .tango-level-btn:hover, .kana-filter-btn:hover {
+    color: var(--text-primary);
+}
+
+.mode-btn.active, .source-btn.active, .count-btn.active, .time-btn.active, .kana-count-btn.active, .tango-level-btn.active, .kana-filter-btn.active {
+    background-color: var(--accent-main);
+    color: var(--bg-color);
+}
+
+/* The dakuten switch is labelled with the marks themselves rather than a word. Both glyphs
+   sit at the very top of their em box — they are designed to ride above a kana, not to
+   stand alone — so at chip size they land against the cap line and read as stray
+   punctuation. Enlarged, spaced apart, and pushed down into the middle of the chip so the
+   pair reads as one label level with "sokuon" next to it. */
+.kana-filter-mark {
+    font-size: 1.4rem;
+    line-height: 1;
+    letter-spacing: 2px;
+    display: inline-block;
+    transform: translateY(0.16em);
+}
+
+/* Same optical centring cost as the marks: without it the chip grows to fit a glyph that
+   is mostly empty space above the marks. */
+#kana-dakuten-btn {
+    padding-top: 2px;
+    padding-bottom: 2px;
+}
+
+.mode-btn:disabled,
+.count-btn:disabled,
+.tango-level-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+.count-btn:disabled:hover {
+    color: var(--text-muted);
+    background-color: transparent;
+}
+
+/* Looks disabled but still takes hover, so it can explain why it is unavailable */
+.count-btn.is-locked {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+.count-btn.is-locked:hover {
+    color: var(--text-muted);
+    background-color: transparent;
+}
+
+/* Locked chips must not light up on hover as though they were still clickable */
+.tango-level-btn:disabled:hover {
+    color: var(--text-muted);
+}
+
+/* Takes the place of the "custom" chip while it is being edited, so it has to
+   match the chip's metrics exactly or the row shifts as you type into it. */
+.custom-inline-input {
+    width: 62px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-family: inherit;
+    border-radius: 6px;
+    border: 1px solid var(--accent-main);
+    background-color: var(--nav-bg);
+    color: var(--text-primary);
+    outline: none;
+    text-align: center;
+    -moz-appearance: textfield;
+}
+
+.custom-inline-input::-webkit-outer-spin-button,
+.custom-inline-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.selector-container {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.selector-container.full-width {
+    grid-column: span 2;
+}
+
+.selector-container label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+}
+
+select {
+    width: 100%;
+    background-color: var(--nav-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.85rem;
+    outline: none;
+    cursor: pointer;
+}
+
+select:focus {
+    border-color: var(--accent-main);
+}
+
+.slider-label-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.slider-val-display {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--accent-main);
+}
+
+.font-slider {
+    width: 100%;
+    accent-color: var(--accent-main);
+    cursor: pointer;
+}
+
+.custom-input-wrapper {
+    display: flex;
+    gap: 6px;
+}
+
+.custom-input-wrapper input {
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 6px 10px;
+    border-radius: 6px;
+    width: 80px;
+    font-size: 0.8rem;
+    outline: none;
+}
+
+.custom-input-wrapper button {
+    background-color: var(--accent-main);
+    color: var(--bg-color);
+    border: none;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.flex-center {
+    display: flex;
+    justify-content: center;
+}
+
+.seed-controls-group {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+/* The primary action in this drawer, so it stands out by accent fill rather than
+   by size — it sits at the same height as the Load button beside it */
+.nav-btn.seed-create-btn {
+    background-color: var(--accent-main);
+    border-color: var(--accent-main);
+    color: var(--bg-color);
+    padding: 6px 16px;
+    font-size: 0.8rem;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.nav-btn.seed-create-btn:hover {
+    background-color: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: var(--bg-color);
+}
+
+.seed-load-wrapper input {
+    width: 190px;
+}
+
+.seed-hint {
+    font-size: 0.72rem;
+    line-height: 1.45;
+    color: var(--text-muted);
+    max-width: 250px;
+}
+
+/* AUTH & PROFILE STYLES */
+.auth-form-container {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 380px;
+    margin: 0 auto;
+    width: 100%;
+    padding: 8px 0;
+}
+
+.auth-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.auth-field label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+}
+
+.field-opt {
+    font-weight: 400;
+    text-transform: lowercase;
+    opacity: 0.75;
+}
+
+.auth-form-container input {
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    outline: none;
+    transition: border-color 0.2s ease;
+}
+
+.auth-form-container input:focus {
+    border-color: var(--accent-main);
+}
+
+.auth-error {
+    color: var(--accent-red);
+    font-size: 0.8rem;
+    font-weight: 600;
+    min-height: 18px;
+    text-align: center;
+}
+
+.auth-btn {
+    background-color: var(--accent-main);
+    color: var(--bg-color);
+    border: none;
+    padding: 10px;
+    border-radius: 8px;
+    font-weight: 700;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.auth-btn:hover {
+    background-color: var(--accent-hover);
+}
+
+.auth-btn.logout-btn {
+    background-color: var(--accent-red);
+    margin-top: 10px;
+}
+
+.auth-btn.logout-btn:hover {
+    opacity: 0.9;
+}
+
+.profile-card {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 20px;
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+}
+
+.profile-avatar-col {
+    position: relative;
+    flex-shrink: 0;
+    /* A fixed width keeps the picture from feeding back into the layout: the slot's
+       height then comes purely from the stats column beside it, and the image fills
+       that height via object-fit: cover below. */
+    width: 165px;
+    display: flex;
+    flex-direction: column;
+}
+
+.avatar-wrapper {
+    position: relative;
+    flex: 1;
+    min-height: 130px;
+    border-radius: 12px;
+    overflow: hidden;
+    cursor: pointer;
+    background: transparent;
+}
+
+.avatar-wrapper.avatar-static {
+    cursor: default;
+}
+
+/* cover, so the picture always reaches the full height of the slot. Anything the
+   cropper produced is already 4:5 and fits exactly; an older upload with a
+   different shape gives up a little off its edges rather than letterboxing. */
+.avatar-wrapper img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: transparent;
+}
+
+.avatar-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.7rem;
+    font-weight: 700;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+.avatar-wrapper:hover .avatar-overlay {
+    opacity: 1;
+}
+
+/* Lives in normal flow (not an absolute overlay) since .top-navbar clips
+   overflow for its rounded corners, which would otherwise cut off a
+   floating dropdown extending past the drawer's bottom edge. */
+.avatar-picker {
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+    background: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.avatar-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+    min-height: 30px;
+}
+
+/* Positions the remove button over its own thumbnail */
+.avatar-picker-cell {
+    position: relative;
+    display: block;
+    line-height: 0;
+}
+
+.avatar-picker-thumb {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid var(--border-color);
+    transition: border-color 0.15s ease;
+}
+
+.avatar-delete-btn {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 5px;
+    background-color: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    cursor: pointer;
+    /* hidden until the thumbnail is hovered, and never swallows the click that
+       selects the avatar underneath */
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.avatar-picker-cell:hover .avatar-delete-btn,
+.avatar-delete-btn:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.avatar-delete-btn:hover {
+    background-color: var(--accent-red);
+}
+
+.avatar-delete-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.avatar-delete-btn svg {
+    width: 12px;
+    height: 12px;
+}
+
+.avatar-picker-thumb:hover {
+    border-color: var(--accent-main);
+}
+
+.avatar-picker-loading,
+.avatar-picker-empty {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    grid-column: 1 / -1;
+}
+
+.avatar-upload-btn {
+    background: var(--accent-main);
+    color: var(--bg-color);
+    border: none;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.profile-info-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+}
+
+.profile-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.profile-actions .auth-btn {
+    flex: 1;
+    margin-top: 0;
+}
+
+.auth-btn.secondary-btn {
+    background-color: var(--nav-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+}
+
+.auth-btn.secondary-btn:hover {
+    background-color: var(--nav-bg);
+    border-color: var(--accent-main);
+    color: var(--accent-main);
+}
+
+/* TEST HISTORY */
+.profile-footer-actions {
+    width: 100%;
+    max-width: 560px;
+    margin: 10px auto 0;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.history-toggle-btn {
+    background: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.history-toggle-btn:hover {
+    color: var(--accent-main);
+    border-color: var(--accent-main);
+}
+
+.history-panel {
+    width: 100%;
+    max-width: 560px;
+    margin: 10px auto 0;
+    background: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 10px;
+}
+
+/* The table is wider than the card on a narrow screen, so it scrolls inside the
+   panel rather than pushing the page sideways */
+.history-body {
+    max-height: 260px;
+    overflow: auto;
+}
+
+.history-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.history-table th {
+    position: sticky;
+    top: 0;
+    background: var(--nav-bg);
+    text-align: left;
+    padding: 4px 6px;
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.history-table td {
+    padding: 5px 6px;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.history-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+/* Named, not counted. These were nth-child(3) and last-child, which the WHO column at the
+   front and the open-result button at the back both moved out from under. */
+.history-table td.history-rate {
+    color: var(--accent-main);
+    font-weight: 700;
+}
+
+.history-table td.history-typos {
+    color: var(--accent-red);
+}
+
+/* WHO: a square unframed picture and the name, linking to that person's profile */
+.history-who {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.history-avatar {
+    width: 20px;
+    height: 20px;
+    border-radius: 3px;
+    object-fit: cover;
+    flex-shrink: 0;
+    display: block;
+}
+
+/* Capped so one long username can't widen the column until the rest of the row is pushed
+   out of the panel. */
+.history-username {
+    color: var(--text-primary);
+    text-decoration: none;
+    font-weight: 700;
+    max-width: 64px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Same reasoning for a long test description */
+.history-table td.history-type {
+    max-width: 88px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.history-username:hover {
+    color: var(--accent-main);
+}
+
+/* The open-result button. Muted until hovered so a column of them doesn't read as a column
+   of alerts, and the cell is sized to the icon so it takes no width from the data. */
+/* Pinned to the right edge of the scroller. The row can only get wider — a long username, a
+   long test description, a narrow window — and the one thing that must never be the part that
+   scrolls out of reach is the button. */
+.history-action-cell {
+    width: 1%;
+    text-align: right;
+    position: sticky;
+    right: 0;
+    background: var(--card-bg);
+}
+
+.history-table thead th:last-child {
+    position: sticky;
+    right: 0;
+    background: var(--nav-bg);
+}
+
+.history-open-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    padding: 3px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.history-open-btn svg {
+    width: 15px;
+    height: 15px;
+}
+
+.history-open-btn:hover {
+    color: var(--accent-main);
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+/* Scope switch, sized down to sit on the panel's header line beside the pager */
+.history-scope {
+    margin-left: auto;
+    margin-right: 10px;
+}
+
+.history-scope .count-btn {
+    padding: 4px 9px;
+    font-size: 0.7rem;
+}
+
+/* PAST RESULT header: whose run this was, and when */
+.result-owner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+
+.result-owner-name {
+    font-weight: 700;
+    font-size: 0.85rem;
+    color: var(--text-primary);
+}
+
+.result-owner-when {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+/* The two end buttons share a row. Replay is the quieter of the pair: NEXT TEST is what you
+   want nine times out of ten, so it keeps the filled treatment. */
+.result-actions {
+    display: flex;
+    gap: 10px;
+    align-items: stretch;
+    width: 100%;
+}
+
+.result-actions .close-modal-btn {
+    flex: 1 1 0;
+    margin: 0;
+}
+
+/* Both classes, because .close-modal-btn is declared further down the file and at equal
+   specificity the later rule was winning — which drew replay as a second filled button
+   competing with NEXT TEST for the eye. */
+.close-modal-btn.replay-btn {
+    background-color: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+}
+
+.close-modal-btn.replay-btn:hover {
+    border-color: var(--accent-main);
+    color: var(--accent-main);
+    background-color: transparent;
+}
+
+.history-empty {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    padding: 6px 2px;
+}
+
+.history-empty.is-error {
+    color: var(--accent-red);
+}
+
+/* CHANGE PASSWORD PANEL */
+.password-panel {
+    width: 100%;
+    max-width: 560px;
+    margin: 12px auto 0;
+    background: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.password-panel input {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    outline: none;
+    transition: border-color 0.2s ease;
+    width: 100%;
+}
+
+.password-panel input:focus {
+    border-color: var(--accent-main);
+}
+
+.auth-error.auth-ok {
+    color: var(--accent-green);
+}
+
+/* AVATAR CROPPER */
+.cropper-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(0, 0, 0, 0.75);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.cropper-box {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 100%;
+}
+
+/* Width/height come from inline styles so the viewport matches the avatar slot's shape */
+.cropper-canvas {
+    max-width: 100%;
+    border-radius: 10px;
+    background: var(--bg-color);
+    cursor: grab;
+    touch-action: none;
+}
+
+.cropper-canvas.dragging {
+    cursor: grabbing;
+}
+
+.cropper-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.cropper-row label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+}
+
+.cropper-row input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent-main);
+    cursor: pointer;
+}
+
+.cropper-hint {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.cropper-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.cropper-actions .auth-btn {
+    flex: 1;
+}
+
+.viewing-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--bg-color);
+    background: var(--accent-main);
+    padding: 4px 10px;
+    border-radius: 6px;
+    width: fit-content;
+}
+
+.viewing-badge-back {
+    background: none;
+    border: none;
+    color: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 700;
+    padding: 0;
+}
+
+.profile-username {
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+.member-since {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    margin-top: -6px;
+}
+
+.profile-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    width: 100%;
+}
+
+.char-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    width: 100%;
+}
+
+/* APP LAYOUT & WORD DISPLAY */
+.app-layout {
+    /* The whole column runs past the navbar, not just the words: the results and the
+       graph sat in a 950px well underneath a word list half again as wide. */
+    width: var(--test-area-width);
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    flex-grow: 1;
+}
+
+.words-wrapper {
+    width: 100%;
+    height: 270px;
+    /* This is a flex item, and flex's default min-height: auto is a content-based
+       minimum — it refused to shrink below the full word list, so the height set for
+       the chosen row count was overridden upward and extra rows stayed visible. */
+    min-height: 0;
+    flex-shrink: 0;
+    overflow: hidden;
+    position: relative;
+    margin-top: 10px;
+    transition: height 0.2s ease;
+}
+
+.words-container {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 8px 14px;
+    width: 100%;
+    transition: transform 0.2s ease-out;
+}
+
+/* A fixed number of words per row. The columns size to their own words and the group
+   is centred, so one word per row sits in the middle of the area rather than in the
+   middle of a fifth of it — equal fractions spread short words to the far corners with
+   a gulf between them. */
+.words-container.fixed-columns {
+    display: grid;
+    grid-template-columns: repeat(var(--words-per-row, 6), auto);
+    justify-content: center;
+    justify-items: center;
+}
+
+.word-item {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 4px;
+    border-radius: 6px;
+    opacity: 0.35;
+    transition: opacity 0.2s ease;
+    cursor: pointer;
+    user-select: none;
+}
+
+.word-item.active {
+    opacity: 1;
+}
+
+/* Outside PLAY the words are only a preview — the whole block is one big button back
+   to the test, so it reads as clickable rather than as a dead sample. */
+.words-wrapper.is-preview {
+    cursor: pointer;
+}
+
+.words-wrapper.is-preview .words-container {
+    transition: opacity 0.2s ease, transform 0.2s ease-out;
+}
+
+.words-wrapper.is-preview:hover .words-container {
+    opacity: 0.85;
+}
+
+.word-item.completed {
+    opacity: 0.15;
+}
+
+.kanji-text {
+    font-size: var(--kanji-font-size);
+    font-weight: 700;
+    color: var(--text-primary);
+    text-align: center;
+}
+
+.romaji-text {
+    font-size: var(--sub-font-size);
+    font-weight: 500;
+    color: var(--text-muted);
+    letter-spacing: 1px;
+    margin-top: 4px;
+}
+
+.romaji-text .char.current {
+    color: var(--accent-main);
+    border-bottom: 2px solid var(--accent-main);
+}
+
+.romaji-text .char.neutral-typed {
+    color: var(--text-primary);
+    font-weight: 700;
+}
+
+.meaning-text {
+    font-size: calc(var(--sub-font-size) * 0.9);
+    color: var(--accent-main);
+    margin-top: 2px;
+}
+
+.error-wipe {
+    animation: shakeError 0.25s ease-in-out;
+    border-color: var(--accent-red) !important;
+}
+
+@keyframes shakeError {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+}
+
+.typing-controls-hint {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+    transition: opacity 0.25s ease;
+}
+
+.typing-controls-hint.hint-hidden {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* LIVE INPUT & CONTROLS */
+.live-input-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    margin-bottom: 20px;
+}
+
+.live-input-box-wrapper {
+    width: 100%;
+    max-width: 400px;
+}
+
+.live-input-box {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 10px 16px;
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+    min-height: 44px;
+    position: relative;
+}
+
+.placeholder-text {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.typed-char-neutral {
+    color: var(--text-primary);
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+.toggles-row {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+}
+
+.score-panel-inline {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.score-panel-inline .label {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+}
+
+.score-panel-inline .value {
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: var(--accent-main);
+}
+
+/* Only shown for endless tests (infinite time / max words), where Ctrl+Enter is
+   the sole way to stop */
+.endless-hint {
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    white-space: nowrap;
+}
+
+.abandoned-note {
+    margin: 0 0 4px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--accent-red);
+    text-align: center;
+}
+
+
+/* ZEN MODE (MOJIKAZU COUNTER STYLES) */
+.zen-layout {
+    width: 90%;
+    max-width: 950px;
+    margin-top: 20px;
+    display: flex;
+    /* A column so the filter slot above it stacks rather than sitting alongside. With the
+       slot collapsed — every time outside a session — this behaves as it always did. */
+    flex-direction: column;
+    gap: 16px;
+    /* top-aligned rather than centred: the text box sits at the top of the page and
+       the counters sit beside it, leaving the navbar exactly where it was */
+    justify-content: flex-start;
+    flex-grow: 1;
+}
+
+/* Three rows, the last one empty and flexible. The counters are taller than the text column
+   and span the whole height, and a grid hands a spanning item's excess height to the rows it
+   covers — so with only the two content rows the surplus was padding out the editor's row and
+   leaving the button floating 90px below the textarea. The third row soaks it up instead and
+   collapses to nothing when there is none. */
+.zen-container {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(190px, 1fr);
+    grid-template-rows: auto auto 1fr;
+    align-items: start;
+    gap: 20px;
+}
+
+/* Counters stack down the right-hand side beside the text */
+.zen-container .counter-container {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    grid-column: 2;
+    grid-row: 1 / span 3;
+}
+
+.zen-container #app-wrapper,
+.zen-container .workshop-actions {
+    grid-column: 1;
+}
+
+/* The send button and whatever the last import or filter had to say, on one line under the
+   text. The status takes the slack so the button keeps its size as the message changes. */
+.workshop-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.workshop-send-btn {
+    background-color: var(--accent-main);
+    color: var(--bg-color);
+    border: none;
+    padding: 9px 16px;
+    border-radius: 10px;
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    font-size: 0.78rem;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.workshop-send-btn:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+}
+
+.workshop-send-btn:disabled {
+    opacity: 0.5;
+    cursor: progress;
+}
+
+/* On a line with the button now rather than centred under the text on its own, so it loses
+   the centring and the gap it needed when it stood alone. */
+.workshop-actions .workshop-import-status {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-top: 0;
+    text-align: left;
+}
+
+/* Empty and collapsed outside a session, when the filters stay in the drawer */
+.mp-filter-slot:empty {
+    display: none;
+}
+
+/* Out of the drawer the filter bar needs its own edges. It is built to sit at the bottom of
+   a panel — hence the rule across its top — which above the textarea would have read as a
+   divider hanging off the board above it rather than as a panel of its own. */
+.mp-filter-slot .workshop-filter-bar {
+    border-top: none;
+    padding: 14px 20px;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+}
+
+@media (max-width: 720px) {
+    .zen-container {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .zen-container .counter-container {
+        grid-column: 1;
+        grid-row: auto;
+        flex-direction: row;
+        flex-wrap: wrap;
+    }
+}
+
+/* Tall enough to hold a real passage without being dragged open first. The workshop is
+   where a whole subtitle file lands, and at 200px that arrived as a four-line slot you had
+   to resize before you could read what you had pasted. Still resizable. */
+#app-wrapper {
+position: relative;
+width: 100%;
+min-height: 360px;
+background-color: transparent;
+}
+
+#jptext {
+width: 100%;
+min-height: 360px;
+padding: 16px;
+font-size: 1.1rem;
+line-height: 1.6;
+color: var(--text-primary);
+background-color: var(--card-bg);
+border: 1px solid var(--border-color);
+border-radius: 16px;
+outline: none;
+resize: vertical;
+box-sizing: border-box;
+display: block;
+position: absolute;
+top: 0;
+left: 0;
+opacity: 0;
+visibility: hidden;
+font-family: 'Noto Sans JP', sans-serif;
+transition: opacity 0.3s ease-out, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#jptext.ready {
+opacity: 1;
+visibility: visible;
+position: relative;
+z-index: 5;
+}
+
+#jptext:focus {
+border-color: var(--accent-main);
+box-shadow: 0 0 0 2px rgba(83, 155, 245, 0.2);
+}
+
+/* WORKSHOP REGEX FILTERS */
+.workshop-filter-bar {
+    border-top: 1px solid var(--border-color);
+    padding-top: 12px;
+}
+
+.filter-bar-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.filter-add-btn {
+    background: transparent;
+    border: 1px dashed var(--border-color);
+    color: var(--text-muted);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.filter-add-btn:hover {
+    color: var(--accent-main);
+    border-color: var(--accent-main);
+}
+
+.filter-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.filter-chip {
+    display: flex;
+    align-items: stretch;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.filter-chip:hover {
+    border-color: var(--accent-main);
+}
+
+.filter-apply-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    padding: 5px 10px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.filter-apply-btn:hover {
+    color: var(--accent-main);
+}
+
+.filter-icon-btn {
+    background: transparent;
+    border: none;
+    border-left: 1px solid var(--border-color);
+    color: var(--text-muted);
+    padding: 0 7px;
+    font-size: 0.7rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.filter-icon-btn:hover {
+    color: var(--accent-main);
+}
+
+.filter-icon-btn.filter-del-btn:hover {
+    color: var(--accent-red);
+}
+
+/* Separates the built-ins from the user's own saved filters */
+.filter-chip-divider {
+    width: 1px;
+    align-self: stretch;
+    min-height: 20px;
+    background-color: var(--border-color);
+    margin: 0 4px;
+}
+
+.filter-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 12px;
+}
+
+.filter-editor-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 120px;
+    min-width: 0;
+}
+
+.filter-field-wide { flex: 2 1 200px; }
+.filter-field-narrow { flex: 0 0 70px; }
+
+.filter-field span {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+}
+
+.filter-field input {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-family: ui-monospace, 'Consolas', monospace;
+    outline: none;
+    width: 100%;
+}
+
+.filter-field input:focus {
+    border-color: var(--accent-main);
+}
+
+.filter-editor-error {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--accent-red);
+    min-height: 14px;
+}
+
+.filter-editor-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+.filter-cancel-btn,
+.filter-save-btn {
+    border: none;
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.filter-cancel-btn {
+    background-color: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+}
+
+.filter-cancel-btn:hover {
+    color: var(--text-primary);
+}
+
+.filter-save-btn {
+    background-color: var(--accent-main);
+    color: var(--bg-color);
+}
+
+.filter-save-btn:hover {
+    background-color: var(--accent-hover);
+}
+
+.filter-status-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.filter-undo-btn {
+    background: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+}
+
+.filter-undo-btn:hover:not(:disabled) {
+    color: var(--accent-main);
+    border-color: var(--accent-main);
+}
+
+.filter-undo-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.filter-status {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    min-height: 14px;
+}
+
+.filter-status.is-error {
+    color: var(--accent-red);
+}
+
+/* WORKSHOP FILE IMPORT */
+.workshop-drop-hint {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+    border: 2px dashed var(--accent-main);
+    border-radius: 16px;
+    background-color: var(--card-bg);
+    color: var(--accent-main);
+    font-weight: 700;
+    font-size: 0.9rem;
+    pointer-events: none;
+}
+
+#app-wrapper.drag-over .workshop-drop-hint {
+    display: flex;
+}
+
+.workshop-import-status {
+    min-height: 18px;
+    margin-top: 8px;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.workshop-import-status.is-error {
+    color: var(--accent-red);
+}
+
+#loader-overlay {
+position: absolute;
+top: 0;
+left: 0;
+width: 100%;
+height: 100%;
+display: flex;
+justify-content: center;
+align-items: center;
+z-index: 10;
+pointer-events: none;
+opacity: 1;
+visibility: visible;
+transition: opacity 0.8s ease, transform 0.8s ease, visibility 0.8s ease;
+}
+
+#loader-overlay.hidden {
+opacity: 0;
+visibility: hidden;
+transform: translateY(20px);
+}
+
+#loader-content {
+display: flex;
+flex-direction: column;
+align-items: center;
+gap: 12px;
+}
+
+.sakura-wrapper {
+    width: 100px;
+    text-align: center;
+}
+
+.sakura {
+    display: inline-block;
+    font-size: 40px;
+    animation: spin 3s linear infinite;
+    filter: drop-shadow(0 4px 10px rgba(255, 183, 197, 0.4));
+}
+
+.progress-container {
+    width: 180px;
+    height: 6px;
+    background-color: var(--nav-bg);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.progress-bar {
+    width: 0%;
+    height: 100%;
+    background-color: var(--accent-main);
+    transition: width 0.5s ease-in-out;
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.counter-container {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px;
+    width: 100%;
+}
+
+.counter-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px;
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    cursor: pointer;
+    transition: transform 0.15s ease, border-color 0.2s ease;
+}
+
+.counter-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent-main);
+}
+
+.label-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.jp-label {
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.en-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.counter-card span {
+    display: block;
+    margin-top: 4px;
+    font-size: 1.8rem;
+    font-weight: 800;
+    color: var(--accent-main);
+}
+
+/* MODAL */
+/* The results take the test area's place rather than floating over it, so this is a
+   panel in the flow now instead of a fixed overlay. */
+.modal-overlay {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+}
+
+.modal-card {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    padding: 24px;
+    width: 100%;
+    /* wider than the old dialog, since the graph lives here now */
+    max-width: 700px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.3);
+}
+
+.modal-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 1.2rem;
+    text-align: center;
+    color: var(--text-primary);
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+}
+
+.stat-box {
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.stat-value {
+    font-size: 1.2rem;
+    font-weight: 800;
+    color: var(--accent-main);
+}
+
+/* Nudged up from 0.65rem: these are the labels that say what each figure is, and at the old
+   size they were hard to read against the number above them. */
+.stat-label {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
+/* Rides alongside a stat's own figure without competing with it */
+.stat-aside {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.stat-aside:not(:empty)::before {
+    content: "·";
+    margin: 0 5px;
+}
+
+/* Three figures where the other tiles carry one, so they are set smaller than a stat value
+   and given room to breathe rather than shrinking the tile's own line height. The tile is
+   allowed to take two columns where the grid has them to give: three numbers at one column's
+   width sit closer together than the eye can separate them. */
+.script-box {
+    grid-column: span 2;
+}
+
+.script-tally {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 12px;
+}
+
+.script-part {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+}
+
+.script-count {
+    font-size: 1.05rem;
+    font-weight: 800;
+}
+
+/* The script itself, standing in for its name. Muted and small so the row reads as three
+   numbers with a mark against each rather than as six things. */
+.script-mark {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.typed-words-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.section-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.typed-words-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    /* Taller to match the larger words below, so the same run still fits without scrolling */
+    max-height: 150px;
+    overflow-y: auto;
+    padding: 4px;
+}
+
+/* Bare text: the boxes made a wall of chrome out of what is just a list of words */
+.completed-word-tag {
+    padding: 2px 0;
+    font-size: 1.05rem;
+    color: var(--text-primary);
+}
+
+.completed-word-tag:not(:last-child)::after {
+    content: "·";
+    color: var(--text-muted);
+    margin: 0 2px 0 8px;
+}
+
+.close-modal-btn {
+    background-color: var(--accent-main);
+    color: var(--bg-color);
+    border: none;
+    padding: 12px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.close-modal-btn:hover {
+    background-color: var(--accent-hover);
+}
+
+/* Attribution for a name we don't own: quieter than the note above it, since it is a legal
+   courtesy rather than something the user needs to act on. */
+.anki-attribution {
+    opacity: 0.75;
+    font-size: 0.7rem;
+}
+
+.anki-attribution a {
+    color: var(--accent-main);
+    text-decoration: none;
+}
+
+.anki-attribution a:hover {
+    text-decoration: underline;
+}
+
+/* Footer Styles
+   No fill and no rule above it: the footer sits directly on the page background so the
+   bottom of the page reads as empty space rather than as another panel. */
+.app-footer {
+    width: 100%;
+    margin-top: auto;
+    padding: 14px 20px;
+    background-color: transparent;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 10;
+}
+
+.footer-content {
+    width: 100%;
+    max-width: 1100px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.footer-left {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
+.footer-copyright {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.footer-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* Unboxed on purpose — the pill borders these used to carry were the loudest thing at the
+   bottom of the page. Padding stays so each label keeps a comfortable hit area.
+
+   Colour comes from --text-muted alone. Dimming it further looked right on the dark themes
+   and left it barely readable on the light ones, which is a contrast floor each theme has
+   already set for itself. */
+.footer-link {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-decoration: none;
+    color: var(--text-muted);
+    padding: 6px 10px;
+    border-radius: 8px;
+    transition: color 0.15s ease;
+}
+
+.footer-link:hover {
+    color: var(--accent-main);
+}
+
+.footer-link-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+
+/* MULTIPLAYER */
+.mp-lobby,
+.mp-room {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+}
+
+.mp-lobby-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+}
+
+.mp-create-btn {
+    padding: 10px 22px;
+}
+
+.mp-join-group {
+    display: flex;
+    gap: 8px;
+}
+
+.mp-join-group input {
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    width: 130px;
+    text-align: center;
+    outline: none;
+    font-family: inherit;
+}
+
+.mp-join-group input:focus {
+    border-color: var(--accent-main);
+}
+
+.mp-status {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    min-height: 16px;
+    text-align: center;
+}
+
+.mp-status.is-error {
+    color: var(--accent-red);
+}
+
+.mp-room-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.mp-code-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.mp-code-label {
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+}
+
+.mp-code {
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: 6px;
+    color: var(--accent-main);
+    cursor: pointer;
+    text-align: left;
+}
+
+.mp-room-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.mp-small-btn {
+    background: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+    padding: 5px 12px;
+    border-radius: 6px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.mp-small-btn:hover {
+    color: var(--accent-main);
+    border-color: var(--accent-main);
+}
+
+.mp-leave-btn:hover {
+    color: var(--accent-red);
+    border-color: var(--accent-red);
+}
+
+.mp-members {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* The progress bar is the row's own background rather than a separate element, so a
+   long roster stays compact */
+.mp-member {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    overflow: hidden;
+}
+
+.mp-member.is-you {
+    border-color: var(--accent-main);
+}
+
+.mp-member-bar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    background-color: var(--accent-main);
+    opacity: 0.18;
+    transition: width 0.25s ease;
+}
+
+.mp-member-name,
+.mp-member-result {
+    position: relative;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.mp-member-name {
+    color: var(--text-primary);
+}
+
+.mp-member-result {
+    color: var(--accent-main);
+    white-space: nowrap;
+}
+
+.mp-host-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--border-color);
+    padding-top: 12px;
+}
+
+.mp-host-note,
+.mp-guest-note {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.mp-start-btn {
+    padding: 9px 24px;
+}
+
+/* MULTIPLAYER RACE TRACK — sits under the navbar, on the test area's wider measure */
+.race-track {
+    margin-top: 16px;
+    width: var(--test-area-width);
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    padding: 14px 20px 6px;
+    z-index: 10;
+}
+
+/* Only the status left in here, so it sits at the start rather than being pushed to the
+   far end by a space-between that no longer has two things to separate. */
+.race-head {
+    display: flex;
+    justify-content: flex-start;
+    align-items: baseline;
+    margin-bottom: 10px;
+}
+
+.race-status {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.race-lanes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* The dashed edge is the finish line */
+.race-lane {
+    position: relative;
+    height: 74px;
+    border-bottom: 1px dashed var(--border-color);
+}
+
+.race-lane:last-child {
+    border-bottom: none;
+}
+
+.race-lane.is-you .race-name {
+    color: var(--accent-main);
+}
+
+/* left is set inline as a share of the lane less one runner's width, so a runner at
+   100% finishes flush with the line rather than overshooting it */
+/* Eased over half a second rather than snapped over an eighth of one. Positions arrive about
+   four times a second, so each new one is glided into while the next is still on its way and
+   the runner reads as travelling rather than stepping. Overshooting slightly and settling — the
+   curve's tail — is what stops a series of small moves looking like a series of small jumps. */
+.race-runner {
+    position: absolute;
+    top: 2px;
+    left: 0;
+    width: var(--race-runner-width);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    /* transform, not left: the compositor can animate it without laying the page out again on
+       every frame. will-change keeps the runner on its own layer for the length of a race so
+       the first move of each one isn't the frame that promotes it. */
+    transition: transform 0.42s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    will-change: transform;
+}
+
+.race-avatar {
+    width: var(--race-avatar-size);
+    height: var(--race-avatar-size);
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--border-color);
+    background-color: var(--card-bg);
+}
+
+.race-runner.is-finished .race-avatar {
+    border-color: var(--accent-green);
+}
+
+.race-name {
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    max-width: var(--race-runner-width);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: center;
+}
+
+.mp-limit-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.mp-limit-field span {
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+}
+
+.mp-limit-field input {
+    width: 70px;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    text-align: center;
+    outline: none;
+    font-family: inherit;
+}
+
+.mp-limit-field input:focus {
+    border-color: var(--accent-main);
+}
+
+/* MULTIPLAYER SESSION BAR — lives in PLAY while a room is open */
+.mp-session-bar {
+    border-top: 1px solid var(--border-color);
+    padding-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.mp-session-note {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    flex: 1 1 220px;
+}
+
+.mp-session-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+}
+
+.mp-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.mp-toggle input {
+    accent-color: var(--accent-main);
+    cursor: pointer;
+}
+
+.mp-end-session-btn {
+    background: transparent;
+    border: 1px solid var(--accent-red);
+    color: var(--accent-red);
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    font-family: inherit;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.mp-end-session-btn:hover {
+    background-color: var(--accent-red);
+    color: var(--bg-color);
+}
+
+/* Guests can see the host's choices but not touch them */
+.mp-locked .count-selector-group button:disabled,
+.mp-locked .count-selector-group input:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* The host's remove control on a roster row, at the right-hand end.
+
+   Visible from the outset. It was hidden until the row was hovered, on the reasoning that a
+   list of players shouldn't also be a row of dismiss buttons — but a control nobody can see
+   is a control nobody knows exists, which is exactly how it was reported. It sits quietly
+   instead: muted and outlined, brightening to red under the pointer. */
+.mp-kick-btn {
+    position: relative;
+    z-index: 1;
+    margin-left: 4px;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    color: var(--text-primary);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+/* Reported as missing twice, at three-quarter opacity in muted grey, so it gives up on being
+   discreet: full contrast, its own outline, and a red wash the moment it is pointed at. */
+.mp-member:hover .mp-kick-btn {
+    border-color: var(--text-muted);
+}
+
+.mp-kick-btn:hover,
+.mp-kick-btn:focus-visible {
+    opacity: 1;
+    color: var(--accent-red);
+    border-color: var(--accent-red);
+    background-color: rgba(229, 83, 75, 0.12);
+}
+
+/* The name takes the slack so the result and the remove button stay together on the right,
+   where the result sat on its own before the button joined it */
+.mp-member-name {
+    margin-right: auto;
+}
+
+/* A race that can't start yet. Left clickable on purpose — pressing it is how you find out
+   why — but plainly not the filled, ready button it is the rest of the time. */
+.auth-btn.is-blocked {
+    background-color: transparent;
+    border: 1px dashed var(--border-color);
+    color: var(--text-muted);
+    box-shadow: none;
+}
+
+.auth-btn.is-blocked:hover {
+    background-color: transparent;
+    border-color: var(--accent-red);
+    color: var(--accent-red);
+}
+
+/* The host's line doubles as the explanation when something is in the way */
+.mp-host-note.is-warning {
+    color: var(--accent-red);
+}
+
+.mp-confirm-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.mp-confirm-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 20px;
+    max-width: 380px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.mp-confirm-question {
+    margin: 0;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    color: var(--text-primary);
+}
+
+.mp-confirm-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+}
+
+.mp-confirm-no,
+.mp-confirm-yes {
+    border: none;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.mp-confirm-no {
+    background: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+}
+
+.mp-confirm-yes {
+    background-color: var(--accent-red);
+    color: var(--bg-color);
+}
+
+/* IN-SESSION CHROME
+   The multiplayer tab reads as selected for as long as a room is open, whichever drawer
+   is actually showing. A softer fill than .active so the two are distinguishable when
+   both apply. */
+.nav-btn.mp-session-active:not(.active) {
+    color: var(--accent-main);
+    background-color: rgba(83, 155, 245, 0.12);
+}
+
+/* The PLAY chips, once moved into the multiplayer drawer */
+.mp-options-slot:empty {
+    display: none;
+}
+
+.word-count-nav.mp-compact {
+    /* Same idea at race size: the groups keep their distance so they still read apart, the
+       chips inside them close up */
+    gap: 6px 18px;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--border-color);
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.word-count-nav.mp-compact button {
+    padding: 4px 8px;
+    font-size: 0.7rem;
+}
+
+.word-count-nav.mp-compact .custom-inline-input {
+    width: 52px;
+    padding: 4px 6px;
+    font-size: 0.7rem;
+}
+
+/* The room's board sits above everything and stays put between races */
+.mp-session .race-track {
+    margin-top: 16px;
+}
+
+/* In a session the workshop is one panel among several rather than the whole page, so it
+   takes the same centre measure as everything else.
+
+   It used to be parked in the left margin, on the reasoning that the board and drawers
+   should keep the middle. On a wide screen that put it several hundred pixels from the only
+   two things it relates to — the room's board above it and the words it is preparing — with
+   nothing in between. */
+.mp-session .zen-layout {
+    width: var(--test-area-width);
+    max-width: var(--test-area-width);
+    margin-top: 10px;
+}
+
+/* body is the flex column all of these sit in, and the workshop is last in the markup.
+   The navbar and the room's board keep the default order and so stay on top; these three
+   are pulled into place after them, which puts the text above the words it produces. */
+body.mp-session .zen-layout { order: 3; }
+body.mp-session .app-layout { order: 4; }
+body.mp-session .app-footer { order: 5; }
+
+/* Shorter than the solo editor: in a session the board is above it and the words are below,
+   and all three have to fit on screen together. */
+.mp-session #jptext,
+.mp-session #app-wrapper {
+    min-height: 200px;
+}
+
+/* Two by two rather than a single stack. Four cards down the side came out taller than the
+   editor beside them, which made the counters — not the text — decide how far down the page
+   the words started. */
+.mp-session .zen-container .counter-container {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    align-content: start;
+    gap: 8px;
+}
+
+/* RESULT GRAPH */
+.result-graph-wrap {
+    width: 100%;
+}
+
+.result-graph {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.rg-grid {
+    stroke: var(--border-color);
+    stroke-width: 1;
+}
+
+.rg-axis {
+    fill: var(--text-muted);
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.rg-line {
+    fill: none;
+    stroke: var(--accent-main);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.rg-area {
+    fill: var(--accent-main);
+    opacity: 0.12;
+    stroke: none;
+}
+
+/* Typos sit on the line at the second they happened */
+.rg-error {
+    fill: var(--accent-red);
+    stroke: var(--card-bg);
+    stroke-width: 1.5;
+}
+
+.result-graph-empty {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.result-graph-key {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
+    margin-top: 4px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.result-graph-key span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.rg-key-line {
+    width: 14px;
+    height: 2px;
+    background-color: var(--accent-main);
+    display: inline-block;
+}
+
+.rg-key-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--accent-red);
+    display: inline-block;
+}
+
+/* TYPING FOCUS — the whole header recedes while typing, leaving only the words */
+.top-navbar,
+.nav-actions,
+.nav-brand,
+.app-footer {
+    transition: opacity 0.35s ease, background-color 0.35s ease,
+                border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+body.typing-focus .top-navbar {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+/* The drawer is part of the navbar, so it recedes with it. Faded rather than hidden:
+   it keeps its space, and collapsing it would jerk the words up the page the moment
+   you started typing.
+
+   The duration is restated here so the drawer leaves in step with the tabs above it —
+   its own 0.11s is tuned to the tab-switch fade, which times out after exactly
+   FADE_MS before hiding the panel, so that value can't simply be lengthened. Scoping
+   the override to this state leaves the switch untouched. */
+body.typing-focus .nav-actions,
+body.typing-focus .nav-drawer {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.35s ease;
+}
+
+/* The brand goes with them. It used to be held at full opacity as the one fixed point on
+   the page, but it was then the only thing left lit up while you typed, which drew the eye
+   exactly where the words aren't. Faded, not collapsed, for the same reason as the drawer:
+   it keeps its space, so nothing on the page moves when typing starts. */
+body.typing-focus .nav-brand,
+body.typing-focus .app-footer {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* FADES
+   Panels are swapped through .fade-out rather than being switched on and off, so nothing
+   in the site appears or disappears abruptly. Kept short deliberately: enough to read as
+   a transition, not enough to feel like waiting. */
+.nav-drawer,
+.modal-overlay,
+.words-wrapper,
+.live-input-container,
+.typing-controls-hint,
+.race-track {
+    transition: opacity 0.11s ease;
+}
+
+.fade-out {
+    opacity: 0 !important;
+}
+
+/* The result sheds its card: same background as the test it replaces, so it reads as the
+   page changing rather than a dialog opening on top of it. */
+#result-modal .modal-card {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 8px 0 0;
+    /* Full navbar width. The five stat tiles and the graph were being squeezed into
+       700px with empty column either side, which read as a narrow dialog rather than
+       as the page's own result screen. */
+    max-width: 100%;
+}
+
+/* With the room to do it, every stat sits on one row */
+#result-modal .stats-grid {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+
+#result-modal .modal-title {
+    font-size: 0.72rem;
+    letter-spacing: 1px;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+/* ANKI FIELD MAPPING + ORDERING */
+.anki-config {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border-top: 1px solid var(--border-color);
+    padding-top: 12px;
+}
+
+.anki-field-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.anki-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 200px;
+    min-width: 0;
+}
+
+.anki-field span {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+}
+
+/* Reads as an aside on the label rather than part of the field's name */
+.anki-field-opt {
+    font-weight: 500;
+    opacity: 0.7;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.anki-field select,
+.anki-field input {
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-family: inherit;
+    outline: none;
+    width: 100%;
+}
+
+.anki-field select:focus,
+.anki-field input:focus {
+    border-color: var(--accent-main);
+}
+
+.anki-order {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.anki-order-label {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+}
+
+/* Carries a sentence now rather than the odd warning, so it needs room to read and a
+   fixed height — the panel jumping as the pointer crossed the chips was worse than the
+   blank line it leaves when the text is short. */
+.anki-order-note {
+    font-size: 0.72rem;
+    line-height: 1.45;
+    color: var(--text-muted);
+    min-height: 2.9em;
+}
+
+/* TEST HISTORY, now always shown on the profile */
+.history-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.history-pager {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.history-page-btn {
+    background: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    line-height: 1;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.history-page-btn:hover:not(:disabled) {
+    color: var(--accent-main);
+    border-color: var(--accent-main);
+}
+
+.history-page-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.history-page-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+/* Definition sizes on its own slider now rather than tracking the romaji */
+.meaning-text {
+    font-size: var(--meaning-font-size, calc(var(--sub-font-size) * 0.9));
+}
+
+/* Closes the horizontal gap between words — for a kana test, between characters */
+body.tight-spacing .words-container {
+    column-gap: 0;
+}
+
+body.tight-spacing .word-item {
+    padding-left: 0;
+    padding-right: 0;
+}
+
+/* Roomier history rows */
+.history-table th {
+    padding: 7px 10px;
+}
+
+.history-table td {
+    padding: 11px 10px;
+    font-size: 0.78rem;
+}
+
+.history-body {
+    max-height: 420px;
+}
+
+/* The saved texts, in the words' own place. A column down the middle of the test
+   area rather than a grid: these are titles to read, and a title is a line. */
+.text-picker {
+    width: 100%;
+    max-width: 620px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    max-height: 100%;
+}
+
+.text-picker-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    padding: 12px 16px;
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    color: var(--text-primary);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.text-picker-row:hover {
+    border-color: var(--accent-main);
+}
+
+/* The one already loaded, so pressing it again reads as returning to it rather
+   than as picking something new */
+.text-picker-row.is-current {
+    border-color: var(--accent-main);
+}
+
+.text-picker-name {
+    font-size: 1rem;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.text-picker-meta {
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+/* The key that presses the button, on the button. Quiet enough to read as a
+   note rather than as part of the label. */
+.btn-key {
+    margin-left: 8px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    background-color: rgba(0, 0, 0, 0.18);
+    opacity: 0.75;
+}
+
+.result-save-status {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    text-align: center;
+    min-height: 16px;
+}
+
+/* Whose material the words are. A full-width line under the rest of the footer:
+   it is a credit rather than a navigation item, so it reads as a footnote to the
+   footer instead of competing with the links above it. */
+.footer-credits {
+    flex-basis: 100%;
+    text-align: center;
+    font-size: 0.68rem;
+    line-height: 1.6;
+    color: var(--text-muted);
+    opacity: 0.75;
+}
+
+.footer-credits a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.footer-credits a:hover {
+    color: var(--accent-main);
+}
+
+/* SAVED WORKSHOP TEXTS
+   A panel under the editor rather than beside it: the list is a list, and the
+   text it belongs to is the whole width of the page above it. */
+.workshop-library {
+    width: 100%;
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.library-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.library-save-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 280px;
+    justify-content: flex-end;
+}
+
+.library-save-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 320px;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-family: inherit;
+    outline: none;
+}
+
+.library-save-row input:focus {
+    border-color: var(--accent-main);
+}
+
+.library-save-row input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.library-save-btn {
+    flex-shrink: 0;
+    background-color: var(--accent-main);
+    color: var(--bg-color);
+    border: none;
+    padding: 9px 18px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.library-save-btn:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+}
+
+.library-save-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.library-status {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    min-height: 16px;
+}
+
+.library-status.is-error {
+    color: var(--accent-red);
+}
+
+/* Scrolls once there are more than a few, so the panel can't push the editor
+   off the top of the page as the collection grows */
+.library-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.library-empty {
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+    padding: 6px 2px;
+}
+
+.library-row {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+}
+
+/* The row is the button: the whole width of it opens the text, so there is no
+   small target to find */
+.library-open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 9px 12px;
+    color: var(--text-primary);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.library-open:hover {
+    border-color: var(--accent-main);
+}
+
+.library-name {
+    font-size: 0.85rem;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.library-meta {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+/* Quiet until it is hovered or armed — a column of red crosses would be the
+   loudest thing in the panel, and deleting is not what the panel is for */
+.library-delete {
+    flex-shrink: 0;
+    min-width: 34px;
+    padding: 0 8px;
+    background: transparent;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.library-delete:hover {
+    color: var(--accent-red);
+    border-color: var(--accent-red);
+}
+
+/* Armed: it says what the next press does, so the confirmation is the button
+   itself rather than a dialog over the page */
+.library-delete.is-armed {
+    font-size: 0.65rem;
+    letter-spacing: 0.5px;
+    color: var(--bg-color);
+    background-color: var(--accent-red);
+    border-color: var(--accent-red);
+}
+
+/* KEYSTROKE SOUND — a switch and a list, on one line, because they are one
+   setting: whether, and which. The list takes the slack so the two of them
+   line up with the plain dropdowns above. */
+.sound-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sound-row select {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Square, and the height of the field beside it. Muted while it is off — the
+   crossed-out speaker is the state, and colour would be saying it twice. */
+.sound-toggle {
+    flex-shrink: 0;
+    width: 38px;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background-color: var(--nav-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.sound-toggle svg {
+    width: 17px;
+    height: 17px;
+}
+
+.sound-toggle:hover {
+    color: var(--text-primary);
+    border-color: var(--text-muted);
+}
+
+.sound-toggle.is-on {
+    color: var(--bg-color);
+    background-color: var(--accent-main);
+    border-color: var(--accent-main);
+}
+
+.sound-toggle.is-on:hover {
+    background-color: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: var(--bg-color);
+}
+
+/* ==========================================================================
+   NARROW SCREENS
+
+   Everything above this line is the desktop layout and is left exactly as it
+   was: the whole of the mobile work lives in the queries below, so a wide
+   window never reaches any of it.
+
+   Three separate questions are asked, because they are three different things:
+
+   - max-width, twice, for how much room there is. 860px is where the two-column
+     panels give up their second column; 700px is where the navbar's labels stop
+     fitting beside its icons.
+   - hover/pointer, for what is doing the pointing. A finger has no hover, so
+     anything that only appears on hover has to be shown outright, and a tap
+     target has to be a target rather than a line of text.
+
+   A narrow desktop window gets the first two and not the third, which is the
+   point of asking them separately. */
+
+/* Safari inflates text on a rotated phone unless told not to. The site sets its
+   own sizes and the CONFIG sliders set the rest, so the browser's opinion is
+   never wanted. Unscoped: it has no effect on a desktop to begin with. */
+html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+@media (max-width: 860px) {
+    /* The measure the panels use is a percentage, so it already narrows —
+       what it can't do on its own is stop the padding eating the content */
+    .top-navbar,
+    .zen-layout {
+        width: 94%;
+    }
+
+    /* Two columns of settings at 400px each are two columns of nothing */
+    .drawer-inner.grid-2 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* The sliders ask to span both columns, and a span of two in a grid with one
+       explicit column conjures the second one back — the collapse above has to
+       take the spans with it or it collapses nothing. */
+    .selector-container.full-width {
+        grid-column: span 1;
+    }
+
+    /* Picture beside stats becomes picture above stats. The fixed 165px column
+       was a third of the screen for a photograph nobody came to look at. */
+    .profile-card {
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .profile-avatar-col {
+        width: 180px;
+    }
+
+    .avatar-wrapper {
+        min-height: 200px;
+    }
+
+    /* Five tiles across won't go. auto-fit rather than a fixed count so the row
+       breaks where it has to and stays full at every width in between. */
+    #result-modal .stats-grid,
+    .stats-grid {
+        grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    }
+}
+
+@media (max-width: 700px) {
+    body {
+        /* The address bar counts against 100vh but not against 100dvh, which is
+           the difference between the footer sitting at the bottom of the screen
+           and sitting just under it. Declared after the vh version so a browser
+           without dvh keeps the old value rather than losing the rule. */
+        min-height: 100vh;
+        min-height: 100dvh;
+    }
+
+    /* NAVBAR — brand and tabs on one line while that fits, and on two when it
+       doesn't. Wrapping rather than a hamburger: six tabs is a row, not a menu,
+       and hiding them behind a control costs a tap on every single visit. */
+    .top-navbar {
+        margin-top: 12px;
+    }
+
+    .nav-content {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px 10px;
+        /* Tight, because seven 44px tabs and their gaps come to 320 of the 332 a
+           390px phone leaves inside the navbar. A tab is a thumb's width first and
+           the padding around them second. */
+        padding: 10px 8px;
+    }
+
+    /* The brand was breaking one glyph per line: it is a flex item under
+       pressure from the tabs beside it, and 単語タイプ has a break opportunity
+       between every character. It keeps its line or it gives up its space. */
+    .nav-brand {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+
+    .logo-text {
+        font-size: 1.45rem;
+    }
+
+    .nav-actions {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 2px;
+    }
+
+    /* Icons only. Every tab has one — a drawn mark, 種 for seeds, or your own
+       avatar on PROFILE — and the labels are what made the row 630px wide.
+       The button becomes a square big enough to hit with a thumb; the title
+       attribute each one already carries is what names it now.
+
+       Scoped to the tab row rather than to .nav-btn, which the seed drawer's
+       Create Seed button also wears — it is a button with a label and nothing
+       else, so hiding its span would leave an empty pill. */
+    .nav-actions .nav-btn > span:not(.kanji-seed-icon) {
+        display: none;
+    }
+
+    .nav-actions .nav-btn {
+        justify-content: center;
+        min-width: 44px;
+        padding: 10px;
+    }
+
+    .nav-actions .nav-btn svg {
+        width: 18px;
+        height: 18px;
+    }
+
+    .kanji-seed-icon {
+        font-size: 1.15rem;
+    }
+
+    /* A rule between things that are no longer in a row together */
+    .nav-divider {
+        display: none;
+    }
+
+    /* DRAWERS */
+    .nav-drawer {
+        padding: 12px;
+    }
+
+    /* A group of chips is a row that couldn't break, so the last chips in the
+       longer groups (custom, N1) were simply off the side of the screen */
+    .count-selector-group {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    /* The groups keep more room between them than the chips do, same as at full width —
+       it is the only thing left saying where one group ends — but less of it, since there
+       is less of it to give */
+    .word-count-nav {
+        gap: 12px 18px;
+    }
+
+    /* TEST AREA */
+    .toggles-row {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px 18px;
+    }
+
+    /* Two lines of hint above the words is two lines the words don't get */
+    .typing-controls-hint {
+        font-size: 0.68rem;
+        text-align: center;
+        line-height: 1.4;
+    }
+
+    /* The box comes up to meet the words. What the screen has to hold while the
+       keyboard is up is the whole run of words plus this, and every gap between
+       them is height that comes off the top row. */
+    .app-layout {
+        gap: 10px;
+        margin-top: 4px;
+    }
+
+    .words-wrapper {
+        margin-top: 4px;
+    }
+
+    .live-input-container {
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+
+    /* RESULTS */
+    #result-modal .stats-grid,
+    .stats-grid {
+        grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+        gap: 8px;
+    }
+
+    /* A whole row at this width rather than two of however many columns are left, which on
+       the narrowest screens is a track the grid hasn't got and so a tile hanging off the
+       side of the card */
+    .script-box {
+        grid-column: 1 / -1;
+    }
+
+    .modal-card {
+        padding: 16px;
+    }
+
+    .result-actions {
+        flex-direction: column;
+    }
+
+    /* MULTIPLAYER — the lobby's three controls stack, each full width, rather
+       than wrapping into an uneven two-and-one */
+    .mp-lobby-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .mp-limit-field input,
+    .mp-join-group,
+    .mp-join-group input,
+    .mp-create-btn {
+        width: 100%;
+    }
+
+    .mp-room-head,
+    .mp-host-bar,
+    .mp-session-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .mp-room-actions {
+        display: flex;
+        gap: 8px;
+    }
+
+    .mp-room-actions .mp-small-btn {
+        flex: 1;
+    }
+
+    /* The race board keeps its shape, at the size a phone can hold: shorter
+       lanes and smaller runners. The runner's travel is measured off the lane
+       at run time, so both follow from the variables without any arithmetic
+       here needing to agree with the arithmetic in the page. */
+    :root {
+        --race-runner-width: 46px;
+        --race-avatar-size: 32px;
+    }
+
+    .race-track {
+        padding: 10px 12px 4px;
+    }
+
+    .race-lane {
+        height: 54px;
+    }
+
+    /* WORKSHOP */
+    #jptext,
+    #app-wrapper {
+        min-height: 240px;
+    }
+
+    .workshop-actions {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+
+    .workshop-send-btn {
+        width: 100%;
+    }
+
+    /* The counters were a row of four across a screen that fits two */
+    .zen-container .counter-container {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .filter-editor-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* PROFILE */
+    .history-head {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .avatar-picker-grid {
+        grid-template-columns: repeat(4, 1fr);
+    }
+
+    /* Wider than the screen by design — it scrolls inside its own panel — but
+       the panel has to be told not to hand that width to the page */
+    .history-panel,
+    .history-body {
+        max-width: 100%;
+    }
+
+    /* SEED */
+    .seed-controls-group {
+        width: 100%;
+    }
+
+    .seed-load-wrapper {
+        flex: 1;
+    }
+
+    .seed-load-wrapper input {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .seed-hint {
+        max-width: 100%;
+        text-align: center;
+    }
+
+    /* FOOTER */
+    .app-footer {
+        padding: 12px;
+    }
+
+    .footer-content {
+        justify-content: center;
+        text-align: center;
+        gap: 8px;
+    }
+
+    .footer-left {
+        justify-content: center;
+    }
+}
+
+/* The field a phone's keyboard types into. Out of the document entirely unless
+   the pointer is a finger — on a desktop it must not exist to be clicked into,
+   because the key handler ignores anything typed while an input holds the focus
+   and typing would appear to stop working for no visible reason. */
+.mobile-typing-input {
+    display: none;
+}
+
+/* Touch devices, at any width. These are about the pointer rather than the
+   room: a finger can't hover, and it can't hit a 14px line of text. */
+@media (hover: none) and (pointer: coarse) {
+    .live-input-box-wrapper {
+        position: relative;
+    }
+
+    /* Laid over the box that says "Type active word...", so tapping the invitation
+       is what raises the keyboard — no scripted focus, which is the part iOS is
+       particular about. Invisible rather than absent: the box underneath goes on
+       showing what has been typed, and this only has to catch the tap and hold
+       the caret. */
+    .mobile-typing-input {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        margin: 0;
+        border: none;
+        border-radius: 12px;
+        background: transparent;
+        color: transparent;
+        caret-color: transparent;
+        outline: none;
+        opacity: 0;
+        font-family: inherit;
+    }
+
+    /* With the box turned off in CONFIG there is nothing to lie over: the wrapper
+       collapses and the field would be a dead 46px sitting on top of whatever is
+       underneath it. It keeps a size, because iOS will not raise a keyboard for a
+       field with none, and stops taking taps, because the only thing left to tap
+       there belongs to the row below. TAP TO TYPE focuses it directly. */
+    .live-input-box.hidden + .mobile-typing-input {
+        min-height: 46px;
+        pointer-events: none;
+    }
+
+    /* The hints become controls here, so they have to look like something to press
+       and be big enough to press. Still quiet — they sit under the words and the
+       words are what you are meant to be looking at. */
+    .hint-action {
+        font: inherit;
+        font-weight: 700;
+        letter-spacing: inherit;
+        color: var(--accent-main);
+        background: transparent;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 7px 12px;
+        cursor: pointer;
+        touch-action: manipulation;
+    }
+
+    .typing-controls-hint {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+    }
+
+    /* iOS zooms the page in whenever a focused field's text is under 16px, and
+       never zooms back out. Every field the site asks you to type into gets the
+       floor; the chips and readings keep their own sizes. */
+    input,
+    select,
+    textarea {
+        font-size: 16px;
+    }
+
+    /* No hover to reveal them, so they are simply there. Both sit on top of a
+       picture and are dark on light, which is why they can be shown at rest
+       without reading as a second control competing with the image. */
+    .avatar-overlay {
+        opacity: 1;
+        background: rgba(0, 0, 0, 0.35);
+    }
+
+    .avatar-delete-btn {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    /* A tap that lands slightly twice is a double-tap, and a double-tap is a
+       zoom. The words take taps to reveal a meaning and the chips take taps to
+       change a setting; neither wants to be a zoom gesture. */
+    .word-item,
+    .nav-btn,
+    .mode-btn,
+    .source-btn,
+    .count-btn,
+    .time-btn,
+    .kana-count-btn,
+    .kana-filter-btn,
+    .tango-level-btn {
+        touch-action: manipulation;
+    }
+}
+
+
+/* ==========================================================================
+   Kotoba Lab fork — ported base components
+   ========================================================================== */
+
+.font-jp,
+.font-jp-sans {
+  font-family: var(--font-jp-family);
+}
+
+/* ---------- layout ---------- */
+
+.kl-shell {
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+  padding-inline: 20px;
+}
+
+@media (min-width: 640px) {
+  .kl-shell {
+    padding-inline: 32px;
+  }
+}
+
+.kl-panel {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 220ms ease;
+}
+
+/* In-session correct streak: the result panel warms a little more with each clean answer. */
+.kl-panel.kl-panel-glow {
+  border-color: color-mix(in srgb, var(--good) 30%, var(--line));
+  background: color-mix(in srgb, var(--good) 3%, var(--surface));
+  box-shadow: 0 0 26px -18px color-mix(in srgb, var(--good) 80%, transparent);
+}
+
+.kl-panel.kl-panel-glow[data-streak="2"] {
+  border-color: color-mix(in srgb, var(--good) 38%, var(--line));
+  background: color-mix(in srgb, var(--good) 4%, var(--surface));
+}
+
+.kl-panel.kl-panel-glow[data-streak="3"] {
+  border-color: color-mix(in srgb, var(--good) 46%, var(--line));
+  background: color-mix(in srgb, var(--good) 5%, var(--surface));
+  box-shadow: 0 0 30px -16px color-mix(in srgb, var(--good) 90%, transparent);
+}
+
+.kl-panel.kl-panel-glow[data-streak="4"] {
+  border-color: color-mix(in srgb, var(--good) 54%, var(--line));
+  background: color-mix(in srgb, var(--good) 6%, var(--surface));
+  box-shadow: 0 0 34px -14px color-mix(in srgb, var(--good) 100%, transparent);
+}
+
+.kl-panel.kl-panel-glow[data-streak="5"] {
+  border-color: color-mix(in srgb, var(--good) 62%, var(--line));
+  background: color-mix(in srgb, var(--good) 7%, var(--surface));
+  box-shadow: 0 0 38px -12px color-mix(in srgb, var(--good) 100%, transparent);
+}
+
+.kl-label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.tone-again {
+  color: var(--bad);
+}
+
+.tone-hard {
+  color: var(--warn);
+}
+
+.tone-good {
+  color: var(--good);
+}
+
+.tone-easy {
+  color: var(--info);
+}
+
+/* ---------- buttons ---------- */
+
+.kl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 80ms ease;
+}
+
+.kl-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.kl-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.kl-btn-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.kl-btn-primary .kl-kbd {
+  border-color: color-mix(in srgb, var(--accent-ink) 32%, transparent);
+  background: color-mix(in srgb, var(--accent-ink) 16%, transparent);
+  color: var(--accent-ink);
+}
+
+.kl-btn-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.kl-btn-lg {
+  padding: 0.72rem 1.15rem;
+  border-radius: 10px;
+  font-size: 0.95rem;
+}
+
+/* Mistake-book verdict buttons: solid green Good / solid red Again. */
+.kl-btn-good,
+.kl-btn-again {
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.kl-btn-good {
+  background: var(--good-solid);
+  color: var(--good-ink);
+}
+
+.kl-btn-again {
+  background: var(--bad-solid);
+  color: var(--bad-ink);
+}
+
+.kl-btn-good[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--good);
+}
+
+.kl-btn-again[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--bad);
+}
+
+/* A chosen row in the mistake book reads as picked even without the button ring. */
+.kl-mistake-selected {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* Checked-only row in the bulk-selection pass, before a verdict is assigned. */
+.kl-mistake-checked {
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.kl-check {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.kl-check:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.kl-bulk-bar {
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  padding: 0.25rem 0.35rem;
+}
+
+.kl-notice {
+  border: 1px solid color-mix(in srgb, var(--good) 35%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--good) 8%, var(--surface));
+  padding: 0.75rem 1rem;
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.kl-btn.kl-btn-good:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--good-solid) 84%, black);
+  color: var(--good-ink);
+}
+
+.kl-btn.kl-btn-again:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bad-solid) 84%, black);
+  color: var(--bad-ink);
+}
+
+@media (hover: hover) {
+  .kl-btn:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+
+  .kl-btn-primary:hover:not(:disabled) {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+  }
+
+  .kl-btn-ghost:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+
+.kl-nav-btn {
+  padding: 0.4rem 0.7rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.kl-nav-btn[aria-current="page"] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.kl-nav-btn.kl-tab {
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+@media (hover: hover) {
+  .kl-nav-btn:hover {
+    color: var(--text);
+  }
+
+  .kl-nav-btn[aria-current="page"]:hover {
+    background: var(--surface-2);
+  }
+}
+
+/* ---------- form controls ---------- */
+
+.kl-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.kl-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.7rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 550;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.kl-seg-btn[aria-pressed="true"] {
+  background: var(--active-bg);
+  color: var(--active-ink);
+}
+
+.kl-seg-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.kl-seg-count {
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+@media (hover: hover) {
+  .kl-seg-btn:hover:not(:disabled):not([aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+    color: var(--text);
+  }
+}
+
+.kl-select {
+  width: 100%;
+  appearance: none;
+  padding: 0.55rem 2.25rem 0.55rem 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background-color: var(--surface);
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 16px;
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.kl-select:focus,
+.kl-search:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.kl-input {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-jp-family);
+  font-size: min(var(--reading-size, 2rem), 10vw);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  caret-color: var(--accent);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.kl-input::placeholder {
+  color: var(--faint);
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.kl-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.kl-input[data-state="correct"] {
+  border-color: var(--good);
+  background: var(--good-soft);
+  box-shadow: none;
+}
+
+.kl-input[data-state="wrong"] {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+  box-shadow: none;
+}
+
+/* Sentence readings are long; the input shares the reading size, with a calmer rhythm. */
+.kl-input.kl-input-sentence {
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+}
+
+/* ---------- config sliders ---------- */
+
+.kl-slider {
+  display: block;
+  width: 100%;
+  height: 1.25rem;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.kl-slider::-webkit-slider-runnable-track {
+  height: 0.375rem;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--slider-fill) 0 var(--pct, 0%),
+    color-mix(in srgb, var(--text) 14%, var(--surface-2)) var(--pct, 0%) 100%
+  );
+}
+
+.kl-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: -0.3125rem;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--slider-fill);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.kl-slider::-moz-range-track {
+  height: 0.375rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 14%, var(--surface-2));
+}
+
+.kl-slider::-moz-range-progress {
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--slider-fill);
+}
+
+.kl-slider::-moz-range-thumb {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--slider-fill);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.kl-slider:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 999px;
+}
+
+/* ---------- typing card text + card grid ---------- */
+
+.kl-prompt {
+  font-size: min(var(--prompt-size, 3.75rem), 22vw);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.kl-sentence-prompt {
+  font-size: clamp(1.45rem, 4vw, 2.75rem);
+  line-height: 1.95;
+  overflow-wrap: anywhere;
+}
+
+.kl-typing-reading {
+  font-size: min(var(--reading-size, 2rem), 12vw);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.kl-meaning {
+  font-size: min(var(--meaning-size, 1rem), 6vw);
+  overflow-wrap: anywhere;
+}
+
+.kl-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4rem, 1fr));
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-card-grid-panel {
+  max-height: 12rem;
+  overflow-y: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.kl-card-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem;
+  min-width: 0;
+  min-height: 2.05rem;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.2;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.kl-tile-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kl-tile-mark {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.kl-card-tile[data-state="pending"] {
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+}
+
+.kl-card-tile[data-state="active"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.kl-card-tile[data-state="active-review"] {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 28%, transparent);
+}
+
+.kl-card-tile[data-state="active-review"] .kl-tile-mark,
+.kl-card-tile[data-state="review"] .kl-tile-mark {
+  color: var(--warn);
+}
+
+.kl-card-tile[data-state="review"] {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+  color: var(--text);
+}
+
+.kl-card-tile[data-state="correct"] {
+  border-color: color-mix(in srgb, var(--good) 36%, var(--line));
+  background: var(--good-soft);
+  color: var(--text);
+}
+
+.kl-card-tile[data-state="correct"] .kl-tile-mark,
+.kl-card-tile[data-state="review-cleared"] .kl-tile-mark {
+  color: var(--good);
+}
+
+.kl-card-tile[data-state="review-cleared"] {
+  border-color: color-mix(in srgb, var(--good) 46%, var(--line));
+  background: color-mix(in srgb, var(--good) 14%, var(--surface));
+  color: var(--text);
+}
+
+.kl-search {
+  width: 100%;
+  padding: 0.55rem 0.75rem 0.55rem 2.3rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.kl-search::placeholder {
+  color: var(--faint);
+}
+
+.kl-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.4rem;
+  height: 1.4rem;
+  padding: 0 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* ---------- session chrome ---------- */
+
+.kl-progress {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.kl-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 200ms ease;
+}
+
+/* Faint notch where the retry round begins once the missed cards are known. */
+.kl-progress-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  pointer-events: none;
+}
+
+.kl-alert {
+  border: 1px solid color-mix(in srgb, var(--bad) 38%, var(--line));
+  border-radius: 10px;
+  background: var(--bad-soft);
+  padding: 0.75rem 1rem;
+  color: var(--bad);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* ---------- rating ---------- */
+
+.rating-card {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  will-change: transform;
+}
+
+.rating-card:active {
+  cursor: grabbing;
+}
+
+.kl-rating-btn {
+  --tone: var(--muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: 4.25rem;
+  padding: 0.65rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    transform 80ms ease;
+}
+
+.kl-rating-btn[data-tone="again"] {
+  --tone: var(--bad);
+}
+
+.kl-rating-btn[data-tone="hard"] {
+  --tone: var(--warn);
+}
+
+.kl-rating-btn[data-tone="good"] {
+  --tone: var(--good);
+}
+
+.kl-rating-btn[data-tone="easy"] {
+  --tone: var(--info);
+}
+
+.kl-rating-btn[data-suggested="true"] {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, var(--surface));
+}
+
+.kl-rating-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.kl-rating-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .kl-rating-btn:hover:not(:disabled) {
+    border-color: var(--tone);
+  }
+}
+
+/* ---------- sentence mode + wrong-answer reveal ---------- */
+
+.kl-sentence rt {
+  font-size: 0.46em;
+  font-weight: 550;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.kl-target {
+  border-radius: 0.18em;
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 -0.12em 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  padding: 0 0.08em;
+}
+
+.kl-reveal {
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+  padding: 0.9rem 1.05rem;
+}
+
+.kl-reveal-title {
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--warn);
+}
+
+.kl-reveal dt {
+  font-size: 0.72rem;
+  font-weight: 550;
+  color: var(--faint);
+}
+
+.kl-reveal dd {
+  margin-top: 0.1rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.kl-howto {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font-size: 0.85em;
+  letter-spacing: 0.01em;
+}
+
+/* ---------- mistake book: Jisho links + rating modal ---------- */
+
+.kl-jisho-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.18em;
+  transition:
+    color 140ms ease,
+    text-decoration-color 140ms ease;
+}
+
+@media (hover: hover) {
+  .kl-jisho-link:hover {
+    color: var(--accent);
+    text-decoration-color: var(--accent);
+  }
+}
+
+.kl-jisho-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.kl-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: color-mix(in srgb, #171410 52%, transparent);
+  backdrop-filter: blur(3px);
+  animation: kl-in 140ms ease both;
+}
+
+.kl-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(42rem, 100%);
+  max-height: min(86vh, 44rem);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow:
+    0 24px 60px -18px rgba(0, 0, 0, 0.5),
+    0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent);
+  animation: kl-in 160ms ease both;
+}
+
+.kl-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
+}
+
+@media (max-width: 640px) {
+  .kl-modal-backdrop {
+    align-items: flex-end;
+    padding: 0.5rem;
+  }
+
+  .kl-modal {
+    width: 100%;
+    max-height: 88vh;
+  }
+}
+
+/* ---------- focus + motion ---------- */
+
+.kl-btn:focus-visible,
+.kl-nav-btn:focus-visible,
+.kl-seg-btn:focus-visible,
+.kl-rating-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes kl-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-in {
+  animation: kl-in 160ms ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* ==========================================================================
+   Kotoba Lab fork — variables, shell, and view styles
+   Appended to TangoType's style.css. TangoType theme variables stay intact;
+   the --kl aliases below map them onto the names the fork markup expects.
+   ========================================================================== */
+
+:root {
+    --bg: var(--bg-color);
+    --surface: var(--card-bg);
+    --surface-2: color-mix(in srgb, var(--card-bg) 80%, var(--text-primary));
+    --line: var(--border-color);
+    --line-strong: color-mix(in srgb, var(--border-color) 62%, var(--text-muted));
+    --text: var(--text-primary);
+    --muted: var(--text-muted);
+    --faint: color-mix(in srgb, var(--text-muted) 80%, transparent);
+    --accent: var(--accent-main);
+    --accent-hover: var(--accent-hover);
+    --accent-soft: color-mix(in srgb, var(--accent-main) 17%, transparent);
+    --accent-ink: var(--bg-color);
+    --good: var(--accent-green);
+    --good-solid: color-mix(in srgb, var(--accent-green) 82%, #000);
+    --good-ink: #ffffff;
+    --good-soft: color-mix(in srgb, var(--accent-green) 15%, transparent);
+    --bad: var(--accent-red);
+    --bad-solid: color-mix(in srgb, var(--accent-red) 84%, #000);
+    --bad-ink: #ffffff;
+    --bad-soft: color-mix(in srgb, var(--accent-red) 14%, transparent);
+    --warn: #d29922;
+    --info: var(--accent-main);
+    --active-bg: var(--accent-main);
+    --active-ink: var(--bg-color);
+    --slider-fill: var(--accent-main);
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%238b949e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --prompt-size: var(--kanji-font-size);
+    --reading-size: var(--sub-font-size);
+    --meaning-size: var(--meaning-font-size, 0.9rem);
+    --font-jp-family: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif;
+}
+
+[data-theme="solarized-light"],
+[data-theme="github-light"],
+[data-theme="manga-print"] {
+    --warn: #8a5a12;
+    --line-strong: color-mix(in srgb, var(--border-color) 55%, var(--text-primary));
+}
+
+.font-jp,
+.font-jp-sans {
+    font-family: var(--font-jp-family);
+}
+
+/* ---------- base / shell ---------- */
+
+button,
+select,
+input,
+textarea {
+    font-family: inherit;
+}
+
+.kl-main {
+    flex: 1 0 auto;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.kl-view [hidden] {
+    display: none !important;
+}
+
+.kl-btn svg,
+.kl-icon {
+    flex-shrink: 0;
+    vertical-align: middle;
+}
+
+.kl-strong {
+    font-weight: 650;
+}
+
+.kl-tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+.kl-weight-medium {
+    font-weight: 550;
+}
+
+.kl-shrink-0 {
+    flex-shrink: 0;
+}
+
+.kl-text-good,
+.kl-tone-good {
+    color: var(--good);
+}
+
+.kl-text-bad,
+.kl-tone-bad {
+    color: var(--bad);
+}
+
+.kl-text-warn {
+    color: var(--warn);
+}
+
+.kl-text-faint,
+.kl-tone-faint {
+    color: var(--faint);
+}
+
+.kl-inline-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.kl-grid-full {
+    grid-column: 1 / -1;
+}
+
+.kl-hint {
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+/* ---------- top navbar (Kotoba Lab shell) ---------- */
+
+.nav-brand {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+}
+
+.nav-brand:disabled {
+    cursor: default;
+}
+
+.logo-text {
+    font-size: 1.2rem;
+    line-height: 1;
+}
+
+.nav-btn {
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.nav-btn:disabled {
+    cursor: default;
+}
+
+.nav-btn:focus-visible,
+.nav-brand:focus-visible {
+    outline: 2px solid var(--accent-main);
+    outline-offset: 2px;
+}
+
+.app-footer p {
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+/* ---------- buttons (extensions) ---------- */
+
+.kl-btn-sm {
+    padding: 0.42rem 0.7rem;
+    border-radius: 8px;
+    font-size: 0.82rem;
+}
+
+.kl-btn-xs {
+    gap: 0.3rem;
+    padding: 0.32rem 0.55rem;
+    border-radius: 8px;
+    font-size: 0.78rem;
+}
+
+.kl-btn-block {
+    width: 100%;
+}
+
+.kl-btn-icon,
+.kl-icon-btn {
+    width: 2.15rem;
+    height: 2.15rem;
+    min-width: 2.15rem;
+    padding: 0;
+    flex-shrink: 0;
+}
+
+.kl-btn-icon.kl-btn-icon,
+.kl-icon-btn.kl-btn-ghost {
+    color: var(--muted);
+}
+
+.kl-deck-reload {
+    width: 2.4rem;
+    height: 2.4rem;
+    min-width: 2.4rem;
+}
+
+.kl-seg-btn.is-active {
+    background: var(--active-bg);
+    color: var(--active-ink);
+}
+
+.kl-btn:focus-visible,
+.kl-seg-btn:focus-visible,
+.kl-select:focus-visible,
+.kl-search:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@keyframes kl-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.animate-spin {
+    animation: kl-spin 900ms linear infinite;
+}
+
+/* ---------- shared view chrome ---------- */
+
+.kl-view {
+    width: 100%;
+    padding: 26px 0 20px;
+    animation: kl-in 180ms ease both;
+}
+
+.kl-view-shell {
+    max-width: 1040px;
+}
+
+.kl-view-header {
+    margin: 4px 0 22px;
+}
+
+.kl-view-header-wide {
+    max-width: 760px;
+}
+
+.kl-view-eyebrow,
+.kl-eyebrow {
+    margin-bottom: 0.35rem;
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent-main);
+}
+
+.kl-view-title,
+.kl-title {
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: clamp(1.6rem, 3.2vw, 2.15rem);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.kl-view-lead,
+.kl-lede {
+    max-width: 66ch;
+    margin-top: 0.5rem;
+    font-size: 0.92rem;
+    line-height: 1.6;
+    color: var(--muted);
+}
+
+.kl-panel-pad {
+    padding: 1.15rem 1.25rem 1.25rem;
+}
+
+.kl-page {
+    width: 100%;
+    padding: 20px 0 10px;
+}
+
+.kl-narrow {
+    max-width: 780px;
+    margin-inline: auto;
+}
+
+.kl-head {
+    margin-bottom: 1.15rem;
+}
+
+.kl-stack-lg {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+/* ==========================================================================
+   TYPE
+   ========================================================================== */
+
+.kl-type-inner {
+    max-width: 780px;
+    margin-inline: auto;
+}
+
+.kl-type-panel {
+    padding: 1.35rem 1.5rem 1.5rem;
+}
+
+.kl-type-panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.9rem;
+    flex-wrap: wrap;
+    padding-bottom: 1.05rem;
+    margin-bottom: 1.15rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.kl-type-deck {
+    min-width: 0;
+}
+
+.kl-type-deck-kind {
+    font-size: 0.68rem;
+    font-weight: 650;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.kl-type-deck-name {
+    margin-top: 0.15rem;
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.kl-type-status {
+    margin-top: 0.3rem;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.kl-type-form {
+    display: flex;
+    flex-direction: column;
+}
+
+.kl-type-form > .kl-type-label {
+    margin-top: 0.95rem;
+    margin-bottom: 0.35rem;
+}
+
+.kl-type-form > .kl-type-label:first-child {
+    margin-top: 0;
+}
+
+.kl-type-label {
+    cursor: default;
+}
+
+.kl-type-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+}
+
+.kl-type-seg {
+    align-self: flex-start;
+}
+
+.kl-type-empty {
+    margin-top: 0.9rem;
+    padding: 0.65rem 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface-2);
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.kl-type-error {
+    margin-top: 0.9rem;
+}
+
+.kl-type-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-top: 1.3rem;
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--line);
+}
+
+.kl-type-footer-hint {
+    flex: 1 1 280px;
+    max-width: 54ch;
+    font-size: 0.78rem;
+    line-height: 1.7;
+    color: var(--muted);
+}
+
+.kl-type-start {
+    flex-shrink: 0;
+    min-width: 220px;
+}
+
+.kl-type-under {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    margin-top: 0.9rem;
+    padding: 0 0.2rem;
+}
+
+.kl-type-under-note {
+    font-size: 0.76rem;
+    line-height: 1.5;
+    color: var(--faint);
+}
+
+.kl-type-under-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.15rem;
+}
+
+.kl-type-alert {
+    border: 1px solid color-mix(in srgb, var(--bad) 36%, var(--line));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bad) 8%, var(--surface));
+    padding: 0.95rem 1.05rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.kl-type-alert-title {
+    font-size: 0.92rem;
+    font-weight: 650;
+    color: var(--bad);
+}
+
+.kl-type-alert-body {
+    font-size: 0.84rem;
+    line-height: 1.55;
+    color: var(--text-primary);
+}
+
+.kl-type-alert-detail {
+    font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.kl-type-alert-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.45rem;
+}
+
+/* ==========================================================================
+   CONFIG
+   ========================================================================== */
+
+.kl-config-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 1.1rem;
+    align-items: start;
+}
+
+.kl-config-main {
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+    min-width: 0;
+}
+
+.kl-config-aside {
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+    min-width: 0;
+    position: sticky;
+    top: 16px;
+}
+
+.kl-config-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.95rem;
+    padding: 1.2rem 1.35rem 1.3rem;
+    min-width: 0;
+}
+
+.kl-config-panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.kl-config-panel-title {
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-primary);
+}
+
+.kl-config-panel-sub {
+    margin-top: 0.2rem;
+    max-width: 52ch;
+}
+
+.kl-config-sliders {
+    display: flex;
+    flex-direction: column;
+    gap: 1.05rem;
+}
+
+.kl-config-slider-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.kl-slider-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    margin-bottom: 0.25rem;
+}
+
+.kl-config-control-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.kl-slider-value {
+    font-size: 0.8rem;
+    font-weight: 650;
+    color: var(--accent-main);
+    white-space: nowrap;
+}
+
+.kl-config-rows {
+    display: flex;
+    flex-direction: column;
+}
+
+.kl-config-rows > .kl-config-label {
+    margin-top: 0.95rem;
+    margin-bottom: 0.35rem;
+}
+
+.kl-config-rows > .kl-config-label:first-child {
+    margin-top: 0;
+}
+
+.kl-config-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+    min-width: 0;
+}
+
+.kl-config-inline-note {
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.kl-config-seg {
+    align-self: flex-start;
+}
+
+.kl-config-sound-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.kl-config-sound-select {
+    flex: 1 1 160px;
+    min-width: 0;
+}
+
+.kl-config-preview {
+    min-width: 0;
+}
+
+.kl-config-preview-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    min-height: 190px;
+    padding: 1.5rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bg) 55%, var(--surface));
+    text-align: center;
+}
+
+.kl-config-preview-prompt {
+    color: var(--text-primary);
+    font-weight: 700;
+}
+
+.kl-config-preview-reading {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.kl-config-preview-meaning {
+    color: var(--accent-main);
+    line-height: 1.4;
+}
+
+.kl-config-preview-note {
+    margin-top: -0.1rem;
+}
+
+/* ==========================================================================
+   ANKI
+   ========================================================================== */
+
+.kl-anki-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 290px;
+    gap: 1.1rem;
+    align-items: start;
+    margin-bottom: 1.1rem;
+}
+
+.kl-anki-aside {
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+    min-width: 0;
+}
+
+.kl-anki-form {
+    margin-top: -0.15rem;
+}
+
+.kl-deck-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.kl-deck-select {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.kl-deck-reload {
+    flex-shrink: 0;
+}
+
+.kl-anki-seg {
+    align-self: flex-start;
+}
+
+.kl-connection-status {
+    margin-top: 0.1rem;
+}
+
+.kl-anki-offline {
+    margin-top: 0.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.kl-anki-offline-title {
+    font-size: 0.9rem;
+    font-weight: 650;
+    color: var(--bad);
+}
+
+.kl-anki-offline-body {
+    font-size: 0.83rem;
+    line-height: 1.55;
+    color: var(--text-primary);
+}
+
+.kl-anki-offline-detail {
+    font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+    font-size: 0.74rem;
+    line-height: 1.5;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.kl-anki-empty {
+    margin-top: 0.2rem;
+}
+
+.kl-desk-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.kl-desk-stat {
+    padding: 0.65rem 0.4rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--bg) 45%, var(--surface));
+    text-align: center;
+}
+
+.kl-desk-value {
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 1.35rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--text-primary);
+}
+
+.kl-desk-label {
+    margin-top: 0.2rem;
+    font-size: 0.69rem;
+    color: var(--muted);
+}
+
+.kl-desk-note {
+    margin-top: 0;
+}
+
+.kl-desk-btn {
+    margin-top: 0.1rem;
+}
+
+.kl-anki-mapping {
+    gap: 0.55rem;
+}
+
+.kl-anki-mapping-lead {
+    font-size: 0.84rem;
+    line-height: 1.55;
+    color: var(--muted);
+    max-width: 90ch;
+}
+
+.kl-anki-mapping-body {
+    margin-top: 0.35rem;
+}
+
+.kl-mapping-note {
+    font-size: 0.85rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.kl-mapping-loading {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.kl-model-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.kl-model-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bg) 35%, var(--surface));
+    min-width: 0;
+}
+
+.kl-model-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.kl-model-heading {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.6rem;
+    min-width: 0;
+}
+
+.kl-model-name {
+    font-size: 0.95rem;
+    font-weight: 650;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.kl-model-meta {
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.kl-mapping-grid {
+    display: grid;
+    gap: 0.65rem;
+}
+
+.kl-mapping-grid-word {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.kl-mapping-grid-sentence {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.kl-mapping-field {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.kl-mapping-label {
+    margin-bottom: 0.3rem;
+}
+
+.kl-mapping-select {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+    font-size: 0.8rem;
+}
+
+.kl-sample-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.kl-word-sample {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.5rem;
+    padding: 0.42rem 0.6rem;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--surface) 68%, var(--bg));
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.kl-word-sample-prompt {
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.kl-word-sample-arrow {
+    color: var(--faint);
+}
+
+.kl-word-sample-reading {
+    color: var(--text-primary);
+}
+
+.kl-word-sample-meaning {
+    color: var(--muted);
+}
+
+.kl-sample-note {
+    padding: 0.42rem 0.6rem;
+    border-radius: 8px;
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+.kl-sample-warn {
+    background: color-mix(in srgb, var(--warn) 9%, transparent);
+    color: var(--warn);
+}
+
+.kl-sample-faint {
+    color: var(--muted);
+}
+
+.kl-sentence-sample-slot {
+    min-height: 2.3rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--surface) 68%, var(--bg));
+}
+
+.kl-sentence-sample-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.kl-sentence-sample-line {
+    font-size: 0.95rem;
+    line-height: 1.95;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.kl-sentence-sample-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.6rem;
+    font-size: 0.74rem;
+    color: var(--muted);
+}
+
+.kl-sample-target-wrap {
+    color: var(--warn);
+}
+
+.kl-sample-target {
+    font-weight: 700;
+}
+
+.kl-sample-reading {
+    color: var(--muted);
+}
+
+.kl-sample-meaning {
+    color: var(--muted);
+}
+
+/* ==========================================================================
+   MISTAKES
+   ========================================================================== */
+
+.kl-mistakes-inner {
+    max-width: 980px;
+    margin-inline: auto;
+}
+
+.kl-mistakes-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem 1.25rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+}
+
+.kl-mistakes-heading {
+    flex: 1 1 420px;
+    max-width: 700px;
+}
+
+.kl-mistakes-lead {
+    margin-top: 0.45rem;
+    font-size: 0.9rem;
+    line-height: 1.6;
+    color: var(--muted);
+}
+
+.kl-mistakes-legend {
+    margin-top: 0.4rem;
+    font-size: 0.78rem;
+    line-height: 1.55;
+    color: var(--faint);
+}
+
+.kl-mistakes-summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.4rem;
+    padding-top: 0.2rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+.kl-mistakes-dot {
+    opacity: 0.65;
+}
+
+.kl-mistakes-selected-count {
+    font-weight: 650;
+    color: var(--accent-main);
+}
+
+.kl-mistakes-refresh {
+    margin-left: 0.15rem;
+}
+
+.kl-mistakes-messages {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 0.9rem;
+}
+
+.kl-mistakes-message {
+    margin: 0;
+}
+
+.kl-mistakes-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.kl-mistakes-loading {
+    padding: 2rem 0;
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--muted);
+}
+
+.kl-mistakes-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 2.4rem 1.5rem;
+    text-align: center;
+}
+
+.kl-mistakes-empty-title {
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.kl-mistakes-empty-copy {
+    max-width: 52ch;
+    font-size: 0.87rem;
+    line-height: 1.6;
+    color: var(--muted);
+}
+
+.kl-mistakes-empty-btn {
+    margin-top: 0.5rem;
+}
+
+.kl-mistakes-search-wrap {
+    position: relative;
+}
+
+.kl-mistakes-search-icon {
+    position: absolute;
+    left: 0.8rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+    pointer-events: none;
+}
+
+.kl-mistakes-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.55rem;
+}
+
+.kl-mistakes-filter-label {
+    font-size: 0.7rem;
+    font-weight: 650;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--faint);
+}
+
+.kl-mistakes-filter-gap {
+    margin-left: 0.45rem;
+}
+
+.kl-mistakes-seg {
+    align-self: auto;
+}
+
+.kl-mistakes-gradebar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.75rem;
+}
+
+.kl-mistakes-grade-note {
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--faint);
+}
+
+.kl-mistakes-empty-filter {
+    padding: 1.2rem 0 0.4rem;
+    font-size: 0.88rem;
+    color: var(--muted);
+}
+
+.kl-mistakes-selectbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+}
+
+.kl-mistakes-selectall {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.kl-mistakes-bulk {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.kl-bulk-count {
+    padding: 0 0.3rem;
+    font-size: 0.78rem;
+    font-weight: 650;
+    color: var(--accent-main);
+    white-space: nowrap;
+}
+
+.kl-mistakes-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+}
+
+.kl-mistake-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.9rem 1rem;
+    border-bottom: 1px solid var(--line);
+    list-style: none;
+    transition: background-color 140ms ease;
+}
+
+.kl-mistake-row:last-child {
+    border-bottom: 0;
+}
+
+.kl-mistake-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.kl-mistake-check-wrap {
+    display: flex;
+    align-items: center;
+    padding-top: 0.25rem;
+    cursor: pointer;
+}
+
+.kl-mistake-content {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+}
+
+.kl-mistake-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.55rem;
+}
+
+.kl-mistake-prompt {
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.kl-jisho-icon {
+    margin-left: 0.18em;
+    opacity: 0.45;
+    vertical-align: -1px;
+}
+
+.kl-jisho-link:hover .kl-jisho-icon {
+    opacity: 0.85;
+}
+
+.kl-mistake-reading {
+    font-size: 0.9rem;
+    color: var(--muted);
+}
+
+.kl-audio-btn {
+    width: 1.85rem;
+    height: 1.85rem;
+    min-width: 1.85rem;
+}
+
+.kl-mistake-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.48rem;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 650;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.kl-mistake-status.kl-tone-bad {
+    background: var(--bad-soft);
+}
+
+.kl-mistake-status.kl-tone-good {
+    background: var(--good-soft);
+}
+
+.kl-mistake-verdict {
+    font-size: 0.72rem;
+    color: var(--faint);
+    white-space: nowrap;
+}
+
+.kl-mistake-meaning {
+    font-size: 0.85rem;
+    line-height: 1.45;
+    color: color-mix(in srgb, var(--text-primary) 80%, var(--text-muted));
+    overflow-wrap: anywhere;
+}
+
+.kl-mistake-meta {
+    font-size: 0.74rem;
+    line-height: 1.45;
+    color: var(--faint);
+    overflow-wrap: anywhere;
+}
+
+.kl-mistake-stats {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 0.2rem 0.85rem;
+    flex-shrink: 0;
+    margin: 0;
+    text-align: right;
+}
+
+.kl-mistake-stat dt {
+    font-size: 0.63rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--faint);
+}
+
+.kl-mistake-stat dd {
+    margin: 0.05rem 0 0;
+    font-size: 0.86rem;
+    font-weight: 650;
+    color: var(--text-primary);
+}
+
+.kl-mistake-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding-left: 1.8rem;
+}
+
+.kl-mistakes-bottom {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.kl-mistakes-bottom-count {
+    margin-left: 0.2rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.kl-archive-section {
+    margin-top: 1.2rem;
+}
+
+.kl-archive-toggle {
+    padding-left: 0.3rem;
+}
+
+.kl-archive-chevron {
+    transition: transform 160ms ease;
+}
+
+.kl-archive-chevron.rotated {
+    transform: rotate(180deg);
+}
+
+.kl-archive-list {
+    list-style: none;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    overflow: hidden;
+}
+
+.kl-archive-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid var(--line);
+    list-style: none;
+}
+
+.kl-archive-row:last-child {
+    border-bottom: 0;
+}
+
+.kl-archive-main {
+    min-width: 0;
+}
+
+.kl-archive-title-line {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.5rem;
+}
+
+.kl-archive-prompt {
+    font-size: 1rem;
+    font-weight: 650;
+    line-height: 1.35;
+}
+
+.kl-archive-reading {
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+
+.kl-archive-meta {
+    margin-top: 0.15rem;
+    font-size: 0.73rem;
+    color: var(--faint);
+}
+
+.kl-archive-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.12rem;
+    flex-shrink: 0;
+    text-align: right;
+}
+
+.kl-archive-verdict {
+    font-size: 0.75rem;
+    font-weight: 650;
+}
+
+.kl-archive-counts {
+    font-size: 0.72rem;
+    color: var(--faint);
+}
+
+/* ---------- rating modal ---------- */
+
+.kl-modal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 1.05rem 1.25rem 0.85rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.kl-modal-head-copy {
+    min-width: 0;
+}
+
+.kl-modal-title {
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.kl-modal-lead {
+    margin-top: 0.3rem;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.kl-modal-close {
+    flex-shrink: 0;
+}
+
+.kl-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.85rem 1.25rem 1rem;
+    border-top: 1px solid var(--line);
+}
+
+.kl-modal-error {
+    margin: 0 1.25rem 0.75rem;
+}
+
+.kl-modal-empty {
+    padding: 1rem 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.kl-rate-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.kl-rate-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--bg) 35%, var(--surface));
+    list-style: none;
+}
+
+.kl-rate-item-main {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.6rem;
+    min-width: 0;
+}
+
+.kl-rate-prompt {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.kl-rate-prompt-text {
+    font-size: 1.05rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.kl-rate-verdict {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.kl-typing-answer {
+    width: 100%;
+}
+
+/* ==========================================================================
+   SUMMARY
+   ========================================================================== */
+
+.kl-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: hidden;
+    margin-bottom: 1.1rem;
+}
+
+.kl-summary-stat {
+    padding: 1.1rem 1.15rem;
+    border-right: 1px solid var(--line);
+    min-width: 0;
+}
+
+.kl-summary-stat:last-child {
+    border-right: 0;
+}
+
+.kl-stat-num {
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 1.9rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.kl-stat-label {
+    margin-top: 0.3rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.kl-stat-sub {
+    margin-top: 0.15rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.kl-section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    margin-bottom: 0.65rem;
+}
+
+.kl-section-title {
+    font-size: 0.95rem;
+    font-weight: 650;
+    color: var(--text-primary);
+}
+
+.kl-section-note {
+    font-size: 0.74rem;
+    color: var(--faint);
+}
+
+.kl-summary-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.kl-summary-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 0.65rem 0;
+    border-top: 1px solid var(--line);
+    list-style: none;
+}
+
+.kl-summary-item:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.kl-summary-item-tight {
+    padding: 0.48rem 0;
+}
+
+.kl-summary-main {
+    min-width: 0;
+}
+
+.kl-summary-title-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.55rem;
+}
+
+.kl-summary-prompt {
+    font-size: 1.12rem;
+    font-weight: 650;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.kl-summary-prompt-sm {
+    font-size: 1rem;
+}
+
+.kl-summary-reading {
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.kl-summary-meaning {
+    margin-top: 0.15rem;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.kl-summary-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.15rem;
+    flex-shrink: 0;
+    text-align: right;
+    font-size: 0.78rem;
+}
+
+.kl-summary-time {
+    font-size: 0.78rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.kl-summary-empty {
+    padding: 0.35rem 0 0.1rem;
+    font-size: 0.84rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.kl-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.kl-pill-bad {
+    background: var(--bad-soft);
+    color: var(--bad);
+}
+
+.kl-pill-warn {
+    background: color-mix(in srgb, var(--warn) 15%, transparent);
+    color: var(--warn);
+}
+
+.kl-send-area {
+    margin-top: 0.9rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--line);
+}
+
+.kl-send-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.kl-send-note {
+    max-width: 54ch;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.kl-send-status {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.84rem;
+    line-height: 1.5;
+}
+
+.kl-confirm-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+
+.kl-confirm-title {
+    font-size: 0.88rem;
+    font-weight: 650;
+    color: var(--text-primary);
+}
+
+.kl-confirm-text {
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.kl-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.35rem;
+}
+
+.kl-summary-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 1.1rem;
+}
+
+/* ==========================================================================
+   TYPING
+   ========================================================================== */
+
+.kl-typing-shell {
+    width: 100%;
+    padding-top: 6px;
+    padding-bottom: 28px;
+}
+
+.kl-typing-inner {
+    width: 100%;
+    max-width: 920px;
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.kl-session-bar {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+}
+
+.kl-session-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.45rem;
+    min-width: 0;
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+
+.kl-session-deck {
+    font-weight: 650;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.kl-session-dot {
+    opacity: 0.6;
+}
+
+.kl-session-status {
+    padding-left: 0.45rem;
+    border-left: 1px solid var(--line);
+    font-size: 0.76rem;
+    color: var(--faint);
+}
+
+.kl-session-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    margin-left: auto;
+}
+
+.kl-session-btn {
+    gap: 0.3rem;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.78rem;
+}
+
+.kl-progress-row {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 0.95rem;
+    margin-bottom: 0.4rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.kl-progress-label {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+}
+
+.kl-progress-review {
+    margin-left: 0.45rem;
+    font-weight: 650;
+    color: var(--warn);
+}
+
+.kl-progress-pct {
+    font-weight: 650;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.kl-typing-eyebrow {
+    width: 100%;
+    margin-top: 0.85rem;
+    text-align: center;
+    font-size: 0.74rem;
+    font-weight: 650;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--warn);
+}
+
+.kl-typing-inner .words-wrapper {
+    margin-top: 1.05rem;
+}
+
+.kl-typing-inner .words-container {
+    justify-content: center;
+}
+
+.kl-typing-inner .word-item {
+    cursor: default;
+}
+
+.kanji-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.word-item.kl-sentence-tile {
+    width: 100%;
+}
+
+.kl-sentence-tile .kanji-text {
+    font-size: clamp(1.3rem, 2.9vw, 1.95rem);
+    font-weight: 600;
+    line-height: 2;
+    overflow-wrap: anywhere;
+}
+
+.kl-sentence-tile .romaji-text {
+    max-width: 100%;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.kl-sentence-tile .meaning-text {
+    max-width: 100%;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.kl-typing-inner .typing-controls-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.3rem;
+    width: 100%;
+    margin-top: 0.75rem;
+    font-size: 0.76rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 1.6;
+    color: var(--faint);
+    text-align: center;
+}
+
+.kl-typing-inner .live-input-container {
+    margin-top: 0.9rem;
+    margin-bottom: 0;
+}
+
+.kl-typing-inner .live-input-box-wrapper {
+    max-width: 440px;
+}
+
+.kl-typing-inner .live-input-box {
+    width: 100%;
+    min-height: 46px;
+    text-align: left;
+    font-family: var(--font-jp-family);
+}
+
+.kl-typing-inner .typed-char-neutral {
+    font-size: 1.05rem;
+    font-weight: 650;
+}
+
+.kl-typing-answer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    width: 100%;
+    min-height: 4rem;
+    margin-top: 0.85rem;
+    text-align: center;
+}
+
+.kl-typing-reading {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.kl-typing-reading.is-bad {
+    color: var(--bad);
+}
+
+.kl-typing-reading.is-good {
+    color: var(--good);
+}
+
+.kl-meaning {
+    line-height: 1.45;
+    color: color-mix(in srgb, var(--text-primary) 84%, var(--text-muted));
+}
+
+.kl-howto-line {
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.kl-typing-feedback {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    min-height: 2.6rem;
+    margin-top: 0.65rem;
+}
+
+.kl-feedback-box {
+    width: 100%;
+    max-width: 580px;
+    padding: 0.65rem 0.95rem;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--surface);
+    text-align: center;
+}
+
+.kl-feedback-wrong {
+    border-color: color-mix(in srgb, var(--bad) 40%, var(--line));
+    background: var(--bad-soft);
+}
+
+.kl-feedback-wrong .kl-feedback-title {
+    color: var(--bad);
+}
+
+.kl-feedback-hinted {
+    border-color: color-mix(in srgb, var(--warn) 40%, var(--line));
+    background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+}
+
+.kl-feedback-hinted .kl-feedback-title {
+    color: var(--warn);
+}
+
+.kl-feedback-title {
+    font-size: 0.83rem;
+    font-weight: 650;
+    line-height: 1.4;
+}
+
+.kl-feedback-body {
+    margin-top: 0.15rem;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.kl-feedback-typed {
+    font-weight: 650;
+    color: var(--text-primary);
+}
+
+.kl-feedback-correct {
+    padding-top: 0.45rem;
+    font-size: 0.86rem;
+    font-weight: 650;
+    color: var(--good);
+    text-align: center;
+}
+
+.kl-typing-hints {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    min-height: 1.7rem;
+    margin-top: 0.5rem;
+}
+
+.kl-typing-hint-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.8rem;
+    font-size: 0.76rem;
+    line-height: 1.6;
+    color: var(--muted);
+}
+
+.kl-typing-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.kl-typing-hint-note {
+    color: var(--faint);
+    font-style: italic;
+}
+
+/* ==========================================================================
+   Responsive
+   ========================================================================== */
+
+@media (max-width: 920px) {
+    .kl-config-grid,
+    .kl-anki-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kl-config-aside {
+        position: static;
+    }
+
+    .kl-config-preview-stage {
+        min-height: 160px;
+    }
+}
+
+@media (max-width: 700px) {
+    .logo-text {
+        font-size: 1.1rem;
+    }
+
+    .kl-view {
+        padding-top: 18px;
+    }
+
+    .kl-type-panel,
+    .kl-config-panel,
+    .kl-panel-pad {
+        padding: 1rem;
+    }
+
+    .kl-type-start {
+        width: 100%;
+    }
+
+    .kl-type-footer {
+        align-items: stretch;
+    }
+
+    .kl-mapping-grid-word,
+    .kl-mapping-grid-sentence {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kl-mistake-main {
+        flex-wrap: wrap;
+    }
+
+    .kl-mistake-stats {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        width: 100%;
+        padding-left: 1.8rem;
+        text-align: left;
+    }
+
+    .kl-mistake-actions {
+        padding-left: 1.8rem;
+    }
+
+    .kl-summary-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kl-summary-stat {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+        padding: 0.85rem 1rem;
+    }
+
+    .kl-summary-stat:last-child {
+        border-bottom: 0;
+    }
+
+    .kl-summary-item {
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+
+    .kl-summary-side {
+        flex-direction: row;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        text-align: left;
+    }
+
+    .kl-modal-footer {
+        justify-content: stretch;
+    }
+
+    .kl-modal-footer .kl-btn {
+        flex: 1 1 auto;
+    }
+
+    .kl-archive-row {
+        flex-direction: column;
+        gap: 0.3rem;
+    }
+
+    .kl-archive-side {
+        flex-direction: row;
+        align-items: center;
+        gap: 0.5rem;
+        text-align: left;
+    }
+
+    .kl-session-status {
+        flex-basis: 100%;
+        padding-left: 0;
+        border-left: 0;
+    }
+
+    .kl-typing-shell {
+        padding-left: 14px;
+        padding-right: 14px;
+    }
+}
+
+@media (max-width: 460px) {
+    .kl-mistakes-bottom .kl-btn {
+        flex: 1 1 auto;
+    }
+
+    .kl-rate-item {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .kl-type-seg,
+    .kl-config-seg,
+    .kl-anki-seg,
+    .kl-mistakes-seg {
+        max-width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-spin {
+        animation: none;
+    }
+}

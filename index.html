@@ -1,33 +1,90 @@
-<!doctype html>
-<html lang="en" data-theme="dark">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#1a1e24" />
-    <script>
-      try {
-        var savedTheme = localStorage.getItem('kotoba-lab.theme.v1');
-        if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
-      } catch (error) {}
-    </script>
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23111b18'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23f0b67d' font-family='serif'%3E言%3C/text%3E%3C/svg%3E"
-    />
-    <meta
-      name="description"
-      content="Type the readings from your own Anki decks, revisit the words you keep missing, and send ratings back to Anki."
-    />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=M+PLUS+Rounded+1c:wght@500;700&family=Noto+Sans+JP:wght@500;700&family=Noto+Serif+JP:wght@500;700&family=Shippori+Mincho:wght@500;700&family=Zen+Maru+Gothic:wght@500;700&display=swap"
-      rel="stylesheet"
-    />
+<!DOCTYPE html>
+<html lang="en" data-theme="dark-slate">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kotoba Lab</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+    <meta name="description" content="Type the readings from your own Anki decks, revisit the words you keep missing, and send ratings back to Anki.">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#539bf5">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cherry+Bomb+One&family=Chokokutai&family=DotGothic16&family=Hachi+Maru+Pop&family=Hina+Mincho&family=Kaisei+Tokumin:wght@700&family=Mochiy+Pop+One&family=Noto+Sans+JP:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;700;800&family=Space+Grotesk:wght@500;700&family=Yomogi&family=Yuji+Syuku&family=Zen+Maru+Gothic:wght@700&family=Zen+Tokyo+Zoo&display=swap">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="top-navbar" aria-label="Main">
+        <div class="nav-content">
+            <div class="nav-left-group">
+                <button type="button" class="nav-brand" data-brand aria-label="Kotoba Lab — type" title="Kotoba Lab — go to Type">
+                    <span class="logo-dot" aria-hidden="true"></span>
+                    <span class="logo-text">Kotoba Lab</span>
+                </button>
+            </div>
+
+            <div class="nav-actions">
+                <button type="button" class="nav-btn active" data-nav="type" title="Type" aria-current="page">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="1.5" y="5" width="21" height="14" rx="2.5"></rect>
+                        <line x1="5.5" y1="9" x2="5.5" y2="9"></line>
+                        <line x1="9" y1="9" x2="9" y2="9"></line>
+                        <line x1="12.5" y1="9" x2="12.5" y2="9"></line>
+                        <line x1="16" y1="9" x2="16" y2="9"></line>
+                        <line x1="19" y1="9" x2="19" y2="9"></line>
+                        <line x1="5.5" y1="12.5" x2="5.5" y2="12.5"></line>
+                        <line x1="9" y1="12.5" x2="9" y2="12.5"></line>
+                        <line x1="12.5" y1="12.5" x2="12.5" y2="12.5"></line>
+                        <line x1="16" y1="12.5" x2="16" y2="12.5"></line>
+                        <line x1="19" y1="12.5" x2="19" y2="12.5"></line>
+                        <line x1="7.5" y1="15.8" x2="16.5" y2="15.8"></line>
+                    </svg>
+                    <span>TYPE</span>
+                </button>
+
+                <button type="button" class="nav-btn" data-nav="anki" title="Anki deck settings">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="6.5" y="3" width="15" height="11" rx="2"></rect>
+                        <path d="M17.5 17.5a2 2 0 0 1-2 2h-9a4 4 0 0 1-4-4V8"></path>
+                    </svg>
+                    <span>ANKI</span>
+                </button>
+
+                <button type="button" class="nav-btn" data-nav="mistakes" title="Mistake book">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                    </svg>
+                    <span>MISTAKES</span>
+                </button>
+
+                <button type="button" class="nav-btn" data-nav="config" title="Text and timing">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="21" x2="14" y1="4" y2="4"></line>
+                        <line x1="10" x2="3" y1="4" y2="4"></line>
+                        <line x1="21" x2="12" y1="12" y2="12"></line>
+                        <line x1="8" x2="3" y1="12" y2="12"></line>
+                        <line x1="21" x2="16" y1="20" y2="20"></line>
+                        <line x1="12" x2="3" y1="20" y2="20"></line>
+                        <line x1="14" x2="14" y1="2" y2="6"></line>
+                        <line x1="8" x2="8" y1="10" y2="14"></line>
+                        <line x1="16" x2="16" y1="18" y2="22"></line>
+                    </svg>
+                    <span>CONFIG</span>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main id="main" class="kl-main"></main>
+
+    <footer class="app-footer">
+        <p>Runs on this machine. Anki schedules change only when you confirm a review.</p>
+    </footer>
+
+    <script src="vendor/kuromoji.js"></script>
+    <script src="vendor/kuroshiro.min.js"></script>
+    <script src="vendor/kuroshiro-analyzer-kuromoji.min.js"></script>
+    <script src="app.js"></script>
+</body>
 </html>
