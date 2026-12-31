@@ -40,6 +40,20 @@ interface DeskStats {
   steady: number;
 }
 
+interface AnkiSnapshot {
+  connection: ConnectionStatus;
+  connectionError: string | null;
+  decks: string[];
+  deckName: string;
+  counts: Partial<Record<CardSource, number>> | null;
+  models: ModelMapping[];
+  sampleError: string | null;
+  desk: DeskStats | null;
+}
+
+/** Last seen state per backend so the ANKI tab paints instantly when reopened. */
+const snapshots: Partial<Record<Backend, AnkiSnapshot>> = {};
+
 type SentenceState =
   | { status: 'empty' }
   | { status: 'loading' }
@@ -118,23 +132,24 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
   let connectionSeq = 0;
   let poolSeq = 0;
   const mappingsRef: MappingsMap = loadSavedMappings();
-  let savedDeckRef = initial.deckName;
+  let savedDeck = initial.deckName;
 
   let backend: Backend = initial.backend;
-  let connection: ConnectionStatus = initial.backend === 'mock' ? 'online' : 'checking';
-  let connectionError: string | null = null;
-  let decks: string[] = [];
-  let deckName = initial.backend === 'mock' ? MOCK_DECK_NAME : initial.deckName;
+  const cached = snapshots[backend];
+  let connection: ConnectionStatus = cached?.connection ?? (backend === 'mock' ? 'online' : 'checking');
+  let connectionError: string | null = cached?.connectionError ?? null;
+  let decks: string[] = cached ? [...cached.decks] : backend === 'mock' ? [MOCK_DECK_NAME] : [];
+  let deckName = cached?.deckName ?? (backend === 'mock' ? MOCK_DECK_NAME : initial.deckName);
   let source: CardSource = initial.source;
   let cardType: CardKind = initial.cardType;
 
-  let counts: Partial<Record<CardSource, number>> | null = null;
+  let counts: Partial<Record<CardSource, number>> | null = cached?.counts ? { ...cached.counts } : null;
   let poolLoading = false;
-  let models: ModelMapping[] = [];
+  let models: ModelMapping[] = cached?.models ?? [];
   let sampleLoading = false;
-  let sampleError: string | null = null;
+  let sampleError: string | null = cached?.sampleError ?? null;
 
-  let desk: DeskStats | null = null;
+  let desk: DeskStats | null = cached?.desk ? { ...cached.desk } : null;
 
   const sentenceCache = new Map<string, SentenceState>();
   const pendingDerivations = new Set<string>();
@@ -198,16 +213,42 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
       };
     } catch {
       if (destroyed) return;
-      desk = { total: 0, weak: 0, steady: 0 };
+      if (!desk) desk = { total: 0, weak: 0, steady: 0 };
     }
     render();
+  }
+
+  function saveSnapshot(): void {
+    snapshots[backend] = {
+      connection,
+      connectionError,
+      decks: [...decks],
+      deckName,
+      counts: counts ? { ...counts } : null,
+      models,
+      sampleError,
+      desk: desk ? { ...desk } : null,
+    };
+  }
+
+  function restoreSnapshot(next: Backend): boolean {
+    const snap = snapshots[next];
+    if (!snap) return false;
+    connection = snap.connection;
+    connectionError = snap.connectionError;
+    decks = [...snap.decks];
+    deckName = snap.deckName;
+    counts = snap.counts ? { ...snap.counts } : null;
+    models = snap.models;
+    sampleError = snap.sampleError;
+    desk = snap.desk ? { ...snap.desk } : null;
+    return true;
   }
 
   async function loadConnection(): Promise<void> {
     if (destroyed) return;
     const seq = ++connectionSeq;
     ++poolSeq;
-    sampleError = null;
     poolLoading = false;
     sampleLoading = false;
 
@@ -216,35 +257,34 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
       connectionError = null;
       decks = [MOCK_DECK_NAME];
       deckName = MOCK_DECK_NAME;
-      counts = null;
-      models = [];
       render();
       void loadPool();
       return;
     }
 
-    connection = 'checking';
-    connectionError = null;
-    counts = null;
-    models = [];
-    render();
     const src = getDeckSource('anki');
     src.clearCache?.();
     try {
       const list = await src.listDecks();
       if (destroyed || seq !== connectionSeq) return;
       connection = 'online';
+      connectionError = null;
       decks = list;
-      const saved = savedDeckRef.current;
+      const saved = savedDeck;
       const preferred =
         saved && list.includes(saved)
           ? saved
           : list.includes('Mining')
             ? 'Mining'
             : (list.find((name) => name !== 'Default') ?? list[0] ?? '');
-      deckName = preferred;
+      if (preferred !== deckName) {
+        deckName = preferred;
+        counts = null;
+        models = [];
+        sampleError = null;
+      }
       if (preferred && preferred !== saved) {
-        savedDeckRef.current = preferred;
+        savedDeck = preferred;
         updatePrefs({ deckName: preferred });
       }
       render();
@@ -256,6 +296,7 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
       deckName = '';
       counts = null;
       models = [];
+      sampleError = null;
       connectionError = errorMessage(cause, 'Anki is not answering.');
       render();
     }
@@ -265,8 +306,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
     if (destroyed) return;
     const seq = ++poolSeq;
     if (!deckReady()) {
-      counts = null;
-      models = [];
       poolLoading = false;
       sampleLoading = false;
       render();
@@ -279,8 +318,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
     poolLoading = true;
     sampleLoading = true;
     sampleError = null;
-    counts = null;
-    models = [];
     render();
 
     try {
@@ -337,24 +374,32 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
     if (next === backend) return;
     updatePrefs({ backend: next });
     backend = next;
-    if (next === 'anki') {
-      connection = 'checking';
+    ++connectionSeq;
+    ++poolSeq;
+    if (!restoreSnapshot(next)) {
+      connection = next === 'mock' ? 'online' : 'checking';
       connectionError = null;
-      deckName = savedDeckRef.current;
-    } else {
-      connection = 'online';
-      connectionError = null;
-      deckName = MOCK_DECK_NAME;
+      decks = next === 'mock' ? [MOCK_DECK_NAME] : [];
+      deckName = next === 'mock' ? MOCK_DECK_NAME : savedDeck;
+      counts = null;
+      models = [];
+      sampleError = null;
+      desk = null;
     }
+    render();
     void loadConnection();
+    void loadDesk();
   }
 
   function changeDeck(next: string): void {
     deckName = next;
     if (backend === 'anki') {
-      savedDeckRef.current = next;
+      savedDeck = next;
       updatePrefs({ deckName: next });
     }
+    counts = null;
+    models = [];
+    sampleError = null;
     render();
     void loadPool();
   }
@@ -362,6 +407,8 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
   function changeSource(next: CardSource): void {
     source = next;
     updatePrefs({ source: next });
+    models = [];
+    sampleError = null;
     render();
     void loadPool();
   }
@@ -517,13 +564,13 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
     if (!deckReady()) {
       return '<p class="kl-mapping-note">Connect Anki or switch to the demo deck to inspect fields.</p>';
     }
-    if (sampleError) {
+    if (sampleError && models.length === 0) {
       return `<p class="kl-alert" role="alert">${esc(sampleError)}</p>`;
     }
-    if (sampleLoading || poolLoading) {
-      return `<p class="kl-mapping-note kl-mapping-loading">${spinner(14)} Reading a sample of cards…</p>`;
-    }
     if (models.length === 0) {
+      if (sampleLoading || poolLoading) {
+        return `<p class="kl-mapping-note kl-mapping-loading">${spinner(14)} Reading a sample of cards…</p>`;
+      }
       return '<p class="kl-mapping-note">No cards in this pool to sample.</p>';
     }
     return `<div class="kl-model-list">${renderModels()}</div>`;
@@ -562,7 +609,7 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
     } else {
       const sourceButtons = SOURCES.map((entry) => {
         const value = counts ? counts[entry.value] : undefined;
-        const countLabel = poolLoading || value === undefined ? '…' : String(value);
+        const countLabel = value === undefined ? '…' : String(value);
         return `<button type="button" class="kl-seg-btn kl-anki-seg-btn${source === entry.value ? ' is-active' : ''}" data-action="source" data-value="${esc(entry.value)}" aria-pressed="${source === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${esc(countLabel)}</span></button>`;
       }).join('');
       const cardTypeButtons = CARD_TYPES.map(
@@ -673,6 +720,7 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
       </div>
     </div>`;
 
+    saveSnapshot();
     bind();
   }
 

@@ -23,8 +23,8 @@
                 </button>
             </div>
 
-            <div class="nav-actions">
-                <button type="button" class="nav-btn active" data-nav="type" title="Type" aria-current="page">
+            <div class="nav-actions" role="group" aria-label="Views">
+                <button type="button" class="nav-btn active" data-nav="type" title="Type — start a session" aria-current="page">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <rect x="1.5" y="5" width="21" height="14" rx="2.5"></rect>
                         <line x1="5.5" y1="9" x2="5.5" y2="9"></line>
@@ -39,26 +39,55 @@
                         <line x1="19" y1="12.5" x2="19" y2="12.5"></line>
                         <line x1="7.5" y1="15.8" x2="16.5" y2="15.8"></line>
                     </svg>
-                    <span>TYPE</span>
+                    <span>type</span>
                 </button>
 
-                <button type="button" class="nav-btn" data-nav="anki" title="Anki deck settings">
+                <button type="button" class="nav-btn" data-nav="anki" title="Anki — deck and field mapping">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="6.5" y="3" width="15" height="11" rx="2"></rect>
-                        <path d="M17.5 17.5a2 2 0 0 1-2 2h-9a4 4 0 0 1-4-4V8"></path>
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
                     </svg>
-                    <span>ANKI</span>
+                    <span>anki</span>
                 </button>
 
-                <button type="button" class="nav-btn" data-nav="mistakes" title="Mistake book">
+                <button type="button" class="nav-btn" data-nav="mistakes" title="Mistake book — words to revisit">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
                         <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
                     </svg>
-                    <span>MISTAKES</span>
+                    <span>mistakes</span>
                 </button>
 
-                <button type="button" class="nav-btn" data-nav="config" title="Text and timing">
+                <button type="button" class="nav-btn" data-nav="progress" title="Progress — heatmap and history">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="18" y1="20" x2="18" y2="10"></line>
+                        <line x1="12" y1="20" x2="12" y2="4"></line>
+                        <line x1="6" y1="20" x2="6" y2="14"></line>
+                    </svg>
+                    <span>progress</span>
+                </button>
+            </div>
+
+            <div class="nav-tools">
+                <button type="button" class="palette-trigger" id="palette-trigger" title="Search settings and pages (Ctrl K)" aria-label="Search settings and pages">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <path d="m21 21-4.3-4.3"></path>
+                    </svg>
+                    <span class="palette-trigger-text">Search</span>
+                    <kbd class="palette-trigger-kbd">Ctrl K</kbd>
+                </button>
+
+                <button type="button" class="tool-btn" id="theme-btn" title="Color theme" aria-label="Color theme">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
+                        <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
+                        <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
+                        <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
+                        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
+                    </svg>
+                </button>
+
+                <button type="button" class="nav-btn tool-btn tool-config" data-nav="config" title="Config — text and timing" aria-label="Config — text and timing">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <line x1="21" x2="14" y1="4" y2="4"></line>
                         <line x1="10" x2="3" y1="4" y2="4"></line>
@@ -70,7 +99,11 @@
                         <line x1="8" x2="8" y1="10" y2="14"></line>
                         <line x1="16" x2="16" y1="18" y2="22"></line>
                     </svg>
-                    <span>CONFIG</span>
+                </button>
+
+                <button type="button" class="nav-profile" id="profile-btn" title="Profile">
+                    <span class="profile-chip-avatar" data-profile-initial aria-hidden="true">G</span>
+                    <span class="profile-chip-name" data-profile-name>Guest</span>
                 </button>
             </div>
         </div>
@@ -79,7 +112,16 @@
     <main id="main" class="kl-main"></main>
 
     <footer class="app-footer">
-        <p>Runs on this machine. Anki schedules change only when you confirm a review.</p>
+        <div class="app-footer-inner">
+            <button type="button" class="footer-theme-btn" id="footer-theme-btn" title="Color theme">
+                <span class="footer-theme-dot" aria-hidden="true"></span>
+                <span data-theme-name>Dark Slate</span>
+            </button>
+            <span class="footer-sep" aria-hidden="true">·</span>
+            <span class="footer-hint"><kbd>Ctrl</kbd> <kbd>K</kbd> search</span>
+            <span class="footer-sep" aria-hidden="true">·</span>
+            <span class="footer-version">v0.3.0</span>
+        </div>
     </footer>
 
     <script src="vendor/kuromoji.js"></script>

@@ -3,22 +3,32 @@ import { getDeckSource } from './lib/anki';
 import { playWordAudio } from './lib/audio';
 import { getAllStats } from './lib/db';
 import { buildSessionCards, filterDrillCardsForBackend } from './lib/session';
-import { appendDailyLog, loadFullPrefs, loadSavedMappings } from './lib/storage';
+import { appendDailyLog, loadFullPrefs, loadSavedMappings, onProfileChange } from './lib/storage';
 import { MOCK_DECK_NAME } from './data/mockDeck';
 import { applyAppearance } from './fork/appearance';
-import { byId, errorMessage, type AppContext, type AppView, type ViewHandle } from './fork/helpers';
+import { byId, errorMessage, type AppContext, type AppTab, type AppView, type ViewHandle } from './fork/helpers';
 import { mountAnki } from './fork/anki';
 import { mountConfig } from './fork/config';
 import { mountMistakes } from './fork/mistakes';
+import { initPalette } from './fork/palette';
+import { initProfileUI } from './fork/profile';
+import { mountProgress } from './fork/progress';
 import { mountSummary } from './fork/summary';
+import { initThemePicker } from './fork/themePicker';
 import { mountType, setTypeBuilding } from './fork/type';
 import { mountTyping } from './fork/typing';
 
-type MainTab = 'type' | 'anki' | 'mistakes' | 'config';
+type MainTab = AppTab;
+
+const TABS: MainTab[] = ['type', 'anki', 'mistakes', 'progress', 'config'];
 
 let main: HTMLElement;
 let brandButton: HTMLButtonElement | null = null;
 let navButtons: HTMLButtonElement[] = [];
+let paletteTrigger: HTMLButtonElement | null = null;
+let themeButton: HTMLButtonElement | null = null;
+let profileButton: HTMLButtonElement | null = null;
+let footerThemeButton: HTMLButtonElement | null = null;
 
 let view: AppView = 'type';
 let currentHandle: ViewHandle | null = null;
@@ -53,7 +63,7 @@ function destroyCurrentView(): void {
 function updateChrome(): void {
   const inSession = view === 'typing';
   document.body.classList.toggle('typing-focus', inSession);
-  const activeTab: MainTab = view === 'summary' ? 'type' : view;
+  const activeTab: MainTab = view === 'summary' ? 'type' : view === 'typing' ? 'type' : view;
 
   for (const button of navButtons) {
     const active = button.dataset.nav === activeTab && !inSession;
@@ -63,6 +73,10 @@ function updateChrome(): void {
     button.disabled = inSession;
   }
   if (brandButton) brandButton.disabled = inSession;
+  if (paletteTrigger) paletteTrigger.disabled = inSession;
+  if (themeButton) themeButton.disabled = inSession;
+  if (profileButton) profileButton.disabled = inSession;
+  if (footerThemeButton) footerThemeButton.disabled = inSession;
 }
 
 function renderCurrentView(): void {
@@ -106,11 +120,20 @@ function renderCurrentView(): void {
     currentHandle = mountAnki(main, context);
   } else if (view === 'mistakes') {
     currentHandle = mountMistakes(main, context);
+  } else if (view === 'progress') {
+    currentHandle = mountProgress(main, context);
   } else if (view === 'config') {
     currentHandle = mountConfig(main);
   } else {
     currentHandle = mountType(main, context);
   }
+}
+
+/** Re-render the current non-session view in place (keeps scroll position). */
+function refreshCurrentView(): void {
+  if (view === 'typing' || view === 'summary') return;
+  destroyCurrentView();
+  renderCurrentView();
 }
 
 function showView(next: AppView): void {
@@ -129,6 +152,10 @@ function go(next: MainTab): void {
 function goDesk(): void {
   currentOutcomes = [];
   showView('type');
+}
+
+function isMainTab(value: string | undefined): value is MainTab {
+  return value !== undefined && (TABS as string[]).includes(value);
 }
 
 async function startSession(nextConfig: SessionConfig): Promise<string | null> {
@@ -175,13 +202,12 @@ async function startDrill(drillCards: { cardId: number; kind: CardKind }[]): Pro
     order: prefs.order,
     count: usableCards.length,
     mode: 'review',
-    difficulty: 'normal',
+    difficulty: prefs.difficulty,
     cardType: firstKind,
     soundEnabled: false,
     soundProfile: 'auto',
     autoRevealAfter: 0,
     autoNextDelayMs: 0,
-    autoPlayAudio: prefs.autoPlayAudio,
     retryDelayMs: prefs.retryDelayMin * 60_000,
     drillCardIds: usableCards.map((entry) => entry.cardId),
     drillCardKinds,
@@ -215,6 +241,14 @@ function init(): void {
   main = byId<HTMLElement>(document, 'main');
   brandButton = document.querySelector<HTMLButtonElement>('[data-brand]');
   navButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-nav]'));
+  paletteTrigger = document.querySelector<HTMLButtonElement>('#palette-trigger');
+  themeButton = document.querySelector<HTMLButtonElement>('#theme-btn');
+  profileButton = document.querySelector<HTMLButtonElement>('#profile-btn');
+  footerThemeButton = document.querySelector<HTMLButtonElement>('#footer-theme-btn');
+
+  initThemePicker();
+  initProfileUI();
+  initPalette({ go, refresh: refreshCurrentView });
 
   brandButton?.addEventListener('click', () => {
     if (view === 'typing') return;
@@ -224,9 +258,13 @@ function init(): void {
     button.addEventListener('click', () => {
       if (view === 'typing') return;
       const target = button.dataset.nav;
-      if (target === 'type' || target === 'anki' || target === 'mistakes' || target === 'config') go(target);
+      if (isMainTab(target)) go(target);
     });
   }
+
+  onProfileChange(() => {
+    if (view === 'type' || view === 'anki' || view === 'mistakes' || view === 'progress') refreshCurrentView();
+  });
 
   view = 'type';
   updateChrome();

@@ -577,9 +577,290 @@
 		const recentBoost = daysSinceMiss <= 14 ? 20 * (1 - daysSinceMiss / 14) : 0;
 		return Math.max(.01, missRate * 80 + Math.min(stat.misses, 5) * 4 + recentBoost - stat.currentCleanStreak * 9);
 	}
+	// _fork-build/src/lib/storage.ts
+	const MAPPINGS_KEY = "kotoba-lab.mappings.v1";
+	const PREFS_KEY = "kotoba-lab.prefs.v1";
+	const PROFILES_KEY = "kotoba-lab.profiles.v1";
+	/** How long missed or hint-used words wait before coming back, in minutes. */
+	const RETRY_DELAY_LIMITS = {
+		min: 1,
+		max: 15,
+		step: 1,
+		default: 5
+	};
+	const GUEST_ID = "guest";
+	const GUEST_NAME = "Guest";
+	const SOURCES$2 = [
+		"whole",
+		"due-today",
+		"due-tomorrow"
+	];
+	const ORDERS$1 = [
+		"weak-first",
+		"shuffle",
+		"deck-order"
+	];
+	const MODES$1 = ["practice", "review"];
+	const CARD_TYPES$2 = ["word", "sentence"];
+	const DIFFICULTIES$1 = [
+		"normal",
+		"expert",
+		"master"
+	];
+	function storageAvailable() {
+		return typeof localStorage !== "undefined";
+	}
+	function readJson(key, fallback) {
+		if (!storageAvailable()) return fallback;
+		try {
+			const raw = localStorage.getItem(key);
+			if (raw === null) return fallback;
+			return JSON.parse(raw);
+		} catch {
+			return fallback;
+		}
+	}
+	function writeJson(key, value) {
+		if (!storageAvailable()) return;
+		try {
+			localStorage.setItem(key, JSON.stringify(value));
+		} catch {}
+	}
+	function isMapping(value) {
+		if (!value || typeof value !== "object") return false;
+		const entry = value;
+		if (typeof entry.expression !== "string" || typeof entry.reading !== "string" || typeof entry.meaning !== "string") return false;
+		for (const optional of [
+			"sentence",
+			"sentenceReading",
+			"sentenceMeaning",
+			"sentenceTarget"
+		]) if (entry[optional] !== void 0 && typeof entry[optional] !== "string") return false;
+		return true;
+	}
+	function loadSavedMappings() {
+		const parsed = readJson(MAPPINGS_KEY, {});
+		if (!parsed || typeof parsed !== "object") return {};
+		const result = {};
+		for (const [key, value] of Object.entries(parsed)) if (isMapping(value)) result[key] = value;
+		return result;
+	}
+	function saveMapping(key, mapping) {
+		if (!storageAvailable()) return;
+		try {
+			const all = loadSavedMappings();
+			all[key] = mapping;
+			localStorage.setItem(MAPPINGS_KEY, JSON.stringify(all));
+		} catch {}
+	}
+	function loadPrefs() {
+		const parsed = readJson(PREFS_KEY, {});
+		if (!parsed || typeof parsed !== "object") return {};
+		const prefs = {};
+		if (parsed.backend === "anki" || parsed.backend === "mock") prefs.backend = parsed.backend;
+		if (typeof parsed.deckName === "string") prefs.deckName = parsed.deckName;
+		if (SOURCES$2.includes(parsed.source)) prefs.source = parsed.source;
+		if (ORDERS$1.includes(parsed.order)) prefs.order = parsed.order;
+		if (typeof parsed.count === "number" && Number.isFinite(parsed.count)) prefs.count = parsed.count;
+		if (MODES$1.includes(parsed.mode)) prefs.mode = parsed.mode;
+		if (CARD_TYPES$2.includes(parsed.cardType)) prefs.cardType = parsed.cardType;
+		if (DIFFICULTIES$1.includes(parsed.difficulty)) prefs.difficulty = parsed.difficulty;
+		const delay = Number(parsed.retryDelayMin);
+		prefs.retryDelayMin = Number.isInteger(delay) && delay >= RETRY_DELAY_LIMITS.min && delay <= RETRY_DELAY_LIMITS.max ? delay : RETRY_DELAY_LIMITS.default;
+		return prefs;
+	}
+	function savePrefs(prefs) {
+		writeJson(PREFS_KEY, prefs);
+	}
+	const DEFAULT_PREFS = {
+		backend: "anki",
+		deckName: "",
+		source: "due-today",
+		order: "weak-first",
+		count: 10,
+		mode: "review",
+		cardType: "word",
+		difficulty: "normal",
+		retryDelayMin: RETRY_DELAY_LIMITS.default
+	};
+	/** All preferences with defaults filled in for first-time users. */
+	function loadFullPrefs() {
+		const saved = loadPrefs();
+		return {
+			backend: saved.backend ?? DEFAULT_PREFS.backend,
+			deckName: saved.deckName ?? DEFAULT_PREFS.deckName,
+			source: saved.source ?? DEFAULT_PREFS.source,
+			order: saved.order ?? DEFAULT_PREFS.order,
+			count: saved.count ?? DEFAULT_PREFS.count,
+			mode: saved.mode ?? DEFAULT_PREFS.mode,
+			cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
+			difficulty: saved.difficulty ?? DEFAULT_PREFS.difficulty,
+			retryDelayMin: saved.retryDelayMin ?? DEFAULT_PREFS.retryDelayMin
+		};
+	}
+	/** Merge a partial change into stored preferences and return the full result. */
+	function updatePrefs(patch) {
+		const next = {
+			...loadFullPrefs(),
+			...patch
+		};
+		savePrefs(next);
+		return next;
+	}
+	const GUEST_PROFILE = {
+		id: GUEST_ID,
+		name: GUEST_NAME,
+		createdAt: 0
+	};
+	let profilesState = null;
+	const profileListeners = /* @__PURE__ */ new Set();
+	function isProfile(value) {
+		if (!value || typeof value !== "object") return false;
+		const entry = value;
+		if (typeof entry.id !== "string" || !entry.id || entry.id === "guest") return false;
+		if (typeof entry.name !== "string" || !entry.name.trim()) return false;
+		if (entry.id.includes("/") || entry.id.includes(".")) return false;
+		return true;
+	}
+	function sanitizeProfileName(raw) {
+		return String(raw || "").replace(/\s+/g, " ").trim().slice(0, 32);
+	}
+	function loadProfilesState() {
+		if (profilesState) return profilesState;
+		const parsed = readJson(PROFILES_KEY, null);
+		const profiles = [];
+		let activeId = GUEST_ID;
+		if (parsed && typeof parsed === "object") {
+			const record = parsed;
+			if (Array.isArray(record.profiles)) {
+				for (const item of record.profiles) if (isProfile(item)) profiles.push({
+					id: item.id,
+					name: sanitizeProfileName(item.name),
+					createdAt: Number(item.createdAt) || Date.now()
+				});
+			}
+			if (typeof record.activeId === "string") activeId = record.activeId;
+		}
+		const all = [GUEST_PROFILE, ...profiles];
+		if (!all.some((profile) => profile.id === activeId)) activeId = GUEST_ID;
+		profilesState = {
+			activeId,
+			profiles: all
+		};
+		return profilesState;
+	}
+	function persistProfiles() {
+		if (!profilesState) return;
+		writeJson(PROFILES_KEY, profilesState);
+	}
+	function notifyProfileChange() {
+		const snapshot = getProfilesState();
+		profileListeners.forEach((listener) => {
+			try {
+				listener(snapshot);
+			} catch (error) {
+				console.error("Profile listener failed", error);
+			}
+		});
+	}
+	function getProfilesState() {
+		const state = loadProfilesState();
+		return {
+			activeId: state.activeId,
+			profiles: state.profiles.map((profile) => ({ ...profile }))
+		};
+	}
+	function getActiveProfile() {
+		const state = loadProfilesState();
+		return { ...state.profiles.find((profile) => profile.id === state.activeId) ?? GUEST_PROFILE };
+	}
+	function activeProfileId() {
+		return loadProfilesState().activeId;
+	}
+	function onProfileChange(listener) {
+		profileListeners.add(listener);
+		return () => profileListeners.delete(listener);
+	}
+	/** Storage key for one profile's data. Guest keeps the original `kotoba-lab.<kind>.v1` keys. */
+	function profileStorageKey(kind, profileId = activeProfileId()) {
+		if (profileId === "guest") return `kotoba-lab.${kind}.v1`;
+		return `kotoba-lab.${profileId}.${kind}.v1`;
+	}
+	function newProfileId() {
+		return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+	}
+	/** Sign in by name: switches to the matching profile or creates a new one. */
+	function signInProfile(rawName) {
+		const name = sanitizeProfileName(rawName);
+		if (!name) throw new Error("Enter a name to sign in.");
+		const state = loadProfilesState();
+		const existing = state.profiles.find((profile) => profile.id !== "guest" && profile.name.toLowerCase() === name.toLowerCase());
+		if (existing) {
+			const changed = state.activeId !== existing.id;
+			state.activeId = existing.id;
+			persistProfiles();
+			if (changed) notifyProfileChange();
+			return {
+				profile: { ...existing },
+				created: false
+			};
+		}
+		const profile = {
+			id: newProfileId(),
+			name,
+			createdAt: Date.now()
+		};
+		state.profiles.push(profile);
+		state.activeId = profile.id;
+		persistProfiles();
+		notifyProfileChange();
+		return {
+			profile: { ...profile },
+			created: true
+		};
+	}
+	function switchProfile(profileId) {
+		const state = loadProfilesState();
+		if (!state.profiles.some((profile) => profile.id === profileId)) return false;
+		if (state.activeId === profileId) return true;
+		state.activeId = profileId;
+		persistProfiles();
+		notifyProfileChange();
+		return true;
+	}
+	function loadDailyLog() {
+		const parsed = readJson(profileStorageKey("daily"), []);
+		if (!Array.isArray(parsed)) return [];
+		const rows = [];
+		for (const item of parsed) {
+			if (!item || typeof item !== "object") continue;
+			const row = item;
+			if (typeof row.at !== "number") continue;
+			rows.push({
+				at: row.at,
+				deckName: typeof row.deckName === "string" ? row.deckName : "",
+				total: Number(row.total) || 0,
+				clean: Number(row.clean) || 0,
+				misses: Number(row.misses) || 0,
+				typos: Number(row.typos) || 0,
+				avgCleanMs: Number(row.avgCleanMs) || 0
+			});
+		}
+		return rows.sort((a, b) => a.at - b.at);
+	}
+	function appendDailyLog(entry) {
+		const cutoff = entry.at - 31968e6;
+		const next = [...loadDailyLog().filter((row) => row.at >= cutoff), entry];
+		writeJson(profileStorageKey("daily"), next);
+		return next;
+	}
 	// _fork-build/src/lib/db.ts
-	const STATS_KEY = "kotoba-lab.stats.v1";
-	const ARCHIVED_KEY = "kotoba-lab.archived.v1";
+	function statsKey() {
+		return profileStorageKey("stats");
+	}
+	function archivedKey() {
+		return profileStorageKey("archived");
+	}
 	function readRows(key) {
 		try {
 			const raw = localStorage.getItem(key);
@@ -596,10 +877,10 @@
 		} catch {}
 	}
 	async function getAllStats() {
-		return readRows(STATS_KEY).filter((row) => row && Number.isFinite(row.cardId));
+		return readRows(statsKey()).filter((row) => row && Number.isFinite(row.cardId));
 	}
 	async function getAllArchived() {
-		return readRows(ARCHIVED_KEY).filter((row) => row && Number.isFinite(row.cardId)).sort((a, b) => b.archivedAt - a.archivedAt);
+		return readRows(archivedKey()).filter((row) => row && Number.isFinite(row.cardId)).sort((a, b) => b.archivedAt - a.archivedAt);
 	}
 	/**
 	* Move sent stats out of the active mistake book into the archive.
@@ -607,8 +888,8 @@
 	*/
 	async function archiveAndDeleteStats(entries) {
 		if (entries.length === 0) return 0;
-		const stats = readRows(STATS_KEY);
-		const archived = readRows(ARCHIVED_KEY);
+		const stats = readRows(statsKey());
+		const archived = readRows(archivedKey());
 		const byId = new Map(stats.map((row) => [row.cardId, row]));
 		const archivedById = new Map(archived.map((row) => [row.cardId, row]));
 		const fallbackTime = Date.now();
@@ -627,14 +908,14 @@
 			archivedCount += 1;
 		}
 		if (archivedCount > 0) {
-			writeRows(STATS_KEY, [...byId.values()]);
-			writeRows(ARCHIVED_KEY, [...archivedById.values()]);
+			writeRows(statsKey(), [...byId.values()]);
+			writeRows(archivedKey(), [...archivedById.values()]);
 		}
 		return archivedCount;
 	}
 	/** Same as recordFirstAttempt, also returning the previous row. */
 	async function recordFirstAttemptWithPrevious(card, firstTry, elapsedMs, now = Date.now()) {
-		const stats = readRows(STATS_KEY);
+		const stats = readRows(statsKey());
 		const index = stats.findIndex((row) => row.cardId === card.cardId);
 		const previous = index >= 0 ? stats[index] : void 0;
 		const next = applyAttempt(previous, card, {
@@ -644,7 +925,7 @@
 		});
 		if (index >= 0) stats[index] = next;
 		else stats.push(next);
-		writeRows(STATS_KEY, stats);
+		writeRows(statsKey(), stats);
 		return {
 			next,
 			previous
@@ -3014,155 +3295,6 @@
 		}
 		return fillMissingMeanings(cards);
 	}
-	// _fork-build/src/lib/storage.ts
-	const MAPPINGS_KEY = "kotoba-lab.mappings.v1";
-	const PREFS_KEY = "kotoba-lab.prefs.v1";
-	const DAILY_KEY = "kotoba-lab.daily.v1";
-	/** How long missed or hint-used words wait before coming back, in minutes. */
-	const RETRY_DELAY_LIMITS = {
-		min: 1,
-		max: 15,
-		step: 1,
-		default: 5
-	};
-	const SOURCES$2 = [
-		"whole",
-		"due-today",
-		"due-tomorrow"
-	];
-	const ORDERS$1 = [
-		"weak-first",
-		"shuffle",
-		"deck-order"
-	];
-	const MODES$1 = ["practice", "review"];
-	const CARD_TYPES$2 = ["word", "sentence"];
-	function storageAvailable() {
-		return typeof localStorage !== "undefined";
-	}
-	function readJson(key, fallback) {
-		if (!storageAvailable()) return fallback;
-		try {
-			const raw = localStorage.getItem(key);
-			if (raw === null) return fallback;
-			return JSON.parse(raw);
-		} catch {
-			return fallback;
-		}
-	}
-	function writeJson(key, value) {
-		if (!storageAvailable()) return;
-		try {
-			localStorage.setItem(key, JSON.stringify(value));
-		} catch {}
-	}
-	function isMapping(value) {
-		if (!value || typeof value !== "object") return false;
-		const entry = value;
-		if (typeof entry.expression !== "string" || typeof entry.reading !== "string" || typeof entry.meaning !== "string") return false;
-		for (const optional of [
-			"sentence",
-			"sentenceReading",
-			"sentenceMeaning",
-			"sentenceTarget"
-		]) if (entry[optional] !== void 0 && typeof entry[optional] !== "string") return false;
-		return true;
-	}
-	function loadSavedMappings() {
-		const parsed = readJson(MAPPINGS_KEY, {});
-		if (!parsed || typeof parsed !== "object") return {};
-		const result = {};
-		for (const [key, value] of Object.entries(parsed)) if (isMapping(value)) result[key] = value;
-		return result;
-	}
-	function saveMapping(key, mapping) {
-		if (!storageAvailable()) return;
-		try {
-			const all = loadSavedMappings();
-			all[key] = mapping;
-			localStorage.setItem(MAPPINGS_KEY, JSON.stringify(all));
-		} catch {}
-	}
-	function loadPrefs() {
-		const parsed = readJson(PREFS_KEY, {});
-		if (!parsed || typeof parsed !== "object") return {};
-		const prefs = {};
-		if (parsed.backend === "anki" || parsed.backend === "mock") prefs.backend = parsed.backend;
-		if (typeof parsed.deckName === "string") prefs.deckName = parsed.deckName;
-		if (SOURCES$2.includes(parsed.source)) prefs.source = parsed.source;
-		if (ORDERS$1.includes(parsed.order)) prefs.order = parsed.order;
-		if (typeof parsed.count === "number" && Number.isFinite(parsed.count)) prefs.count = parsed.count;
-		if (MODES$1.includes(parsed.mode)) prefs.mode = parsed.mode;
-		if (CARD_TYPES$2.includes(parsed.cardType)) prefs.cardType = parsed.cardType;
-		prefs.autoPlayAudio = typeof parsed.autoPlayAudio === "boolean" ? parsed.autoPlayAudio : true;
-		const delay = Number(parsed.retryDelayMin);
-		prefs.retryDelayMin = Number.isInteger(delay) && delay >= RETRY_DELAY_LIMITS.min && delay <= RETRY_DELAY_LIMITS.max ? delay : RETRY_DELAY_LIMITS.default;
-		return prefs;
-	}
-	function savePrefs(prefs) {
-		writeJson(PREFS_KEY, prefs);
-	}
-	const DEFAULT_PREFS = {
-		backend: "anki",
-		deckName: "",
-		source: "due-today",
-		order: "weak-first",
-		count: 10,
-		mode: "review",
-		cardType: "word",
-		autoPlayAudio: true,
-		retryDelayMin: RETRY_DELAY_LIMITS.default
-	};
-	/** All preferences with defaults filled in for first-time users. */
-	function loadFullPrefs() {
-		const saved = loadPrefs();
-		return {
-			backend: saved.backend ?? DEFAULT_PREFS.backend,
-			deckName: saved.deckName ?? DEFAULT_PREFS.deckName,
-			source: saved.source ?? DEFAULT_PREFS.source,
-			order: saved.order ?? DEFAULT_PREFS.order,
-			count: saved.count ?? DEFAULT_PREFS.count,
-			mode: saved.mode ?? DEFAULT_PREFS.mode,
-			cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
-			autoPlayAudio: saved.autoPlayAudio ?? DEFAULT_PREFS.autoPlayAudio,
-			retryDelayMin: saved.retryDelayMin ?? DEFAULT_PREFS.retryDelayMin
-		};
-	}
-	/** Merge a partial change into stored preferences and return the full result. */
-	function updatePrefs(patch) {
-		const next = {
-			...loadFullPrefs(),
-			...patch
-		};
-		savePrefs(next);
-		return next;
-	}
-	function loadDailyLog() {
-		const parsed = readJson(DAILY_KEY, []);
-		if (!Array.isArray(parsed)) return [];
-		const rows = [];
-		for (const item of parsed) {
-			if (!item || typeof item !== "object") continue;
-			const row = item;
-			if (typeof row.at !== "number") continue;
-			rows.push({
-				at: row.at,
-				deckName: typeof row.deckName === "string" ? row.deckName : "",
-				total: Number(row.total) || 0,
-				clean: Number(row.clean) || 0,
-				misses: Number(row.misses) || 0,
-				typos: Number(row.typos) || 0,
-				avgCleanMs: Number(row.avgCleanMs) || 0
-			});
-		}
-		return rows.sort((a, b) => a.at - b.at);
-	}
-	function appendDailyLog(entry) {
-		const cutoff = entry.at - 31968e6;
-		const next = [...loadDailyLog().filter((row) => row.at >= cutoff), entry];
-		writeJson(DAILY_KEY, next);
-		return next;
-	}
 	// _fork-build/src/fork/helpers.ts
 	function esc(value) {
 		return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -3257,6 +3389,241 @@
 		"pentatonic",
 		"wholetone"
 	];
+	const THEME_GROUPS = [{
+		label: "Dark Themes",
+		options: [
+			{
+				value: "dark-slate",
+				label: "Dark Slate (Default)"
+			},
+			{
+				value: "void",
+				label: "Void (True Black / OLED)"
+			},
+			{
+				value: "carbon",
+				label: "Carbon (High Contrast)"
+			},
+			{
+				value: "cyberpunk",
+				label: "Cyberpunk Neon"
+			},
+			{
+				value: "serika",
+				label: "Serika Dark"
+			},
+			{
+				value: "dracula",
+				label: "Dracula"
+			},
+			{
+				value: "nord",
+				label: "Nord"
+			},
+			{
+				value: "tokyo-night",
+				label: "Tokyo Night"
+			},
+			{
+				value: "gruvbox",
+				label: "Gruvbox Dark"
+			},
+			{
+				value: "rose-pine",
+				label: "Rosé Pine"
+			},
+			{
+				value: "monokai",
+				label: "Monokai Pro"
+			},
+			{
+				value: "one-dark",
+				label: "One Dark"
+			},
+			{
+				value: "everforest",
+				label: "Everforest"
+			}
+		]
+	}, {
+		label: "Light Themes",
+		options: [
+			{
+				value: "manga-print",
+				label: "Manga Print (Faded)"
+			},
+			{
+				value: "solarized-light",
+				label: "Solarized Light"
+			},
+			{
+				value: "github-light",
+				label: "GitHub Light"
+			}
+		]
+	}];
+	const FONT_GROUPS = [
+		{
+			label: "Standard Styles",
+			options: [
+				{
+					value: "font-modern",
+					label: "Modern Gothic (Default)"
+				},
+				{
+					value: "font-noto",
+					label: "Noto Sans (Ultra Clean)"
+				},
+				{
+					value: "font-serif",
+					label: "Traditional Mincho (Kaisei)"
+				},
+				{
+					value: "font-hina",
+					label: "Delicate Mincho (Hina)"
+				}
+			]
+		},
+		{
+			label: "Handwriting & Pop",
+			options: [
+				{
+					value: "font-brush",
+					label: "Calligraphy Brush (Yuji)"
+				},
+				{
+					value: "font-yomogi",
+					label: "Thin Handwriting (Yomogi)"
+				},
+				{
+					value: "font-hachi",
+					label: "80s Gyaru Pop (Hachi Maru)"
+				},
+				{
+					value: "font-mochiy",
+					label: "Comic Pop Art (Mochiy)"
+				},
+				{
+					value: "font-rounded",
+					label: "Rounded Pop (Zen Maru)"
+				}
+			]
+		},
+		{
+			label: "Experimental & Retro",
+			options: [
+				{
+					value: "font-pixel",
+					label: "Retro 8-Bit (DotGothic)"
+				},
+				{
+					value: "font-carved",
+					label: "Wood Carved (Chokokutai)"
+				},
+				{
+					value: "font-bomb",
+					label: "Bubble Graffiti (Cherry Bomb)"
+				},
+				{
+					value: "font-zoo",
+					label: "Abstract Grill (Zen Tokyo Zoo)"
+				}
+			]
+		}
+	];
+	const SOUND_GROUPS = [
+		{
+			label: "Keyboards",
+			options: [
+				{
+					value: "click",
+					label: "Click"
+				},
+				{
+					value: "thock",
+					label: "Thock (Creams)"
+				},
+				{
+					value: "typewriter",
+					label: "Typewriter"
+				},
+				{
+					value: "pop",
+					label: "Pop"
+				}
+			]
+		},
+		{
+			label: "Game",
+			options: [
+				{
+					value: "beep",
+					label: "Beep"
+				},
+				{
+					value: "osu",
+					label: "Osu"
+				},
+				{
+					value: "hitmarker",
+					label: "Hitmarker"
+				}
+			]
+		},
+		{
+			label: "Tones",
+			options: [
+				{
+					value: "sine",
+					label: "Sine"
+				},
+				{
+					value: "triangle",
+					label: "Triangle"
+				},
+				{
+					value: "square",
+					label: "Square"
+				},
+				{
+					value: "sawtooth",
+					label: "Sawtooth"
+				}
+			]
+		},
+		{
+			label: "Melodic",
+			options: [{
+				value: "pentatonic",
+				label: "Pentatonic"
+			}, {
+				value: "wholetone",
+				label: "Whole Tone"
+			}]
+		}
+	];
+	const THEME_SHORT_NAMES = {
+		"dark-slate": "Dark Slate",
+		void: "Void",
+		carbon: "Carbon",
+		cyberpunk: "Cyberpunk",
+		serika: "Serika",
+		dracula: "Dracula",
+		nord: "Nord",
+		"tokyo-night": "Tokyo Night",
+		gruvbox: "Gruvbox",
+		"rose-pine": "Rosé Pine",
+		monokai: "Monokai",
+		"one-dark": "One Dark",
+		everforest: "Everforest",
+		"manga-print": "Manga Print",
+		"solarized-light": "Solarized Light",
+		"github-light": "GitHub Light"
+	};
+	/** Short display name for a theme id (footer, swatches, search). */
+	function themeName(id) {
+		return THEME_SHORT_NAMES[id] ?? id;
+	}
 	const SIZE_LIMITS = {
 		main: {
 			min: 1.2,
@@ -3679,11 +4046,11 @@
 			nextSeq: 1
 		};
 	}
-	/** Queue a card to come back at `dueAt` (ms timestamp). */
+	/** Queue a card to come back at `dueAt` (ms timestamp). Re-scheduling replaces its pending retry. */
 	function scheduleRetry(queue, card, dueAt) {
 		return {
 			fresh: queue.fresh,
-			retries: [...queue.retries, {
+			retries: [...queue.retries.filter((entry) => entry.card.cardId !== card.cardId), {
 				card,
 				dueAt,
 				seq: queue.nextSeq
@@ -3957,32 +4324,40 @@
 		word;
 		canonical;
 		callbacks;
+		keepMistakes;
 		typedInput = [];
+		wrongInput = [];
 		kanaPartial = "";
 		romajiAlt = "";
 		done = false;
 		constructor(word, callbacks = {}) {
 			this.word = word;
 			this.callbacks = callbacks;
+			this.keepMistakes = Boolean(callbacks.keepMistakes);
 			this.canonical = typedRomajiFor(word);
 		}
 		getState() {
 			return {
-				typed: [...this.typedInput],
+				typed: [...this.typedInput, ...this.wrongInput],
 				romaji: this.canonical,
-				done: this.done
+				done: this.done,
+				wrong: this.wrongInput.length
 			};
 		}
 		getTypedDisplay() {
-			return this.typedInput.join("");
+			return this.typedInput.join("") + this.wrongInput.join("");
 		}
 		handleKey(key) {
 			if (this.done) return;
 			this.callbacks.onKeySound?.();
 			const currentWord = this.word;
 			const currentRomaji = this.canonical;
+			const keyChar = isKanaKey(key) ? toHiraganaKey(key) : key.toLowerCase();
 			if (key === "Backspace") {
-				if (this.kanaPartial) {
+				if (this.wrongInput.length > 0) {
+					this.wrongInput.pop();
+					this.callbacks.onDisplayChange?.();
+				} else if (this.kanaPartial) {
 					this.kanaPartial = this.kanaPartial.slice(0, -1);
 					this.callbacks.onDisplayChange?.();
 				} else if (this.romajiAlt) {
@@ -3996,19 +4371,35 @@
 			}
 			if (key.length !== 1) return;
 			this.callbacks.onUserActive?.();
+			if (this.keepMistakes && this.wrongInput.length > 0) {
+				const displayed = this.typedInput.join("") + this.wrongInput.join("") + keyChar;
+				this.wrongInput.push(keyChar);
+				this.callbacks.onMistake?.(displayed);
+				this.callbacks.onDisplayChange?.();
+				return;
+			}
 			const acceptKeypress = (letters) => {
 				letters.forEach((ch) => this.typedInput.push(ch));
 				if (this.typedInput.length === currentRomaji.length) {
 					this.done = true;
 					this.typedInput = [];
+					this.wrongInput = [];
 					this.kanaPartial = "";
 					this.romajiAlt = "";
 					this.callbacks.onComplete?.(currentRomaji);
 				}
 			};
 			const registerMistake = () => {
-				const displayed = this.typedInput.join("") + this.kanaPartial + this.romajiAlt + (isKanaKey(key) ? toHiraganaKey(key) : key.toLowerCase());
+				const displayed = this.typedInput.join("") + this.wrongInput.join("") + this.kanaPartial + this.romajiAlt + keyChar;
+				if (this.keepMistakes) {
+					this.wrongInput.push(keyChar);
+					this.kanaPartial = "";
+					this.romajiAlt = "";
+					this.callbacks.onMistake?.(displayed);
+					return;
+				}
 				this.typedInput = [];
+				this.wrongInput = [];
 				this.kanaPartial = "";
 				this.romajiAlt = "";
 				this.callbacks.onMistake?.(displayed);
@@ -4062,6 +4453,11 @@
 		}
 	};
 	// _fork-build/src/fork/typing.ts
+	const DIFFICULTY_LABEL = {
+		normal: "Normal",
+		expert: "Expert",
+		master: "Master"
+	};
 	/** Auto-advance delays after each answer state (ms). Enter/Space skips the wait. */
 	const FEEDBACK_MS = {
 		wrong: 1600,
@@ -4106,7 +4502,7 @@
 		const { cards, config } = ctx;
 		const retryDelayMs = config.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
 		const retryLabel = formatRetryDelay(retryDelayMs);
-		const autoPlayAudio = Boolean(config.autoPlayAudio);
+		const difficulty = config.difficulty ?? "normal";
 		root.innerHTML = `
     <div class="kl-shell kl-typing-shell">
       <div class="kl-typing-inner" id="typing-inner" data-feedback="typing">
@@ -4114,7 +4510,7 @@
           <div class="kl-session-meta">
             <span class="kl-session-deck">${esc(config.deckName || "Typing session")}</span>
             <span class="kl-session-dot" aria-hidden="true">·</span>
-            <span class="kl-session-mode">${config.mode === "review" ? "Review" : "Practice"}</span>
+            <span class="kl-session-mode">${config.mode === "review" ? "Review" : "Practice"} · ${DIFFICULTY_LABEL[difficulty]}</span>
             <span class="kl-session-status" id="typing-status" role="status">Type the reading in romaji or kana</span>
           </div>
           <div class="kl-session-actions">
@@ -4287,6 +4683,8 @@
 		let finished = false;
 		let destroyed = false;
 		let sentenceRaw = "";
+		let sentenceWrong = "";
+		let attemptMissed = false;
 		let mobileInputLast = "";
 		let session = null;
 		function clearAdvanceTimer() {
@@ -4463,9 +4861,10 @@
 				return;
 			}
 			if (feedback.kind === "hinted") {
+				const title = feedback.reason === "miss" ? "Correct after a mistake — marked “Need to review”" : "Correct with a hint — marked “Need to review”";
 				feedbackEl.innerHTML = `
         <div class="kl-feedback-box kl-feedback-hinted animate-in">
-          <p class="kl-feedback-title">Correct with a hint — marked “Need to review”</p>
+          <p class="kl-feedback-title">${title}</p>
           <p class="kl-feedback-body">Back in ${esc(retryLabel)} (sooner when no new cards are left). Next word in a moment…</p>
         </div>`;
 				return;
@@ -4488,19 +4887,27 @@
 		function renderLiveInput() {
 			liveInputText.innerHTML = "";
 			let chunks = [];
+			let wrong = 0;
 			if (phase === "typing" && attempt) {
-				if (isSentenceCard(attempt.card)) chunks = [...normalizeSentenceAnswer(sentenceRaw)];
-				else if (session) chunks = session.getState().typed;
+				if (isSentenceCard(attempt.card)) {
+					chunks = [...normalizeSentenceAnswer(sentenceRaw), ...sentenceWrong.split("")];
+					wrong = sentenceWrong.length;
+				} else if (session) {
+					const state = session.getState();
+					chunks = state.typed;
+					wrong = state.wrong;
+				}
 			} else if (feedback && feedback.typed) chunks = [...feedback.typed];
 			if (chunks.length === 0) {
 				inputPlaceholder.style.display = "inline";
 				return;
 			}
 			inputPlaceholder.style.display = "none";
-			chunks.forEach((char) => {
+			const validCount = Math.max(0, chunks.length - wrong);
+			chunks.forEach((char, index) => {
 				const span = document.createElement("span");
 				span.textContent = char;
-				span.className = "typed-char-neutral";
+				span.className = index >= validCount ? "typed-char-wrong" : "typed-char-neutral";
 				liveInputText.appendChild(span);
 			});
 		}
@@ -4516,14 +4923,22 @@
 			if (!activeTile) return;
 			if (phase === "typing") {
 				let typed = [];
-				if (isSentenceCard(active.card)) typed = [...normalizeSentenceAnswer(sentenceRaw)];
-				else if (session) typed = session.getState().typed;
+				let wrong = 0;
+				if (isSentenceCard(active.card)) {
+					typed = [...normalizeSentenceAnswer(sentenceRaw), ...sentenceWrong.split("")];
+					wrong = sentenceWrong.length;
+				} else if (session) {
+					const state = session.getState();
+					typed = state.typed;
+					wrong = state.wrong;
+				}
+				const validCount = Math.max(0, typed.length - wrong);
 				const spans = activeTile.querySelectorAll(".romaji-text .char");
 				const started = typed.length > 0;
 				spans.forEach((span, idx) => {
 					span.classList.remove("current", "neutral-typed");
-					if (idx < typed.length) span.classList.add("neutral-typed");
-					else if (started && idx === typed.length) span.classList.add("current");
+					if (idx < validCount) span.classList.add("neutral-typed");
+					else if (started && wrong === 0 && idx === validCount) span.classList.add("current");
 				});
 			} else wordsContainer.querySelectorAll(".char.current, .char.neutral-typed").forEach((span) => {
 				span.classList.remove("current", "neutral-typed");
@@ -4553,6 +4968,8 @@
 				meaning: false
 			};
 			sentenceRaw = "";
+			sentenceWrong = "";
+			attemptMissed = false;
 			shift = {
 				down: false,
 				used: false
@@ -4567,6 +4984,7 @@
 				inputPlaceholder.textContent = "Type the sentence reading";
 			} else {
 				session = new WordTypingSession(wordForCard(card), {
+					keepMistakes: difficulty === "normal",
 					onKeySound: () => playKeySound(),
 					onUserActive: () => void 0,
 					onDisplayChange: () => {
@@ -4585,7 +5003,6 @@
 			}
 			clearAllCharStates();
 			renderAll();
-			if (autoPlayAudio) playCardAudio(card);
 		}
 		function beginNextCard() {
 			if (destroyed || finished) return;
@@ -4649,13 +5066,16 @@
 			const card = active.card;
 			const elapsedMs = Math.max(0, Math.round(performance.now() - startTime));
 			const usedHint = hintUsed;
+			const missed = attemptMissed;
+			const reason = missed ? "miss" : "hint";
 			if (active.fromRetry) {
-				if (usedHint) {
+				if (usedHint || missed) {
 					rescheduleCard(card);
 					showFeedback("hinted", {
 						kind: "hinted",
 						typed: normalized,
-						elapsedMs
+						elapsedMs,
+						reason
 					});
 					return;
 				}
@@ -4672,13 +5092,14 @@
 				});
 				return;
 			}
-			if (usedHint) {
-				ensureFirstAttemptMiss(active, true, normalized, elapsedMs);
+			if (usedHint || missed) {
+				ensureFirstAttemptMiss(active, usedHint, normalized, elapsedMs);
 				rescheduleCard(card);
 				showFeedback("hinted", {
 					kind: "hinted",
 					typed: normalized,
-					elapsedMs
+					elapsedMs,
+					reason
 				});
 				return;
 			}
@@ -4708,10 +5129,37 @@
 			ensureFirstAttemptMiss(active, hintUsed, normalized, elapsedMs);
 			markTileReview(card.cardId);
 			rescheduleCard(card);
-			showFeedback("wrong", {
-				kind: "wrong",
-				typed: normalized,
-				elapsedMs
+			if (difficulty === "master") {
+				showFeedback("wrong", {
+					kind: "wrong",
+					typed: normalized,
+					elapsedMs
+				});
+				return;
+			}
+			attemptMissed = true;
+			syncChrome();
+			syncTiles();
+			updateDisplay();
+		}
+		function sentenceIsPending(raw, normalized, accepted) {
+			const rawLower = normalizeWhitespaceFree(raw.normalize("NFKC").toLowerCase());
+			let typedRomaji = "";
+			try {
+				typedRomaji = normalizeWhitespaceFree(toRomaji(normalized).toLowerCase());
+			} catch {
+				typedRomaji = "";
+			}
+			return accepted.some((reading) => {
+				if (reading.startsWith(normalized)) return true;
+				let readingRomaji = "";
+				try {
+					readingRomaji = normalizeWhitespaceFree(toRomaji(reading).toLowerCase());
+				} catch {
+					readingRomaji = "";
+				}
+				if (!readingRomaji) return false;
+				return readingRomaji.startsWith(rawLower) || typedRomaji !== "" && readingRomaji.startsWith(typedRomaji);
 			});
 		}
 		function processSentenceRaw() {
@@ -4728,28 +5176,25 @@
 				handleCorrect(active, normalized);
 				return;
 			}
-			const rawLower = normalizeWhitespaceFree(raw.normalize("NFKC").toLowerCase());
-			let typedRomaji = "";
-			try {
-				typedRomaji = normalizeWhitespaceFree(toRomaji(normalized).toLowerCase());
-			} catch {
-				typedRomaji = "";
-			}
-			if (accepted.some((reading) => {
-				if (reading.startsWith(normalized)) return true;
-				let readingRomaji = "";
-				try {
-					readingRomaji = normalizeWhitespaceFree(toRomaji(reading).toLowerCase());
-				} catch {
-					readingRomaji = "";
-				}
-				if (!readingRomaji) return false;
-				return readingRomaji.startsWith(rawLower) || typedRomaji !== "" && readingRomaji.startsWith(typedRomaji);
-			})) {
+			if (sentenceIsPending(raw, normalized, accepted)) {
 				updateDisplay();
 				return;
 			}
-			sentenceRaw = "";
+			if (difficulty === "master") {
+				sentenceRaw = "";
+				sentenceWrong = "";
+				handleWrongKey(active, normalized);
+				return;
+			}
+			const chars = [...raw];
+			const offending = chars.pop() ?? "";
+			if (difficulty === "normal") {
+				sentenceRaw = chars.join("");
+				sentenceWrong += offending.normalize("NFKC").toLowerCase();
+			} else {
+				sentenceRaw = "";
+				sentenceWrong = "";
+			}
 			handleWrongKey(active, normalized);
 		}
 		function handleAnswerKey(key) {
@@ -4758,6 +5203,11 @@
 			if (isSentenceCard(active.card)) {
 				if (key === "Backspace") {
 					playKeySound();
+					if (sentenceWrong) {
+						sentenceWrong = [...sentenceWrong].slice(0, -1).join("");
+						updateDisplay();
+						return;
+					}
 					if (!sentenceRaw) return;
 					sentenceRaw = [...sentenceRaw].slice(0, -1).join("");
 					updateDisplay();
@@ -4765,6 +5215,11 @@
 				}
 				if (key.length !== 1) return;
 				playKeySound();
+				if (sentenceWrong) {
+					sentenceWrong += key.normalize("NFKC").toLowerCase();
+					handleWrongKey(active, normalizeSentenceAnswer(sentenceRaw + sentenceWrong));
+					return;
+				}
 				sentenceRaw += key;
 				processSentenceRaw();
 				return;
@@ -4915,6 +5370,8 @@
 		} };
 	}
 	// _fork-build/src/fork/anki.ts
+	/** Last seen state per backend so the ANKI tab paints instantly when reopened. */
+	const snapshots = {};
 	const SOURCES$1 = [
 		{
 			value: "whole",
@@ -4978,20 +5435,21 @@
 		let connectionSeq = 0;
 		let poolSeq = 0;
 		const mappingsRef = loadSavedMappings();
-		let savedDeckRef = initial.deckName;
+		let savedDeck = initial.deckName;
 		let backend = initial.backend;
-		let connection = initial.backend === "mock" ? "online" : "checking";
-		let connectionError = null;
-		let decks = [];
-		let deckName = initial.backend === "mock" ? MOCK_DECK_NAME : initial.deckName;
+		const cached = snapshots[backend];
+		let connection = cached?.connection ?? (backend === "mock" ? "online" : "checking");
+		let connectionError = cached?.connectionError ?? null;
+		let decks = cached ? [...cached.decks] : backend === "mock" ? [MOCK_DECK_NAME] : [];
+		let deckName = cached?.deckName ?? (backend === "mock" ? "Demo Deck · JLPT N3 Starter" : initial.deckName);
 		let source = initial.source;
 		let cardType = initial.cardType;
-		let counts = null;
+		let counts = cached?.counts ? { ...cached.counts } : null;
 		let poolLoading = false;
-		let models = [];
+		let models = cached?.models ?? [];
 		let sampleLoading = false;
-		let sampleError = null;
-		let desk = null;
+		let sampleError = cached?.sampleError ?? null;
+		let desk = cached?.desk ? { ...cached.desk } : null;
 		const sentenceCache = /* @__PURE__ */ new Map();
 		const pendingDerivations = /* @__PURE__ */ new Set();
 		function deckReady() {
@@ -5051,7 +5509,7 @@
 				};
 			} catch {
 				if (destroyed) return;
-				desk = {
+				if (!desk) desk = {
 					total: 0,
 					weak: 0,
 					steady: 0
@@ -5059,11 +5517,35 @@
 			}
 			render();
 		}
+		function saveSnapshot() {
+			snapshots[backend] = {
+				connection,
+				connectionError,
+				decks: [...decks],
+				deckName,
+				counts: counts ? { ...counts } : null,
+				models,
+				sampleError,
+				desk: desk ? { ...desk } : null
+			};
+		}
+		function restoreSnapshot(next) {
+			const snap = snapshots[next];
+			if (!snap) return false;
+			connection = snap.connection;
+			connectionError = snap.connectionError;
+			decks = [...snap.decks];
+			deckName = snap.deckName;
+			counts = snap.counts ? { ...snap.counts } : null;
+			models = snap.models;
+			sampleError = snap.sampleError;
+			desk = snap.desk ? { ...snap.desk } : null;
+			return true;
+		}
 		async function loadConnection() {
 			if (destroyed) return;
 			const seq = ++connectionSeq;
 			++poolSeq;
-			sampleError = null;
 			poolLoading = false;
 			sampleLoading = false;
 			if (backend === "mock") {
@@ -5071,29 +5553,28 @@
 				connectionError = null;
 				decks = [MOCK_DECK_NAME];
 				deckName = MOCK_DECK_NAME;
-				counts = null;
-				models = [];
 				render();
 				loadPool();
 				return;
 			}
-			connection = "checking";
-			connectionError = null;
-			counts = null;
-			models = [];
-			render();
 			const src = getDeckSource("anki");
 			src.clearCache?.();
 			try {
 				const list = await src.listDecks();
 				if (destroyed || seq !== connectionSeq) return;
 				connection = "online";
+				connectionError = null;
 				decks = list;
-				const saved = savedDeckRef.current;
+				const saved = savedDeck;
 				const preferred = saved && list.includes(saved) ? saved : list.includes("Mining") ? "Mining" : list.find((name) => name !== "Default") ?? list[0] ?? "";
-				deckName = preferred;
+				if (preferred !== deckName) {
+					deckName = preferred;
+					counts = null;
+					models = [];
+					sampleError = null;
+				}
 				if (preferred && preferred !== saved) {
-					savedDeckRef.current = preferred;
+					savedDeck = preferred;
 					updatePrefs({ deckName: preferred });
 				}
 				render();
@@ -5105,6 +5586,7 @@
 				deckName = "";
 				counts = null;
 				models = [];
+				sampleError = null;
 				connectionError = errorMessage(cause, "Anki is not answering.");
 				render();
 			}
@@ -5113,8 +5595,6 @@
 			if (destroyed) return;
 			const seq = ++poolSeq;
 			if (!deckReady()) {
-				counts = null;
-				models = [];
 				poolLoading = false;
 				sampleLoading = false;
 				render();
@@ -5126,8 +5606,6 @@
 			poolLoading = true;
 			sampleLoading = true;
 			sampleError = null;
-			counts = null;
-			models = [];
 			render();
 			try {
 				const lists = await Promise.all(SOURCES$1.map((entry) => src.listCards(deck, entry.value)));
@@ -5185,29 +5663,39 @@
 			if (next === backend) return;
 			updatePrefs({ backend: next });
 			backend = next;
-			if (next === "anki") {
-				connection = "checking";
+			++connectionSeq;
+			++poolSeq;
+			if (!restoreSnapshot(next)) {
+				connection = next === "mock" ? "online" : "checking";
 				connectionError = null;
-				deckName = savedDeckRef.current;
-			} else {
-				connection = "online";
-				connectionError = null;
-				deckName = MOCK_DECK_NAME;
+				decks = next === "mock" ? [MOCK_DECK_NAME] : [];
+				deckName = next === "mock" ? MOCK_DECK_NAME : savedDeck;
+				counts = null;
+				models = [];
+				sampleError = null;
+				desk = null;
 			}
+			render();
 			loadConnection();
+			loadDesk();
 		}
 		function changeDeck(next) {
 			deckName = next;
 			if (backend === "anki") {
-				savedDeckRef.current = next;
+				savedDeck = next;
 				updatePrefs({ deckName: next });
 			}
+			counts = null;
+			models = [];
+			sampleError = null;
 			render();
 			loadPool();
 		}
 		function changeSource(next) {
 			source = next;
 			updatePrefs({ source: next });
+			models = [];
+			sampleError = null;
 			render();
 			loadPool();
 		}
@@ -5340,9 +5828,11 @@
 		}
 		function renderMappingBody() {
 			if (!deckReady()) return "<p class=\"kl-mapping-note\">Connect Anki or switch to the demo deck to inspect fields.</p>";
-			if (sampleError) return `<p class="kl-alert" role="alert">${esc(sampleError)}</p>`;
-			if (sampleLoading || poolLoading) return `<p class="kl-mapping-note kl-mapping-loading">${spinner(14)} Reading a sample of cards…</p>`;
-			if (models.length === 0) return "<p class=\"kl-mapping-note\">No cards in this pool to sample.</p>";
+			if (sampleError && models.length === 0) return `<p class="kl-alert" role="alert">${esc(sampleError)}</p>`;
+			if (models.length === 0) {
+				if (sampleLoading || poolLoading) return `<p class="kl-mapping-note kl-mapping-loading">${spinner(14)} Reading a sample of cards…</p>`;
+				return "<p class=\"kl-mapping-note\">No cards in this pool to sample.</p>";
+			}
 			return `<div class="kl-model-list">${renderModels()}</div>`;
 		}
 		function render() {
@@ -5369,7 +5859,7 @@
 			else {
 				const sourceButtons = SOURCES$1.map((entry) => {
 					const value = counts ? counts[entry.value] : void 0;
-					const countLabel = poolLoading || value === void 0 ? "…" : String(value);
+					const countLabel = value === void 0 ? "…" : String(value);
 					return `<button type="button" class="kl-seg-btn kl-anki-seg-btn${source === entry.value ? " is-active" : ""}" data-action="source" data-value="${esc(entry.value)}" aria-pressed="${source === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${esc(countLabel)}</span></button>`;
 				}).join("");
 				const cardTypeButtons = CARD_TYPES$1.map((entry) => `<button type="button" class="kl-seg-btn kl-anki-seg-btn${cardType === entry.value ? " is-active" : ""}" data-action="card-type" data-value="${esc(entry.value)}" aria-pressed="${cardType === entry.value}">${esc(entry.label)}</button>`).join("");
@@ -5457,6 +5947,7 @@
         </section>
       </div>
     </div>`;
+			saveSnapshot();
 			bind();
 		}
 		function bind() {
@@ -5509,225 +6000,12 @@
 		} };
 	}
 	// _fork-build/src/fork/config.ts
-	const THEME_GROUPS = [{
-		label: "Dark Themes",
-		options: [
-			{
-				value: "dark-slate",
-				label: "Dark Slate (Default)"
-			},
-			{
-				value: "void",
-				label: "Void (True Black / OLED)"
-			},
-			{
-				value: "carbon",
-				label: "Carbon (High Contrast)"
-			},
-			{
-				value: "cyberpunk",
-				label: "Cyberpunk Neon"
-			},
-			{
-				value: "serika",
-				label: "Serika Dark"
-			},
-			{
-				value: "dracula",
-				label: "Dracula"
-			},
-			{
-				value: "nord",
-				label: "Nord"
-			},
-			{
-				value: "tokyo-night",
-				label: "Tokyo Night"
-			},
-			{
-				value: "gruvbox",
-				label: "Gruvbox Dark"
-			},
-			{
-				value: "rose-pine",
-				label: "Rosé Pine"
-			},
-			{
-				value: "monokai",
-				label: "Monokai Pro"
-			},
-			{
-				value: "one-dark",
-				label: "One Dark"
-			},
-			{
-				value: "everforest",
-				label: "Everforest"
-			}
-		]
-	}, {
-		label: "Light Themes",
-		options: [
-			{
-				value: "manga-print",
-				label: "Manga Print (Faded)"
-			},
-			{
-				value: "solarized-light",
-				label: "Solarized Light"
-			},
-			{
-				value: "github-light",
-				label: "GitHub Light"
-			}
-		]
-	}];
-	const FONT_GROUPS = [
-		{
-			label: "Standard Styles",
-			options: [
-				{
-					value: "font-modern",
-					label: "Modern Gothic (Default)"
-				},
-				{
-					value: "font-noto",
-					label: "Noto Sans (Ultra Clean)"
-				},
-				{
-					value: "font-serif",
-					label: "Traditional Mincho (Kaisei)"
-				},
-				{
-					value: "font-hina",
-					label: "Delicate Mincho (Hina)"
-				}
-			]
-		},
-		{
-			label: "Handwriting & Pop",
-			options: [
-				{
-					value: "font-brush",
-					label: "Calligraphy Brush (Yuji)"
-				},
-				{
-					value: "font-yomogi",
-					label: "Thin Handwriting (Yomogi)"
-				},
-				{
-					value: "font-hachi",
-					label: "80s Gyaru Pop (Hachi Maru)"
-				},
-				{
-					value: "font-mochiy",
-					label: "Comic Pop Art (Mochiy)"
-				},
-				{
-					value: "font-rounded",
-					label: "Rounded Pop (Zen Maru)"
-				}
-			]
-		},
-		{
-			label: "Experimental & Retro",
-			options: [
-				{
-					value: "font-pixel",
-					label: "Retro 8-Bit (DotGothic)"
-				},
-				{
-					value: "font-carved",
-					label: "Wood Carved (Chokokutai)"
-				},
-				{
-					value: "font-bomb",
-					label: "Bubble Graffiti (Cherry Bomb)"
-				},
-				{
-					value: "font-zoo",
-					label: "Abstract Grill (Zen Tokyo Zoo)"
-				}
-			]
-		}
-	];
-	const SOUND_GROUPS = [
-		{
-			label: "Keyboards",
-			options: [
-				{
-					value: "click",
-					label: "Click"
-				},
-				{
-					value: "thock",
-					label: "Thock (Creams)"
-				},
-				{
-					value: "typewriter",
-					label: "Typewriter"
-				},
-				{
-					value: "pop",
-					label: "Pop"
-				}
-			]
-		},
-		{
-			label: "Game",
-			options: [
-				{
-					value: "beep",
-					label: "Beep"
-				},
-				{
-					value: "osu",
-					label: "Osu"
-				},
-				{
-					value: "hitmarker",
-					label: "Hitmarker"
-				}
-			]
-		},
-		{
-			label: "Tones",
-			options: [
-				{
-					value: "sine",
-					label: "Sine"
-				},
-				{
-					value: "triangle",
-					label: "Triangle"
-				},
-				{
-					value: "square",
-					label: "Square"
-				},
-				{
-					value: "sawtooth",
-					label: "Sawtooth"
-				}
-			]
-		},
-		{
-			label: "Melodic",
-			options: [{
-				value: "pentatonic",
-				label: "Pentatonic"
-			}, {
-				value: "wholetone",
-				label: "Whole Tone"
-			}]
-		}
-	];
 	const SIZE_ROWS = [
 		{
 			key: "main",
 			id: "size-main",
-			label: "Main expression (kanji prompt)",
-			hint: "The big word on word cards. Sentence cards keep a responsive sentence prompt instead.",
+			label: "Main expression",
+			hint: "The big kanji prompt on word cards. Sentence cards keep a responsive sentence prompt instead.",
 			limits: SIZE_LIMITS.main
 		},
 		{
@@ -5769,27 +6047,27 @@
 			const sizeHTML = SIZE_ROWS.map((row) => {
 				const value = row.key === "main" ? appearance.mainFontSize : row.key === "sub" ? appearance.subFontSize : appearance.meaningFontSize;
 				const text = formatRem(value, row.key);
-				return `<div class="kl-config-slider-block" data-slider-block="${row.key}">
-        <div class="kl-slider-head">
-          <label for="${row.id}" class="kl-config-control-label">${esc(row.label)}</label>
-          <output for="${row.id}" class="kl-slider-value kl-tabular" data-slider-output="${row.key}" aria-live="polite">${esc(text)}</output>
+				return `<div class="kl-row">
+        <label for="${row.id}" class="kl-row-label">${esc(row.label)}</label>
+        <div class="kl-row-body">
+          <div class="kl-slider-line">
+            <input id="${row.id}" type="range" class="kl-slider kl-config-slider" data-slider="size" data-size-key="${row.key}" min="${row.limits.min}" max="${row.limits.max}" step="${row.limits.step}" value="${value}" style="--pct: ${percent(value, row.limits.min, row.limits.max)}" aria-valuetext="${esc(text)}" />
+            <output for="${row.id}" class="kl-slider-value kl-tabular" data-slider-output="${row.key}" aria-live="polite">${esc(text)}</output>
+          </div>
+          <p class="kl-hint">${esc(row.hint)}</p>
         </div>
-        <input id="${row.id}" type="range" class="kl-slider kl-config-slider" data-slider="size" data-size-key="${row.key}" min="${row.limits.min}" max="${row.limits.max}" step="${row.limits.step}" value="${value}" style="--pct: ${percent(value, row.limits.min, row.limits.max)}" aria-valuetext="${esc(text)}" />
-        <p class="kl-hint">${esc(row.hint)}</p>
       </div>`;
 			}).join("");
 			const retry = prefs.retryDelayMin;
 			const retryText = `${retry} min`;
 			const rows = appearance.rowCount;
 			const rowsText = String(rows);
-			const wordSpacingButtons = `<button type="button" class="kl-seg-btn${!appearance.tightSpacing ? " is-active" : ""}" data-action="spacing-normal" aria-pressed="${!appearance.tightSpacing}">normal</button>
-      <button type="button" class="kl-seg-btn${appearance.tightSpacing ? " is-active" : ""}" data-action="spacing-tight" aria-pressed="${appearance.tightSpacing}">no spaces</button>`;
-			const liveInputButtons = `<button type="button" class="kl-seg-btn${!appearance.inputBoxHidden ? " is-active" : ""}" data-action="input-show" aria-pressed="${!appearance.inputBoxHidden}">show</button>
-      <button type="button" class="kl-seg-btn${appearance.inputBoxHidden ? " is-active" : ""}" data-action="input-hide" aria-pressed="${appearance.inputBoxHidden}">hide</button>`;
+			const wordSpacingButtons = `<button type="button" class="kl-seg-btn${!appearance.tightSpacing ? " is-active" : ""}" data-action="spacing-normal" aria-pressed="${!appearance.tightSpacing}">Normal</button>
+      <button type="button" class="kl-seg-btn${appearance.tightSpacing ? " is-active" : ""}" data-action="spacing-tight" aria-pressed="${appearance.tightSpacing}">No spaces</button>`;
+			const liveInputButtons = `<button type="button" class="kl-seg-btn${!appearance.inputBoxHidden ? " is-active" : ""}" data-action="input-show" aria-pressed="${!appearance.inputBoxHidden}">Show</button>
+      <button type="button" class="kl-seg-btn${appearance.inputBoxHidden ? " is-active" : ""}" data-action="input-hide" aria-pressed="${appearance.inputBoxHidden}">Hide</button>`;
 			const soundButtons = `<button type="button" class="kl-seg-btn${appearance.soundOn ? " is-active" : ""}" data-action="sound-on" aria-pressed="${appearance.soundOn}">${icon("volume", 14)} On</button>
       <button type="button" class="kl-seg-btn${!appearance.soundOn ? " is-active" : ""}" data-action="sound-off" aria-pressed="${!appearance.soundOn}">${icon("volumeOff", 14)} Off</button>`;
-			const autoplayButtons = `<button type="button" class="kl-seg-btn${prefs.autoPlayAudio ? " is-active" : ""}" data-action="autoplay-on" aria-pressed="${prefs.autoPlayAudio}">On</button>
-      <button type="button" class="kl-seg-btn${!prefs.autoPlayAudio ? " is-active" : ""}" data-action="autoplay-off" aria-pressed="${!prefs.autoPlayAudio}">Off</button>`;
 			root.innerHTML = `<div class="kl-view kl-config-view">
       <div class="kl-shell kl-view-shell">
         <header class="kl-view-header kl-config-header">
@@ -5800,7 +6078,7 @@
 
         <div class="kl-config-grid">
           <div class="kl-config-main">
-            <section class="kl-panel kl-config-panel" aria-label="Typing card text sizes">
+            <section class="kl-panel kl-config-panel" aria-label="Typing card text">
               <div class="kl-config-panel-head">
                 <div>
                   <h2 class="kl-config-panel-title">Typing card text</h2>
@@ -5808,70 +6086,80 @@
                 </div>
                 <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="reset">${icon("rotateCcw", 12)} Reset to defaults</button>
               </div>
-              <div class="kl-config-sliders">${sizeHTML}</div>
+              <div class="kl-config-rows">${sizeHTML}</div>
             </section>
 
-            <section class="kl-panel kl-config-panel" aria-label="Timing and appearance">
+            <section class="kl-panel kl-config-panel" aria-label="Session and appearance">
               <h2 class="kl-config-panel-title">Session &amp; appearance</h2>
               <div class="kl-config-rows">
-                <label for="retry-delay" class="kl-label kl-config-label">Retry delay</label>
-                <div class="kl-config-field">
-                  <div class="kl-slider-head">
-                    <span class="kl-config-inline-note">Missed or hint-used words return after</span>
-                    <output for="retry-delay" class="kl-slider-value kl-tabular" data-slider-output="retry" aria-live="polite">${esc(retryText)}</output>
+                <div class="kl-row">
+                  <label for="retry-delay" class="kl-row-label">Retry delay</label>
+                  <div class="kl-row-body">
+                    <div class="kl-slider-line">
+                      <input id="retry-delay" type="range" class="kl-slider kl-config-slider" data-slider="retry" min="${RETRY_DELAY_LIMITS.min}" max="${RETRY_DELAY_LIMITS.max}" step="${RETRY_DELAY_LIMITS.step}" value="${retry}" style="--pct: ${percent(retry, RETRY_DELAY_LIMITS.min, RETRY_DELAY_LIMITS.max)}" aria-valuetext="${esc(retryText)}" />
+                      <output for="retry-delay" class="kl-slider-value kl-tabular" data-slider-output="retry" aria-live="polite">${esc(retryText)}</output>
+                    </div>
+                    <p class="kl-hint">Words you miss or use a hint on come back after this delay and repeat until typed correctly. Once new cards run out, pending retries return early so the session never stalls.</p>
                   </div>
-                  <input id="retry-delay" type="range" class="kl-slider kl-config-slider" data-slider="retry" min="${RETRY_DELAY_LIMITS.min}" max="${RETRY_DELAY_LIMITS.max}" step="${RETRY_DELAY_LIMITS.step}" value="${retry}" style="--pct: ${percent(retry, RETRY_DELAY_LIMITS.min, RETRY_DELAY_LIMITS.max)}" aria-valuetext="${esc(retryText)}" />
-                  <p class="kl-hint">Words you miss or use a hint on come back after this delay and repeat until typed correctly. Once new cards run out, pending retries return early so the session never stalls.</p>
                 </div>
 
-                <span id="autoplay-label" class="kl-label kl-config-label">Autoplay audio</span>
-                <div class="kl-config-field">
-                  <div class="kl-seg kl-config-seg" role="group" aria-labelledby="autoplay-label">${autoplayButtons}</div>
-                  <p class="kl-hint">Play card audio automatically when a card appears, including when a missed word comes back. Alt+P replays it.</p>
-                </div>
-
-                <label for="theme-select" class="kl-label kl-config-label">Color theme</label>
-                <div class="kl-config-field">
-                  <select id="theme-select" class="kl-select kl-config-select" data-change="theme">${optionGroups(THEME_GROUPS, appearance.theme)}</select>
-                </div>
-
-                <label for="font-select" class="kl-label kl-config-label">Japanese font</label>
-                <div class="kl-config-field">
-                  <select id="font-select" class="kl-select kl-config-select" data-change="font">${optionGroups(FONT_GROUPS, appearance.font)}</select>
-                </div>
-
-                <span id="spacing-label" class="kl-label kl-config-label">Word spacing</span>
-                <div class="kl-config-field">
-                  <div class="kl-seg kl-config-seg" role="group" aria-labelledby="spacing-label">${wordSpacingButtons}</div>
-                </div>
-
-                <label for="row-count" class="kl-label kl-config-label">Visible rows</label>
-                <div class="kl-config-field">
-                  <div class="kl-slider-head">
-                    <span class="kl-config-inline-note">Rows of words shown around the active card</span>
-                    <output for="row-count" class="kl-slider-value kl-tabular" data-slider-output="rows" aria-live="polite">${rowsText}</output>
+                <div class="kl-row">
+                  <label for="theme-select" class="kl-row-label">Color theme</label>
+                  <div class="kl-row-body">
+                    <select id="theme-select" class="kl-select kl-config-select" data-change="theme">${optionGroups(THEME_GROUPS, appearance.theme)}</select>
                   </div>
-                  <input id="row-count" type="range" class="kl-slider kl-config-slider" data-slider="rows" min="${ROW_LIMITS.min}" max="${ROW_LIMITS.max}" step="1" value="${rows}" style="--pct: ${percent(rows, ROW_LIMITS.min, ROW_LIMITS.max)}" aria-valuetext="${rows} row${rows === 1 ? "" : "s"}" />
                 </div>
 
-                <label for="words-per-row" class="kl-label kl-config-label">Words per row</label>
-                <div class="kl-config-field">
-                  <select id="words-per-row" class="kl-select kl-config-select" data-change="words-per-row">
-                    <option value="${WORDS_PER_ROW_AUTO}"${appearance.wordsPerRow === "auto" ? " selected" : ""}>Auto (${wordsPerRowLabel(WORDS_PER_ROW_AUTO)})</option>
-                    ${Array.from({ length: 10 }, (_, index) => index + 1).map((value) => `<option value="${value}"${appearance.wordsPerRow === String(value) ? " selected" : ""}>${value} per row</option>`).join("")}
-                  </select>
+                <div class="kl-row">
+                  <label for="font-select" class="kl-row-label">Japanese font</label>
+                  <div class="kl-row-body">
+                    <select id="font-select" class="kl-select kl-config-select" data-change="font">${optionGroups(FONT_GROUPS, appearance.font)}</select>
+                  </div>
                 </div>
 
-                <span id="live-input-label" class="kl-label kl-config-label">Live input box</span>
-                <div class="kl-config-field">
-                  <div class="kl-seg kl-config-seg" role="group" aria-labelledby="live-input-label">${liveInputButtons}</div>
+                <div class="kl-row">
+                  <span id="spacing-label" class="kl-row-label">Word spacing</span>
+                  <div class="kl-row-body">
+                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="spacing-label">${wordSpacingButtons}</div>
+                  </div>
                 </div>
 
-                <span id="sound-label" class="kl-label kl-config-label">Keystroke sound</span>
-                <div class="kl-config-field">
-                  <div class="kl-config-sound-row">
-                    <div class="kl-seg kl-config-seg" role="group" aria-label="Keystroke sound on or off">${soundButtons}</div>
-                    <select id="sound-select" class="kl-select kl-config-select kl-config-sound-select" data-change="sound" aria-label="Keystroke sound">${optionGroups(SOUND_GROUPS, appearance.sound)}</select>
+                <div class="kl-row">
+                  <label for="row-count" class="kl-row-label">Visible rows</label>
+                  <div class="kl-row-body">
+                    <div class="kl-slider-line">
+                      <input id="row-count" type="range" class="kl-slider kl-config-slider" data-slider="rows" min="${ROW_LIMITS.min}" max="${ROW_LIMITS.max}" step="1" value="${rows}" style="--pct: ${percent(rows, ROW_LIMITS.min, ROW_LIMITS.max)}" aria-valuetext="${rows} row${rows === 1 ? "" : "s"}" />
+                      <output for="row-count" class="kl-slider-value kl-tabular" data-slider-output="rows" aria-live="polite">${rowsText}</output>
+                    </div>
+                    <p class="kl-hint">Rows of words shown around the active card.</p>
+                  </div>
+                </div>
+
+                <div class="kl-row">
+                  <label for="words-per-row" class="kl-row-label">Words per row</label>
+                  <div class="kl-row-body">
+                    <select id="words-per-row" class="kl-select kl-config-select" data-change="words-per-row">
+                      <option value="${WORDS_PER_ROW_AUTO}"${appearance.wordsPerRow === "auto" ? " selected" : ""}>Auto (${wordsPerRowLabel(WORDS_PER_ROW_AUTO)})</option>
+                      ${Array.from({ length: 10 }, (_, index) => index + 1).map((value) => `<option value="${value}"${appearance.wordsPerRow === String(value) ? " selected" : ""}>${value} per row</option>`).join("")}
+                    </select>
+                  </div>
+                </div>
+
+                <div class="kl-row">
+                  <span id="live-input-label" class="kl-row-label">Live input box</span>
+                  <div class="kl-row-body">
+                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="live-input-label">${liveInputButtons}</div>
+                  </div>
+                </div>
+
+                <div class="kl-row">
+                  <span id="sound-label" class="kl-row-label">Keystroke sound</span>
+                  <div class="kl-row-body">
+                    <div class="kl-config-sound-row">
+                      <div class="kl-seg kl-config-seg" role="group" aria-label="Keystroke sound on or off">${soundButtons}</div>
+                      <select id="sound-select" class="kl-select kl-config-select kl-config-sound-select" data-change="sound" aria-label="Keystroke sound">${optionGroups(SOUND_GROUPS, appearance.sound)}</select>
+                    </div>
+                    <p class="kl-hint">A short local tone for each key you press while typing. Nothing is downloaded.</p>
                   </div>
                 </div>
               </div>
@@ -5911,10 +6199,7 @@
 					ignoreNotify = true;
 					resetAppearance();
 					ignoreNotify = false;
-					prefs = updatePrefs({
-						retryDelayMin: RETRY_DELAY_LIMITS.default,
-						autoPlayAudio: true
-					});
+					prefs = updatePrefs({ retryDelayMin: RETRY_DELAY_LIMITS.default });
 					appearance = getAppearance();
 					render();
 					break;
@@ -5934,16 +6219,7 @@
 					setAppearance({ soundOn: true });
 					playKeySound();
 					break;
-				case "sound-off":
-					setAppearance({ soundOn: false });
-					break;
-				case "autoplay-on":
-					prefs = updatePrefs({ autoPlayAudio: true });
-					render();
-					break;
-				case "autoplay-off":
-					prefs = updatePrefs({ autoPlayAudio: false });
-					render();
+				case "sound-off": setAppearance({ soundOn: false });
 			}
 		}
 		function setAppearance(patch) {
@@ -6482,7 +6758,7 @@
         <p class="kl-mistakes-empty-copy">Every first attempt from a typing session lands here. Words you miss will show up first in weak-first sessions.</p>
         <button type="button" class="kl-btn kl-btn-primary kl-mistakes-empty-btn" data-action="start">Start a session</button>
       </div>`;
-			return `${controlsHTML()}<div id="mistakes-results">${resultsHTML()}</div>`;
+			return `${controlsHTML()}<div id="mistakes-results" class="kl-mistakes-results">${resultsHTML()}</div>`;
 		}
 		function archiveHTML() {
 			if (archived.length === 0) return "";
@@ -6707,6 +6983,1059 @@
 			root.innerHTML = "";
 		} };
 	}
+	// _fork-build/src/fork/profile.ts
+	function initialOf(name) {
+		const trimmed = name.trim();
+		return trimmed ? Array.from(trimmed)[0].toUpperCase() : "G";
+	}
+	function profileRowHTML(profile, active, guest) {
+		const meta = guest ? "Default local history" : "Local profile";
+		return `<button type="button" class="kl-profile-row${active ? " is-active" : ""}" data-profile-switch="${esc(profile.id)}" aria-pressed="${active}">
+    <span class="kl-profile-avatar" aria-hidden="true">${esc(initialOf(profile.name))}</span>
+    <span class="kl-profile-row-text">
+      <span class="kl-profile-row-name">${esc(profile.name)}</span>
+      <span class="kl-profile-row-meta">${esc(meta)}</span>
+    </span>
+    ${active ? "<span class=\"kl-profile-row-badge\">Active</span>" : ""}
+  </button>`;
+	}
+	function initProfileUI() {
+		const chip = document.querySelector("#profile-btn");
+		const backdrop = document.createElement("div");
+		backdrop.className = "kl-profile-backdrop";
+		backdrop.id = "profile-modal";
+		backdrop.hidden = true;
+		backdrop.innerHTML = `<div class="kl-profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="kl-profile-modal-head">
+      <div>
+        <p class="kl-view-eyebrow">Local profile</p>
+        <h2 class="kl-profile-modal-title" id="profile-modal-title">Your progress</h2>
+      </div>
+      <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn" data-profile-close aria-label="Close profile dialog" title="Close">${icon("x", 16)}</button>
+    </div>
+    <p class="kl-profile-modal-lead">Everything stays in this browser. Sign in with a name to keep a separate history, heatmap and mistake book for each person.</p>
+    <div class="kl-profile-list" data-profile-list></div>
+    <form class="kl-profile-form" data-profile-form novalidate>
+      <label for="profile-name-input" class="kl-label">Sign in with a name</label>
+      <div class="kl-profile-form-row">
+        <input id="profile-name-input" class="kl-input" type="text" maxlength="32" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Seki" />
+        <button type="submit" class="kl-btn kl-btn-primary">${icon("arrowRight", 14)} Sign in</button>
+      </div>
+      <p class="kl-hint">A new name creates a fresh profile. An existing name opens it right away. Guest keeps the history you already have.</p>
+      <p class="kl-profile-error" role="alert" data-profile-error hidden></p>
+    </form>
+  </div>`;
+		document.body.appendChild(backdrop);
+		const list = backdrop.querySelector("[data-profile-list]");
+		const form = backdrop.querySelector("[data-profile-form]");
+		const input = backdrop.querySelector("#profile-name-input");
+		const errorBox = backdrop.querySelector("[data-profile-error]");
+		let opener = null;
+		function syncChip() {
+			const active = getActiveProfile();
+			document.querySelectorAll("[data-profile-name]").forEach((label) => {
+				label.textContent = active.name;
+			});
+			document.querySelectorAll("[data-profile-initial]").forEach((label) => {
+				label.textContent = initialOf(active.name);
+			});
+			if (chip) {
+				chip.title = active.id === "guest" ? "Profile: Guest — sign in to save progress" : `Profile: ${active.name}`;
+				chip.setAttribute("aria-label", `Profile: ${active.name}. Open profile menu`);
+			}
+		}
+		function renderList() {
+			const state = getProfilesState();
+			list.innerHTML = state.profiles.map((profile) => profileRowHTML(profile, profile.id === state.activeId, profile.id === GUEST_ID)).join("");
+		}
+		function showError(message) {
+			if (!message) {
+				errorBox.hidden = true;
+				errorBox.textContent = "";
+				input.removeAttribute("aria-invalid");
+				return;
+			}
+			errorBox.hidden = false;
+			errorBox.textContent = message;
+			input.setAttribute("aria-invalid", "true");
+		}
+		function onKeyDown(event) {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				closeModal(true);
+			}
+		}
+		function onBackdropClick(event) {
+			if (event.target === backdrop) closeModal(true);
+		}
+		function openModal(trigger) {
+			opener = trigger;
+			showError(null);
+			renderList();
+			backdrop.hidden = false;
+			document.addEventListener("keydown", onKeyDown);
+			backdrop.addEventListener("click", onBackdropClick);
+			window.setTimeout(() => input.focus({ preventScroll: true }), 0);
+		}
+		function closeModal(returnFocus) {
+			if (backdrop.hidden) return;
+			backdrop.hidden = true;
+			document.removeEventListener("keydown", onKeyDown);
+			backdrop.removeEventListener("click", onBackdropClick);
+			if (returnFocus) opener?.focus({ preventScroll: true });
+			opener = null;
+		}
+		chip?.addEventListener("click", () => {
+			if (backdrop.hidden) openModal(chip);
+			else closeModal(true);
+		});
+		backdrop.querySelector("[data-profile-close]")?.addEventListener("click", () => closeModal(true));
+		list.addEventListener("click", (event) => {
+			const row = event.target?.closest("button[data-profile-switch]");
+			if (!row) return;
+			if (switchProfile(row.dataset.profileSwitch || "")) closeModal(true);
+		});
+		form.addEventListener("submit", (event) => {
+			event.preventDefault();
+			const name = input.value.trim();
+			if (!name) {
+				showError("Enter a name to sign in.");
+				input.focus();
+				return;
+			}
+			try {
+				signInProfile(name);
+				input.value = "";
+				showError(null);
+				closeModal(true);
+			} catch (cause) {
+				showError(cause instanceof Error && cause.message ? cause.message : "Could not sign in.");
+			}
+		});
+		input.addEventListener("input", () => {
+			if (!errorBox.hidden) showError(null);
+		});
+		onProfileChange(() => {
+			syncChip();
+			if (!backdrop.hidden) renderList();
+		});
+		syncChip();
+	}
+	function openProfileModal() {
+		document.querySelector("#profile-btn")?.click();
+	}
+	// _fork-build/src/fork/palette.ts
+	const GROUP_ORDER = [
+		"Pages",
+		"Theme",
+		"Difficulty",
+		"Card type",
+		"Pool",
+		"Order",
+		"Mode",
+		"Count",
+		"Font",
+		"Sound",
+		"Input box",
+		"Spacing",
+		"Reset",
+		"Profile"
+	];
+	const DIFFICULTY_OPTIONS = [
+		{
+			value: "normal",
+			label: "Normal",
+			hint: "Wrong keys stay red and editable"
+		},
+		{
+			value: "expert",
+			label: "Expert",
+			hint: "A wrong key clears what you typed"
+		},
+		{
+			value: "master",
+			label: "Master",
+			hint: "One wrong key fails the card"
+		}
+	];
+	function flatOptions(groups) {
+		return groups.flatMap((group) => group.options.map((option) => ({
+			...option,
+			group: group.label
+		})));
+	}
+	function matches(command, terms) {
+		if (terms.length === 0) return true;
+		const haystack = `${command.label} ${command.group} ${command.hint ?? ""} ${command.keywords ?? ""}`.toLowerCase();
+		return terms.every((term) => haystack.includes(term));
+	}
+	function initPalette(options) {
+		const { go, refresh } = options;
+		const overlay = document.createElement("div");
+		overlay.className = "kl-palette-backdrop";
+		overlay.id = "palette-overlay";
+		overlay.hidden = true;
+		overlay.innerHTML = `<div class="kl-palette" role="dialog" aria-modal="true" aria-label="Search settings and pages">
+    <div class="kl-palette-search">
+      ${icon("search", 16)}
+      <input id="palette-input" class="kl-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search settings, themes and pages" placeholder="Search settings, themes, pages…" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <kbd class="kl-palette-esc">Esc</kbd>
+    </div>
+    <div class="kl-palette-list" id="palette-list" role="listbox" aria-label="Results"></div>
+    <div class="kl-palette-foot" aria-hidden="true">
+      <span><kbd class="kl-kbd">↑</kbd><kbd class="kl-kbd">↓</kbd> move</span>
+      <span><kbd class="kl-kbd">Enter</kbd> select</span>
+      <span><kbd class="kl-kbd">Esc</kbd> close</span>
+    </div>
+  </div>`;
+		document.body.appendChild(overlay);
+		const panel = overlay.querySelector(".kl-palette");
+		const input = overlay.querySelector("#palette-input");
+		const list = overlay.querySelector("#palette-list");
+		const trigger = document.querySelector("#palette-trigger");
+		let visible = [];
+		let selectedIndex = 0;
+		let opener = null;
+		function open() {
+			if (!overlay.hidden) return;
+			opener = document.activeElement instanceof HTMLElement ? document.activeElement : trigger;
+			input.value = "";
+			overlay.hidden = false;
+			document.body.classList.add("palette-open");
+			renderList();
+			window.setTimeout(() => {
+				if (overlay.hidden) return;
+				input.focus({ preventScroll: true });
+			}, 0);
+		}
+		function close(returnFocus) {
+			if (overlay.hidden) return;
+			overlay.hidden = true;
+			document.body.classList.remove("palette-open");
+			if (returnFocus) opener?.focus({ preventScroll: true });
+			opener = null;
+		}
+		function buildCommands() {
+			const prefs = loadFullPrefs();
+			const appearance = getAppearance();
+			const profiles = getProfilesState();
+			const pages = [
+				{
+					id: "page-type",
+					group: "Pages",
+					label: "Type",
+					hint: "Start a session",
+					keywords: "home study start",
+					run: () => go("type")
+				},
+				{
+					id: "page-anki",
+					group: "Pages",
+					label: "Anki deck & fields",
+					hint: "Decks and mapping",
+					keywords: "deck connect collection mapping",
+					run: () => go("anki")
+				},
+				{
+					id: "page-mistakes",
+					group: "Pages",
+					label: "Mistake book",
+					hint: "Words to revisit",
+					keywords: "review errors wrong",
+					run: () => go("mistakes")
+				},
+				{
+					id: "page-progress",
+					group: "Pages",
+					label: "Progress",
+					hint: "Heatmap and history",
+					keywords: "stats streak heatmap history",
+					run: () => go("progress")
+				},
+				{
+					id: "page-config",
+					group: "Pages",
+					label: "Config",
+					hint: "Text and timing",
+					keywords: "settings options appearance",
+					run: () => go("config")
+				}
+			];
+			const themes = flatOptions(THEME_GROUPS).map((option) => ({
+				id: `theme-${option.value}`,
+				group: "Theme",
+				label: themeName(option.value),
+				hint: option.group,
+				keywords: `theme color colour ${option.label}`,
+				active: appearance.theme === option.value,
+				run: () => {
+					updateAppearance({ theme: option.value });
+					refresh();
+				}
+			}));
+			const difficulties = DIFFICULTY_OPTIONS.map((option) => ({
+				id: `difficulty-${option.value}`,
+				group: "Difficulty",
+				label: option.label,
+				hint: option.hint,
+				keywords: "typing strictness mode",
+				active: prefs.difficulty === option.value,
+				run: () => {
+					updatePrefs({ difficulty: option.value });
+					refresh();
+				}
+			}));
+			const cardTypeCommands = [{
+				value: "word",
+				label: "Word",
+				hint: "Type each vocabulary reading"
+			}, {
+				value: "sentence",
+				label: "Sentence",
+				hint: "Type the whole sentence reading"
+			}].map((option) => ({
+				id: `card-type-${option.value}`,
+				group: "Card type",
+				label: option.label,
+				hint: option.hint,
+				keywords: "card type kanji sentence vocab",
+				active: prefs.cardType === option.value,
+				run: () => {
+					updatePrefs({ cardType: option.value });
+					refresh();
+				}
+			}));
+			const poolCommands = [
+				{
+					value: "whole",
+					label: "Whole deck"
+				},
+				{
+					value: "due-today",
+					label: "Due today"
+				},
+				{
+					value: "due-tomorrow",
+					label: "Due tomorrow"
+				}
+			].map((option) => ({
+				id: `pool-${option.value}`,
+				group: "Pool",
+				label: option.label,
+				hint: "Card pool",
+				keywords: "cards source due deck",
+				active: prefs.source === option.value,
+				run: () => {
+					updatePrefs({ source: option.value });
+					refresh();
+				}
+			}));
+			const orderCommands = [
+				{
+					value: "weak-first",
+					label: "Weak first"
+				},
+				{
+					value: "shuffle",
+					label: "Shuffle"
+				},
+				{
+					value: "deck-order",
+					label: "Deck order"
+				}
+			].map((option) => ({
+				id: `order-${option.value}`,
+				group: "Order",
+				label: option.label,
+				hint: "Card order",
+				keywords: "sort order random",
+				active: prefs.order === option.value,
+				run: () => {
+					updatePrefs({ order: option.value });
+					refresh();
+				}
+			}));
+			const modeCommands = [{
+				value: "practice",
+				label: "Practice",
+				hint: "Nothing is sent to Anki"
+			}, {
+				value: "review",
+				label: "Review",
+				hint: "Confirm once to send Good to Anki"
+			}].map((option) => ({
+				id: `mode-${option.value}`,
+				group: "Mode",
+				label: option.label,
+				hint: option.hint,
+				keywords: "study mode practice review anki",
+				active: prefs.mode === option.value,
+				run: () => {
+					updatePrefs({ mode: option.value });
+					refresh();
+				}
+			}));
+			const countCommands = [
+				10,
+				25,
+				50,
+				100
+			].map((value) => ({
+				id: `count-${value}`,
+				group: "Count",
+				label: `${value} cards`,
+				hint: "Session size",
+				keywords: "how many cards count size",
+				active: prefs.count === value,
+				run: () => {
+					updatePrefs({ count: value });
+					refresh();
+				}
+			}));
+			const fontCommands = flatOptions(FONT_GROUPS).map((option) => ({
+				id: `font-${option.value}`,
+				group: "Font",
+				label: option.label,
+				hint: option.group,
+				keywords: `japanese font typeface ${option.value}`,
+				active: appearance.font === option.value,
+				run: () => {
+					updateAppearance({ font: option.value });
+					refresh();
+				}
+			}));
+			const soundCommands = [
+				{
+					id: "sound-on",
+					group: "Sound",
+					label: "Sound on",
+					hint: "Keystroke sound",
+					keywords: "audio keystroke keys",
+					active: appearance.soundOn,
+					run: () => {
+						updateAppearance({ soundOn: true });
+						refresh();
+					}
+				},
+				{
+					id: "sound-off",
+					group: "Sound",
+					label: "Sound off",
+					hint: "Keystroke sound",
+					keywords: "mute quiet audio keystroke keys",
+					active: !appearance.soundOn,
+					run: () => {
+						updateAppearance({ soundOn: false });
+						refresh();
+					}
+				},
+				...flatOptions(SOUND_GROUPS).map((option) => ({
+					id: `sound-${option.value}`,
+					group: "Sound",
+					label: option.label,
+					hint: option.group,
+					keywords: `sound tone keystroke ${option.value}`,
+					active: appearance.soundOn && appearance.sound === option.value,
+					run: () => {
+						updateAppearance({
+							sound: option.value,
+							soundOn: true
+						});
+						refresh();
+					}
+				}))
+			];
+			const inputCommands = [{
+				id: "input-show",
+				group: "Input box",
+				label: "Show live input box",
+				hint: "Typing card",
+				keywords: "live input box show visible",
+				active: !appearance.inputBoxHidden,
+				run: () => {
+					updateAppearance({ inputBoxHidden: false });
+					refresh();
+				}
+			}, {
+				id: "input-hide",
+				group: "Input box",
+				label: "Hide live input box",
+				hint: "Typing card",
+				keywords: "live input box hide clean",
+				active: appearance.inputBoxHidden,
+				run: () => {
+					updateAppearance({ inputBoxHidden: true });
+					refresh();
+				}
+			}];
+			const spacingCommands = [{
+				id: "spacing-normal",
+				group: "Spacing",
+				label: "Normal word spacing",
+				hint: "Word spacing",
+				keywords: "spaces gap layout",
+				active: !appearance.tightSpacing,
+				run: () => {
+					updateAppearance({ tightSpacing: false });
+					refresh();
+				}
+			}, {
+				id: "spacing-tight",
+				group: "Spacing",
+				label: "No spaces between words",
+				hint: "Word spacing",
+				keywords: "tight spaces gap layout",
+				active: appearance.tightSpacing,
+				run: () => {
+					updateAppearance({ tightSpacing: true });
+					refresh();
+				}
+			}];
+			const resetCommands = [
+				{
+					id: "reset-appearance",
+					group: "Reset",
+					label: "Reset appearance to defaults",
+					hint: "Theme, font, sizes, spacing, sound",
+					keywords: "restore default appearance config",
+					run: () => {
+						resetAppearance();
+						refresh();
+					}
+				},
+				{
+					id: "reset-retry",
+					group: "Reset",
+					label: `Reset retry delay (${RETRY_DELAY_LIMITS.default} min)`,
+					hint: "Timing",
+					keywords: "restore default retry delay timing",
+					run: () => {
+						updatePrefs({ retryDelayMin: RETRY_DELAY_LIMITS.default });
+						refresh();
+					}
+				},
+				{
+					id: "reset-all",
+					group: "Reset",
+					label: "Reset all settings to defaults",
+					hint: "Appearance and timing",
+					keywords: "restore default everything config",
+					run: () => {
+						resetAppearance();
+						updatePrefs({ retryDelayMin: RETRY_DELAY_LIMITS.default });
+						refresh();
+					}
+				}
+			];
+			const profileCommands = [{
+				id: "profile-manage",
+				group: "Profile",
+				label: "Manage profiles…",
+				hint: "Sign in or switch",
+				keywords: "account user login sign in local",
+				run: () => {
+					openProfileModal();
+				}
+			}];
+			for (const profile of profiles.profiles) {
+				const active = profile.id === profiles.activeId;
+				profileCommands.push({
+					id: `profile-${profile.id}`,
+					group: "Profile",
+					label: active ? `${profile.name} (current)` : `Switch to ${profile.name}`,
+					hint: "Local profile",
+					keywords: "account user profile switch sign in",
+					active,
+					run: () => {
+						if (!active) switchProfile(profile.id);
+					}
+				});
+			}
+			return [
+				...pages,
+				...themes,
+				...difficulties,
+				...cardTypeCommands,
+				...poolCommands,
+				...orderCommands,
+				...modeCommands,
+				...countCommands,
+				...fontCommands,
+				...soundCommands,
+				...inputCommands,
+				...spacingCommands,
+				...resetCommands,
+				...profileCommands
+			];
+		}
+		function renderList() {
+			const terms = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+			visible = buildCommands().filter((command) => matches(command, terms));
+			selectedIndex = visible.length > 0 ? Math.min(Math.max(0, selectedIndex), visible.length - 1) : -1;
+			if (visible.length === 0) {
+				list.innerHTML = `<p class="kl-palette-empty" role="status">No settings match “${esc(input.value.trim())}”.</p>`;
+				input.removeAttribute("aria-activedescendant");
+				input.setAttribute("aria-expanded", "false");
+				return;
+			}
+			input.setAttribute("aria-expanded", "true");
+			const grouped = /* @__PURE__ */ new Map();
+			visible.forEach((command, index) => {
+				const bucket = grouped.get(command.group);
+				if (bucket) bucket.push({
+					command,
+					index
+				});
+				else grouped.set(command.group, [{
+					command,
+					index
+				}]);
+			});
+			const groupNames = [...grouped.keys()].sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
+			let groupCounter = 0;
+			list.innerHTML = groupNames.map((groupName) => {
+				const gid = `pal-group-${groupCounter++}`;
+				const items = grouped.get(groupName);
+				return `<div class="kl-palette-group" role="group" aria-labelledby="${gid}">
+          <div class="kl-palette-group-label" id="${gid}" role="presentation">${esc(groupName)}</div>
+          ${items.map(({ command, index }) => `<div class="kl-palette-option" role="option" id="pal-opt-${index}" data-index="${index}" aria-selected="${index === selectedIndex}">
+                <span class="kl-palette-option-label">${esc(command.label)}</span>
+                <span class="kl-palette-option-meta">
+                  ${command.hint ? `<span class="kl-palette-option-hint">${esc(command.hint)}</span>` : ""}
+                  <span class="kl-palette-option-check" aria-hidden="true">${command.active ? icon("check", 14) : ""}</span>
+                </span>
+              </div>`).join("")}
+        </div>`;
+			}).join("");
+			applySelection(false);
+		}
+		function applySelection(scroll) {
+			list.querySelectorAll(".kl-palette-option").forEach((element) => {
+				const selected = Number(element.dataset.index) === selectedIndex;
+				element.setAttribute("aria-selected", String(selected));
+				element.classList.toggle("is-selected", selected);
+				if (selected) {
+					input.setAttribute("aria-activedescendant", element.id);
+					if (scroll) element.scrollIntoView({ block: "nearest" });
+				}
+			});
+		}
+		function move(delta) {
+			if (visible.length === 0) return;
+			selectedIndex = (selectedIndex + delta + visible.length) % visible.length;
+			applySelection(true);
+		}
+		function runSelected() {
+			if (visible.length === 0 || selectedIndex < 0) return;
+			const command = visible[selectedIndex];
+			if (!command) return;
+			close(false);
+			command.run();
+		}
+		input.addEventListener("input", () => {
+			selectedIndex = 0;
+			renderList();
+		});
+		input.addEventListener("keydown", (event) => {
+			if (event.key === "ArrowDown") {
+				event.preventDefault();
+				move(1);
+			} else if (event.key === "ArrowUp") {
+				event.preventDefault();
+				move(-1);
+			} else if (event.key === "Enter") {
+				event.preventDefault();
+				runSelected();
+			} else if (event.key === "Escape") {
+				event.preventDefault();
+				event.stopPropagation();
+				close(true);
+			} else if (event.key === "Tab") event.preventDefault();
+		});
+		overlay.addEventListener("mousedown", (event) => {
+			if (event.target === overlay) {
+				event.preventDefault();
+				close(true);
+			}
+		});
+		list.addEventListener("mousemove", (event) => {
+			const option = event.target?.closest(".kl-palette-option");
+			if (!option) return;
+			const index = Number(option.dataset.index);
+			if (Number.isInteger(index) && index !== selectedIndex) {
+				selectedIndex = index;
+				applySelection(false);
+			}
+		});
+		list.addEventListener("click", (event) => {
+			const option = event.target?.closest(".kl-palette-option");
+			if (!option) return;
+			const index = Number(option.dataset.index);
+			if (!Number.isInteger(index)) return;
+			selectedIndex = index;
+			runSelected();
+		});
+		panel.addEventListener("mousedown", (event) => {
+			const target = event.target;
+			if (target && target.closest(".kl-palette-option")) event.preventDefault();
+		});
+		trigger?.addEventListener("click", () => {
+			if (overlay.hidden) open();
+			else close(true);
+		});
+		document.addEventListener("keydown", (event) => {
+			if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+			if (document.body.classList.contains("typing-focus")) return;
+			const profileModal = document.getElementById("profile-modal");
+			if (profileModal && !profileModal.hidden) return;
+			event.preventDefault();
+			event.stopPropagation();
+			if (overlay.hidden) open();
+			else close(true);
+		}, true);
+	}
+	// _fork-build/src/fork/progress.ts
+	const WEEKS = 53;
+	const RECENT_LIMIT = 12;
+	const MONTH_NAMES = [
+		"Jan",
+		"Feb",
+		"Mar",
+		"Apr",
+		"May",
+		"Jun",
+		"Jul",
+		"Aug",
+		"Sep",
+		"Oct",
+		"Nov",
+		"Dec"
+	];
+	const WEEKDAY_NAMES = [
+		"Sun",
+		"Mon",
+		"Tue",
+		"Wed",
+		"Thu",
+		"Fri",
+		"Sat"
+	];
+	function startOfDay(date) {
+		return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+	}
+	function addDays(date, amount) {
+		return new Date(date.getFullYear(), date.getMonth(), date.getDate() + amount);
+	}
+	function dayKey(date) {
+		const month = String(date.getMonth() + 1).padStart(2, "0");
+		const day = String(date.getDate()).padStart(2, "0");
+		return `${date.getFullYear()}-${month}-${day}`;
+	}
+	function formatCount(value) {
+		return value.toLocaleString("en-US");
+	}
+	function formatDuration(ms) {
+		if (ms === null || !Number.isFinite(ms) || ms <= 0) return "—";
+		const seconds = ms / 1e3;
+		if (seconds < 10) return `${seconds.toFixed(1)}s`;
+		if (seconds < 60) return `${Math.round(seconds)}s`;
+		const whole = Math.round(seconds);
+		return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, "0")}s`;
+	}
+	function formatLongDate(date) {
+		return `${WEEKDAY_NAMES[date.getDay()]}, ${MONTH_NAMES[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
+	}
+	function formatSessionTime(at) {
+		const date = new Date(at);
+		const time = date.toLocaleTimeString(void 0, {
+			hour: "numeric",
+			minute: "2-digit"
+		});
+		return `${MONTH_NAMES[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()} · ${time}`;
+	}
+	function heatLevel(total) {
+		if (total <= 0) return 0;
+		if (total < 10) return 1;
+		if (total < 25) return 2;
+		if (total < 50) return 3;
+		return 4;
+	}
+	function tipText(date, stats) {
+		const dateLabel = formatLongDate(date);
+		if (!stats || stats.sessions === 0) return `No sessions · ${dateLabel}`;
+		const sessionsLabel = `${stats.sessions} session${stats.sessions === 1 ? "" : "s"}`;
+		return `${formatCount(stats.total)} card${stats.total === 1 ? "" : "s"} typed · ${sessionsLabel} · ${formatCount(stats.clean)} first try · ${dateLabel}`;
+	}
+	function mountProgress(root, ctx) {
+		const rows = loadDailyLog();
+		const profile = getActiveProfile();
+		const dayStats = /* @__PURE__ */ new Map();
+		let totalCards = 0;
+		let cleanCards = 0;
+		let weightedCleanMs = 0;
+		for (const entry of rows) {
+			const total = Math.max(0, entry.total);
+			const clean = Math.min(total, Math.max(0, entry.clean));
+			totalCards += total;
+			cleanCards += clean;
+			weightedCleanMs += entry.avgCleanMs * clean;
+			const key = dayKey(new Date(entry.at));
+			const day = dayStats.get(key) ?? {
+				total: 0,
+				clean: 0,
+				sessions: 0
+			};
+			day.total += total;
+			day.clean += clean;
+			day.sessions += 1;
+			dayStats.set(key, day);
+		}
+		const today = startOfDay(/* @__PURE__ */ new Date());
+		const yesterday = addDays(today, -1);
+		const activeDays = dayStats.size;
+		const firstTryPct = totalCards > 0 ? Math.round(cleanCards / totalCards * 100) : null;
+		const avgCleanMs = cleanCards > 0 ? weightedCleanMs / cleanCards : null;
+		let streak = 0;
+		let cursor = null;
+		if ((dayStats.get(dayKey(today))?.sessions ?? 0) > 0) cursor = today;
+		else if ((dayStats.get(dayKey(yesterday))?.sessions ?? 0) > 0) cursor = yesterday;
+		if (cursor) while ((dayStats.get(dayKey(cursor))?.sessions ?? 0) > 0) {
+			streak += 1;
+			cursor = addDays(cursor, -1);
+		}
+		const start = addDays(today, -today.getDay() - 364);
+		const monthLabels = [];
+		let lastLabeledMonth = -1;
+		let firstChange = null;
+		for (let col = 0; col < WEEKS && !firstChange; col += 1) for (let row = 0; row < 7; row += 1) {
+			const date = addDays(start, col * 7 + row);
+			if (date.getTime() > today.getTime()) break;
+			if (date.getMonth() !== start.getMonth()) {
+				firstChange = {
+					col,
+					month: date.getMonth()
+				};
+				break;
+			}
+		}
+		let firstCol = 0;
+		let firstMonth = start.getMonth();
+		if (firstChange && firstChange.col <= 2) {
+			firstCol = firstChange.col;
+			firstMonth = firstChange.month;
+		}
+		monthLabels.push({
+			col: firstCol,
+			text: MONTH_NAMES[firstMonth]
+		});
+		lastLabeledMonth = firstMonth;
+		for (let col = firstCol + 1; col < WEEKS; col += 1) {
+			const colStart = addDays(start, col * 7);
+			if (colStart.getTime() > today.getTime()) break;
+			for (let row = 0; row < 7; row += 1) {
+				const date = addDays(colStart, row);
+				if (date.getTime() > today.getTime()) break;
+				if (date.getDate() === 1 && date.getMonth() !== lastLabeledMonth) {
+					monthLabels.push({
+						col,
+						text: MONTH_NAMES[date.getMonth()]
+					});
+					lastLabeledMonth = date.getMonth();
+					break;
+				}
+			}
+		}
+		let cellsHTML = "";
+		let activeHeatDays = 0;
+		for (let col = 0; col < WEEKS; col += 1) for (let row = 0; row < 7; row += 1) {
+			const date = addDays(start, col * 7 + row);
+			if (date.getTime() > today.getTime()) {
+				cellsHTML += "<span class=\"kl-heat-cell is-future\" aria-hidden=\"true\"></span>";
+				continue;
+			}
+			const stats = dayStats.get(dayKey(date));
+			const level = heatLevel(stats?.total ?? 0);
+			if (level > 0) activeHeatDays += 1;
+			const tip = tipText(date, stats);
+			const levelText = stats ? `${formatCount(stats.total)} card${stats.total === 1 ? "" : "s"} typed, ${stats.sessions} session${stats.sessions === 1 ? "" : "s"}` : "No sessions";
+			cellsHTML += `<span class="kl-heat-cell lvl-${level}" data-heat-cell data-tip="${esc(tip)}" aria-label="${esc(`${formatLongDate(date)}: ${levelText}`)}"></span>`;
+		}
+		const stats = [
+			{
+				label: "Cards typed",
+				value: sessionsValue(totalCards),
+				note: "Last 12 months"
+			},
+			{
+				label: "First-try",
+				value: firstTryPct === null ? "—" : `${firstTryPct}%`,
+				note: `${formatCount(cleanCards)} clean of ${formatCount(totalCards)}`
+			},
+			{
+				label: "Sessions",
+				value: formatCount(rows.length),
+				note: `${activeDays} active day${activeDays === 1 ? "" : "s"}`
+			},
+			{
+				label: "Active days",
+				value: formatCount(activeDays),
+				note: "In the last 53 weeks"
+			},
+			{
+				label: "Streak",
+				value: `${streak} day${streak === 1 ? "" : "s"}`,
+				note: "Consecutive active days"
+			},
+			{
+				label: "Avg clean time",
+				value: formatDuration(avgCleanMs),
+				note: "First-try answers"
+			}
+		];
+		const recent = [...rows].sort((a, b) => b.at - a.at).slice(0, RECENT_LIMIT);
+		const recentHTML = recent.length === 0 ? `<div class="kl-progress-empty">
+          <span class="kl-progress-empty-icon" aria-hidden="true">${icon("bookOpen", 20)}</span>
+          <p class="kl-progress-empty-title">No sessions yet</p>
+          <p class="kl-hint">Finish a typing session on this profile and it will show up here, along with your streak and heatmap.</p>
+          <button type="button" class="kl-btn kl-btn-primary kl-btn-sm" data-action="start-typing">${icon("keyboard", 14)} Go to Type</button>
+        </div>` : `<ul class="kl-progress-sessions">${recent.map((entry) => {
+			const clean = Math.min(entry.total, Math.max(0, entry.clean));
+			return `<li class="kl-progress-session">
+              <div class="kl-progress-session-main">
+                <p class="kl-progress-session-deck">${esc(entry.deckName || "Typing session")}</p>
+                <p class="kl-progress-session-time">${esc(formatSessionTime(entry.at))}</p>
+              </div>
+              <div class="kl-progress-session-metrics">
+                <span class="kl-progress-metric"><strong class="kl-tabular">${formatCount(clean)}/${formatCount(entry.total)}</strong> first try</span>
+                <span class="kl-progress-metric${entry.misses > 0 ? " is-miss" : ""}"><strong class="kl-tabular">${formatCount(entry.misses)}</strong> missed</span>
+                <span class="kl-progress-metric"><strong class="kl-tabular">${esc(formatDuration(entry.avgCleanMs))}</strong> avg</span>
+              </div>
+            </li>`;
+		}).join("")}</ul>`;
+		root.innerHTML = `<div class="kl-view kl-progress-view">
+    <div class="kl-shell kl-view-shell">
+      <header class="kl-view-header kl-progress-header">
+        <p class="kl-view-eyebrow">Progress</p>
+        <h1 class="kl-view-title">Your progress</h1>
+        <p class="kl-view-lead">Typing history for ${esc(profile.name)}, saved in this browser and kept separate for each profile.</p>
+      </header>
+
+      <div class="kl-progress-stats">
+        ${stats.map((stat) => `<div class="kl-panel kl-progress-stat">
+              <p class="kl-progress-stat-label">${esc(stat.label)}</p>
+              <p class="kl-progress-stat-value kl-tabular">${esc(stat.value)}</p>
+              <p class="kl-progress-stat-note">${esc(stat.note)}</p>
+            </div>`).join("")}
+      </div>
+
+      <section class="kl-panel kl-progress-panel" aria-label="Typing activity heatmap">
+        <div class="kl-progress-panel-head">
+          <div>
+            <h2 class="kl-progress-panel-title">Activity</h2>
+            <p class="kl-hint">${activeHeatDays} active day${activeHeatDays === 1 ? "" : "s"} in the last 53 weeks · ${formatCount(totalCards)} cards typed.</p>
+          </div>
+        </div>
+        <div class="kl-heat">
+          <div class="kl-heat-days" aria-hidden="true">
+            <span class="kl-heat-day"></span>
+            <span class="kl-heat-day">Mon</span>
+            <span class="kl-heat-day"></span>
+            <span class="kl-heat-day">Wed</span>
+            <span class="kl-heat-day"></span>
+            <span class="kl-heat-day">Fri</span>
+            <span class="kl-heat-day"></span>
+          </div>
+          <div class="kl-heat-scroll">
+            <div class="kl-heat-inner">
+              <div class="kl-heat-months" aria-hidden="true">
+                ${monthLabels.map((label) => `<span style="grid-column: ${label.col + 1}">${esc(label.text)}</span>`).join("")}
+              </div>
+              <div class="kl-heat-grid" role="img" aria-label="Typing activity over the last 53 weeks: ${activeDays} active days and ${formatCount(totalCards)} cards typed.">
+                ${cellsHTML}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="kl-heat-legend" aria-hidden="true">
+          <span>Less</span>
+          <span class="kl-heat-cell lvl-0"></span>
+          <span class="kl-heat-cell lvl-1"></span>
+          <span class="kl-heat-cell lvl-2"></span>
+          <span class="kl-heat-cell lvl-3"></span>
+          <span class="kl-heat-cell lvl-4"></span>
+          <span>More</span>
+        </div>
+      </section>
+
+      <section class="kl-panel kl-progress-panel" aria-label="Recent sessions">
+        <div class="kl-progress-panel-head">
+          <div>
+            <h2 class="kl-progress-panel-title">Recent sessions</h2>
+            <p class="kl-hint">${rows.length > RECENT_LIMIT ? `Showing the latest ${RECENT_LIMIT} of ${formatCount(rows.length)} sessions.` : "Newest first, with how many cards you typed cleanly on the first try."}</p>
+          </div>
+        </div>
+        ${recentHTML}
+      </section>
+    </div>
+  </div>`;
+		const grid = root.querySelector(".kl-heat-grid");
+		const heatScroll = root.querySelector(".kl-heat-scroll");
+		if (heatScroll) heatScroll.scrollLeft = heatScroll.scrollWidth;
+		const tip = document.createElement("div");
+		tip.className = "kl-heat-tip";
+		tip.setAttribute("role", "tooltip");
+		tip.hidden = true;
+		document.body.appendChild(tip);
+		function showTip(cell) {
+			const text = cell.dataset.tip;
+			if (!text) return;
+			tip.textContent = text;
+			tip.hidden = false;
+			const rect = cell.getBoundingClientRect();
+			const tipRect = tip.getBoundingClientRect();
+			const gap = 8;
+			let left = rect.left + rect.width / 2 - tipRect.width / 2;
+			left = Math.min(Math.max(8, left), window.innerWidth - tipRect.width - 8);
+			let top = rect.top - tipRect.height - gap;
+			if (top < 8) top = rect.bottom + gap;
+			tip.style.left = `${Math.round(left)}px`;
+			tip.style.top = `${Math.round(top)}px`;
+		}
+		function hideTip() {
+			tip.hidden = true;
+		}
+		function cellFromEvent(event) {
+			const target = event.target;
+			return target instanceof Element ? target.closest("[data-heat-cell]") : null;
+		}
+		const onOver = (event) => {
+			const cell = cellFromEvent(event);
+			if (cell) showTip(cell);
+		};
+		const onOut = (event) => {
+			if (cellFromEvent(event)) hideTip();
+		};
+		grid?.addEventListener("mouseover", onOver);
+		grid?.addEventListener("mouseout", onOut);
+		grid?.addEventListener("focusin", onOver);
+		grid?.addEventListener("focusout", onOut);
+		window.addEventListener("scroll", hideTip, true);
+		window.addEventListener("resize", hideTip);
+		root.querySelector("[data-action=\"start-typing\"]")?.addEventListener("click", () => ctx.go("type"));
+		return { destroy() {
+			grid?.removeEventListener("mouseover", onOver);
+			grid?.removeEventListener("mouseout", onOut);
+			grid?.removeEventListener("focusin", onOver);
+			grid?.removeEventListener("focusout", onOut);
+			window.removeEventListener("scroll", hideTip, true);
+			window.removeEventListener("resize", hideTip);
+			tip.remove();
+			root.innerHTML = "";
+		} };
+	}
+	function sessionsValue(totalCards) {
+		return totalCards > 0 ? formatCount(totalCards) : "0";
+	}
 	// _fork-build/src/fork/summary.ts
 	const POOL_LABEL = {
 		whole: "Whole deck",
@@ -6896,6 +8225,130 @@
 			root.innerHTML = "";
 		} };
 	}
+	// _fork-build/src/fork/themePicker.ts
+	const TRIGGER_SELECTOR = "#theme-btn, #footer-theme-btn";
+	function initThemePicker() {
+		const pop = document.createElement("div");
+		pop.className = "kl-theme-pop";
+		pop.id = "theme-popover";
+		pop.setAttribute("role", "dialog");
+		pop.setAttribute("aria-label", "Color theme");
+		pop.hidden = true;
+		const groupsHTML = THEME_GROUPS.map((group) => {
+			const swatches = group.options.map((option) => `<button type="button" class="kl-theme-swatch" data-theme-option="${esc(option.value)}" aria-pressed="false" title="${esc(option.label)}">
+          <span class="kl-swatch-preview" data-theme="${esc(option.value)}" aria-hidden="true">
+            <span class="kl-swatch-bar"></span>
+            <span class="kl-swatch-accent"></span>
+            <span class="kl-swatch-glyph">あ</span>
+            <span class="kl-swatch-text"></span>
+          </span>
+          <span class="kl-swatch-name">${esc(themeName(option.value))}</span>
+        </button>`).join("");
+			return `<div class="kl-theme-group">
+      <p class="kl-theme-group-label">${esc(group.label)}</p>
+      <div class="kl-theme-grid" role="group" aria-label="${esc(group.label)}">${swatches}</div>
+    </div>`;
+		}).join("");
+		pop.innerHTML = `<div class="kl-theme-pop-head">
+      <p class="kl-theme-pop-title">Color theme</p>
+      <button type="button" class="kl-theme-close" data-theme-close aria-label="Close theme picker">${icon("x", 14)}</button>
+    </div>
+    <div class="kl-theme-pop-body">${groupsHTML}</div>`;
+		document.body.appendChild(pop);
+		const triggers = Array.from(document.querySelectorAll(TRIGGER_SELECTOR));
+		for (const trigger of triggers) {
+			trigger.setAttribute("aria-haspopup", "dialog");
+			trigger.setAttribute("aria-controls", "theme-popover");
+			trigger.setAttribute("aria-expanded", "false");
+		}
+		let lastTrigger = null;
+		function sync() {
+			const theme = getAppearance().theme;
+			pop.querySelectorAll("button[data-theme-option]").forEach((button) => {
+				const active = button.dataset.themeOption === theme;
+				button.classList.toggle("is-active", active);
+				button.setAttribute("aria-pressed", String(active));
+			});
+			const name = themeName(theme);
+			document.querySelectorAll("[data-theme-name]").forEach((label) => {
+				label.textContent = name;
+			});
+			for (const trigger of triggers) {
+				trigger.title = `Color theme: ${name}`;
+				trigger.setAttribute("aria-label", `Color theme: ${name}`);
+			}
+		}
+		function position(trigger) {
+			const rect = trigger.getBoundingClientRect();
+			const gap = 8;
+			const width = pop.offsetWidth;
+			const height = pop.offsetHeight;
+			const maxLeft = Math.max(gap, window.innerWidth - width - gap);
+			const left = Math.min(Math.max(gap, rect.left + rect.width / 2 - width / 2), maxLeft);
+			let top = rect.bottom + gap;
+			if (top + height > window.innerHeight - gap) top = rect.top - gap - height;
+			if (top < gap) top = Math.max(gap, Math.min(window.innerHeight - height - gap, rect.top + gap));
+			pop.style.left = `${Math.round(left)}px`;
+			pop.style.top = `${Math.round(top)}px`;
+		}
+		function onPointerDown(event) {
+			const target = event.target;
+			if (!target) return;
+			if (pop.contains(target)) return;
+			if (target instanceof Element && target.closest(TRIGGER_SELECTOR)) return;
+			close(false);
+		}
+		function onKeyDown(event) {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				close(true);
+			}
+		}
+		function onViewportChange() {
+			if (lastTrigger && !pop.hidden) position(lastTrigger);
+		}
+		function open(trigger, focusSwatch = false) {
+			lastTrigger = trigger;
+			pop.hidden = false;
+			position(trigger);
+			trigger.setAttribute("aria-expanded", "true");
+			document.addEventListener("pointerdown", onPointerDown, true);
+			document.addEventListener("keydown", onKeyDown);
+			window.addEventListener("resize", onViewportChange);
+			window.addEventListener("scroll", onViewportChange, true);
+			if (focusSwatch) (pop.querySelector("button[data-theme-option].is-active") ?? pop.querySelector("button[data-theme-option]"))?.focus({ preventScroll: true });
+		}
+		function close(returnFocus) {
+			if (pop.hidden) return;
+			pop.hidden = true;
+			triggers.forEach((trigger) => trigger.setAttribute("aria-expanded", "false"));
+			document.removeEventListener("pointerdown", onPointerDown, true);
+			document.removeEventListener("keydown", onKeyDown);
+			window.removeEventListener("resize", onViewportChange);
+			window.removeEventListener("scroll", onViewportChange, true);
+			if (returnFocus) lastTrigger?.focus({ preventScroll: true });
+			lastTrigger = null;
+		}
+		for (const trigger of triggers) trigger.addEventListener("click", () => {
+			if (pop.hidden) open(trigger);
+			else close(false);
+		});
+		pop.addEventListener("click", (event) => {
+			const target = event.target;
+			if (!target) return;
+			if (target.closest("[data-theme-close]")) {
+				close(true);
+				return;
+			}
+			const swatch = target.closest("button[data-theme-option]");
+			if (!swatch) return;
+			const theme = swatch.dataset.themeOption || "";
+			if (theme) updateAppearance({ theme });
+			close(true);
+		});
+		onAppearanceChange(() => sync());
+		sync();
+	}
 	// _fork-build/src/fork/type.ts
 	const SOURCES = [
 		{
@@ -6938,6 +8391,25 @@
 		value: "review",
 		label: "Review"
 	}];
+	const DIFFICULTIES = [
+		{
+			value: "normal",
+			label: "Normal"
+		},
+		{
+			value: "expert",
+			label: "Expert"
+		},
+		{
+			value: "master",
+			label: "Master"
+		}
+	];
+	const DIFFICULTY_HINTS = {
+		normal: "Wrong keys stay red and editable. Backspace removes them; the card stays open.",
+		expert: "A wrong key clears what you typed on this card so you start it again.",
+		master: "One wrong key ends the card. It comes back for review later in the session."
+	};
 	const CARD_TYPES = [{
 		value: "word",
 		label: "Word"
@@ -6949,6 +8421,11 @@
 		word: "Type the reading of each vocabulary word on its own.",
 		sentence: "Type the reading of the whole sentence. The target word stays highlighted; furigana comes from the deck or is derived automatically."
 	};
+	/** Last known pool counts per backend + deck so tabs paint instantly when reopened. */
+	const countsCache = /* @__PURE__ */ new Map();
+	function countsKey(backend, deck) {
+		return `${backend}|${deck}`;
+	}
 	let typeBuilding = false;
 	const buildingListeners = /* @__PURE__ */ new Set();
 	/** Shared building flag so the TYPE view shows its spinner while cards are being built. */
@@ -6967,9 +8444,11 @@
 	function normalizeCount(count) {
 		return COUNTS.includes(count) ? count : COUNTS[0];
 	}
+	function cloneCounts(value) {
+		return value ? { ...value } : null;
+	}
 	function mountType(root, ctx) {
 		let destroyed = false;
-		let generation = 0;
 		let loadSeq = 0;
 		let prefs = (() => {
 			const loaded = loadFullPrefs();
@@ -6978,12 +8457,11 @@
 				count: normalizeCount(loaded.count)
 			};
 		})();
-		let counts = null;
+		const effectiveDeck = () => prefs.backend === "mock" ? MOCK_DECK_NAME : prefs.deckName;
+		let counts = cloneCounts(countsCache.get(countsKey(prefs.backend, effectiveDeck())));
 		let loading = false;
 		let loadError = null;
 		let startError = null;
-		let reloadToken = 0;
-		const effectiveDeck = () => prefs.backend === "mock" ? MOCK_DECK_NAME : prefs.deckName;
 		function orderHint() {
 			if (prefs.order === "weak-first") return "Weak-first puts cards you keep missing at the front of this pool; the rest follow in random order.";
 			if (prefs.order === "shuffle") return "Shuffle ignores your local history and mixes the chosen pool.";
@@ -6997,21 +8475,22 @@
 			const ankiNeedsDeck = prefs.backend === "anki" && !deck;
 			const offline = Boolean(loadError);
 			const blocked = ankiNeedsDeck || offline;
-			const readyToStart = Boolean(deck) && counts !== null && !loading && !offline && !typeBuilding && effectiveCount > 0;
+			const readyToStart = Boolean(deck) && counts !== null && !offline && !typeBuilding && effectiveCount > 0;
 			let status = "";
 			if (prefs.backend === "mock") status = "Demo deck — nothing leaves this browser.";
 			else if (ankiNeedsDeck) status = "Pick a deck in the ANKI tab to start.";
-			else if (loading) status = `<span class="kl-inline-status">${spinner(12)} Checking Anki…</span>`;
+			else if (loading && counts === null) status = `<span class="kl-inline-status">${spinner(12)} Checking Anki…</span>`;
 			else if (offline) status = "Not connected to Anki.";
 			else if (counts !== null) status = "Connected to AnkiConnect.";
 			const sourceButtons = SOURCES.map((entry) => {
 				const value = counts ? counts[entry.value] : void 0;
-				const countLabel = loading || value === void 0 ? "…" : String(value);
+				const countLabel = value === void 0 ? "…" : String(value);
 				return `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.source === entry.value ? " is-active" : ""}" data-action="source" data-value="${esc(entry.value)}" aria-pressed="${prefs.source === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${esc(countLabel)}</span></button>`;
 			}).join("");
 			const orderButtons = ORDERS.map((entry) => `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.order === entry.value ? " is-active" : ""}" data-action="order" data-value="${esc(entry.value)}" aria-pressed="${prefs.order === entry.value}">${esc(entry.label)}</button>`).join("");
 			const countButtons = COUNTS.map((value) => `<button type="button" class="kl-seg-btn kl-type-seg-btn kl-tabular${prefs.count === value ? " is-active" : ""}" data-action="count" data-value="${value}" aria-pressed="${prefs.count === value}">${value}</button>`).join("");
 			const modeButtons = MODES.map((entry) => `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.mode === entry.value ? " is-active" : ""}" data-action="mode" data-value="${esc(entry.value)}" aria-pressed="${prefs.mode === entry.value}">${esc(entry.label)}</button>`).join("");
+			const difficultyButtons = DIFFICULTIES.map((entry) => `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.difficulty === entry.value ? " is-active" : ""}" data-action="difficulty" data-value="${esc(entry.value)}" aria-pressed="${prefs.difficulty === entry.value}">${esc(entry.label)}</button>`).join("");
 			const cardTypeButtons = CARD_TYPES.map((entry) => `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.cardType === entry.value ? " is-active" : ""}" data-action="cardType" data-value="${esc(entry.value)}" aria-pressed="${prefs.cardType === entry.value}">${esc(entry.label)}</button>`).join("");
 			const modeHint = prefs.mode === "review" ? "At the end, confirm once to send Good to Anki for the first-try correct cards. Cards you missed or hinted at stay untouched." : "Type only. Nothing is sent to Anki, even if you finish the session.";
 			const blockedHTML = blocked ? `<div class="kl-type-alert" role="alert">
@@ -7024,33 +8503,51 @@
             <button type="button" class="kl-btn" data-action="open-anki">Open ANKI tab</button>
           </div>
         </div>` : `<div class="kl-type-form">
-          <span id="pool-label" class="kl-label kl-type-label">Card pool</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="pool-label">${sourceButtons}</div>
-            <p class="kl-hint">Counts are unsuspended cards in the deck.</p>
+          <div class="kl-row">
+            <span id="pool-label" class="kl-row-label">Card pool</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="pool-label">${sourceButtons}</div>
+              <p class="kl-hint">Counts are unsuspended cards in the deck.</p>
+            </div>
           </div>
 
-          <span id="order-label" class="kl-label kl-type-label">Order</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="order-label">${orderButtons}</div>
-            <p class="kl-hint">${esc(orderHint())}</p>
+          <div class="kl-row">
+            <span id="difficulty-label" class="kl-row-label">Difficulty</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="difficulty-label">${difficultyButtons}</div>
+              <p class="kl-hint">${esc(DIFFICULTY_HINTS[prefs.difficulty])}</p>
+            </div>
           </div>
 
-          <span id="count-label" class="kl-label kl-type-label">How many cards</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="count-label">${countButtons}</div>
+          <div class="kl-row">
+            <span id="mode-label" class="kl-row-label">Mode</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="mode-label">${modeButtons}</div>
+              <p class="kl-hint">${esc(modeHint)}</p>
+            </div>
           </div>
 
-          <span id="mode-label" class="kl-label kl-type-label">Mode</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="mode-label">${modeButtons}</div>
-            <p class="kl-hint">${esc(modeHint)}</p>
+          <div class="kl-row">
+            <span id="card-type-label" class="kl-row-label">Card type</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="card-type-label">${cardTypeButtons}</div>
+              <p class="kl-hint">${esc(CARD_TYPE_HINTS[prefs.cardType])}</p>
+            </div>
           </div>
 
-          <span id="card-type-label" class="kl-label kl-type-label">Card type</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="card-type-label">${cardTypeButtons}</div>
-            <p class="kl-hint">${esc(CARD_TYPE_HINTS[prefs.cardType])}</p>
+          <div class="kl-row">
+            <span id="order-label" class="kl-row-label">Order</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="order-label">${orderButtons}</div>
+              <p class="kl-hint">${esc(orderHint())}</p>
+            </div>
+          </div>
+
+          <div class="kl-row">
+            <span id="count-label" class="kl-row-label">How many</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="count-label">${countButtons}</div>
+            </div>
           </div>
         </div>
 
@@ -7070,22 +8567,15 @@
 			root.innerHTML = `<div class="kl-view kl-type-view">
       <div class="kl-shell kl-view-shell">
         <div class="kl-type-inner">
-          <header class="kl-view-header">
-            <p class="kl-view-eyebrow">Type</p>
-            <h1 class="kl-view-title">Type your deck</h1>
-          </header>
-
-          <section class="kl-panel kl-type-panel" aria-label="Start a typing session">
-            <div class="kl-type-panel-head">
-              <div class="kl-type-deck">
-                <p class="kl-type-deck-kind">${prefs.backend === "mock" ? "Demo deck" : "Anki deck"}</p>
-                <h2 class="kl-type-deck-name">${esc(deck || "No deck selected")}</h2>
-                <p class="kl-type-status" role="status">${status}</p>
-              </div>
-              <button type="button" class="kl-btn kl-btn-sm kl-type-deck-btn" data-action="open-anki">${prefs.backend === "mock" ? "Change deck" : "Deck &amp; mapping"}</button>
+          <header class="kl-desk-head">
+            <div class="kl-type-deck">
+              <p class="kl-type-deck-kind">${prefs.backend === "mock" ? "Demo deck" : "Anki deck"}</p>
+              <h1 class="kl-type-deck-name">${esc(deck || "No deck selected")}</h1>
+              <p class="kl-type-status" role="status">${status}</p>
             </div>
-            ${blockedHTML}
-          </section>
+            <button type="button" class="kl-btn kl-btn-sm kl-type-deck-btn" data-action="open-anki">${prefs.backend === "mock" ? "Change deck" : "Deck &amp; mapping"}</button>
+          </header>
+          ${blockedHTML}
 
           <div class="kl-type-under">
             <p class="kl-type-under-note">Sessions log every attempt to your local history and mistake book.</p>
@@ -7109,9 +8599,9 @@
 			on("[data-action=\"order\"]", "click", (el) => applyPrefs({ order: el.dataset.value }));
 			on("[data-action=\"count\"]", "click", (el) => applyPrefs({ count: Number(el.dataset.value) }));
 			on("[data-action=\"mode\"]", "click", (el) => applyPrefs({ mode: el.dataset.value }));
+			on("[data-action=\"difficulty\"]", "click", (el) => applyPrefs({ difficulty: el.dataset.value }));
 			on("[data-action=\"cardType\"]", "click", (el) => applyPrefs({ cardType: el.dataset.value }));
 			on("[data-action=\"retry\"]", "click", () => {
-				reloadToken += 1;
 				loadCounts();
 			});
 			on("[data-action=\"try-demo\"]", "click", () => applyPrefs({ backend: "mock" }));
@@ -7124,21 +8614,27 @@
 			const previousBackend = prefs.backend;
 			prefs = updatePrefs(patch);
 			startError = null;
+			if (prefs.backend !== previousBackend) {
+				counts = cloneCounts(countsCache.get(countsKey(prefs.backend, effectiveDeck())));
+				loadError = null;
+				loadCounts();
+			}
 			render();
-			if (prefs.backend !== previousBackend) loadCounts();
 		}
 		async function loadCounts() {
 			if (destroyed) return;
 			const seq = ++loadSeq;
 			const deck = effectiveDeck();
 			const backend = prefs.backend;
-			counts = null;
+			const key = countsKey(backend, deck);
 			loadError = null;
 			if (!deck) {
+				counts = null;
 				loading = false;
 				render();
 				return;
 			}
+			counts = cloneCounts(countsCache.get(key));
 			loading = true;
 			render();
 			const src = getDeckSource(backend);
@@ -7146,11 +8642,13 @@
 			try {
 				const lists = await Promise.all(SOURCES.map((entry) => src.listCards(deck, entry.value)));
 				if (destroyed || seq !== loadSeq) return;
-				counts = {
+				const fresh = {
 					whole: lists[0].length,
 					"due-today": lists[1].length,
 					"due-tomorrow": lists[2].length
 				};
+				counts = fresh;
+				countsCache.set(key, { ...fresh });
 			} catch (cause) {
 				if (destroyed || seq !== loadSeq) return;
 				loadError = errorMessage(cause, "Anki is not answering.");
@@ -7167,7 +8665,7 @@
 			const poolCount = counts ? counts[prefs.source] : void 0;
 			const effectiveCount = poolCount === void 0 ? prefs.count : Math.min(prefs.count, poolCount);
 			const ankiNeedsDeck = prefs.backend === "anki" && !deck;
-			if (!(Boolean(deck) && counts !== null && !loading && !Boolean(loadError) && !typeBuilding && effectiveCount > 0) || ankiNeedsDeck) return;
+			if (!(Boolean(deck) && counts !== null && !Boolean(loadError) && !typeBuilding && effectiveCount > 0) || ankiNeedsDeck) return;
 			startError = null;
 			const config = {
 				backend: prefs.backend,
@@ -7176,13 +8674,12 @@
 				order: prefs.order,
 				count: prefs.count,
 				mode: prefs.mode,
-				difficulty: "normal",
+				difficulty: prefs.difficulty,
 				cardType: prefs.cardType,
 				soundEnabled: false,
 				soundProfile: "auto",
 				autoRevealAfter: 0,
 				autoNextDelayMs: 0,
-				autoPlayAudio: prefs.autoPlayAudio,
 				retryDelayMs: prefs.retryDelayMin * 6e4,
 				mappings: loadSavedMappings()
 			};
@@ -7202,15 +8699,25 @@
 		return { destroy() {
 			destroyed = true;
 			loadSeq += 1;
-			generation += 1;
 			buildingListeners.delete(onBuilding);
 			root.innerHTML = "";
 		} };
 	}
 	// _fork-build/src/main.ts
+	const TABS = [
+		"type",
+		"anki",
+		"mistakes",
+		"progress",
+		"config"
+	];
 	let main;
 	let brandButton = null;
 	let navButtons = [];
+	let paletteTrigger = null;
+	let themeButton = null;
+	let profileButton = null;
+	let footerThemeButton = null;
 	let view = "type";
 	let currentHandle = null;
 	let currentConfig = null;
@@ -7238,7 +8745,7 @@
 	function updateChrome() {
 		const inSession = view === "typing";
 		document.body.classList.toggle("typing-focus", inSession);
-		const activeTab = view === "summary" ? "type" : view;
+		const activeTab = view === "summary" ? "type" : view === "typing" ? "type" : view;
 		for (const button of navButtons) {
 			const active = button.dataset.nav === activeTab && !inSession;
 			button.classList.toggle("active", active);
@@ -7247,6 +8754,10 @@
 			button.disabled = inSession;
 		}
 		if (brandButton) brandButton.disabled = inSession;
+		if (paletteTrigger) paletteTrigger.disabled = inSession;
+		if (themeButton) themeButton.disabled = inSession;
+		if (profileButton) profileButton.disabled = inSession;
+		if (footerThemeButton) footerThemeButton.disabled = inSession;
 	}
 	function renderCurrentView() {
 		currentHandle = null;
@@ -7283,8 +8794,15 @@
 		}
 		if (view === "anki") currentHandle = mountAnki(main, context);
 		else if (view === "mistakes") currentHandle = mountMistakes(main, context);
+		else if (view === "progress") currentHandle = mountProgress(main, context);
 		else if (view === "config") currentHandle = mountConfig(main);
 		else currentHandle = mountType(main, context);
+	}
+	/** Re-render the current non-session view in place (keeps scroll position). */
+	function refreshCurrentView() {
+		if (view === "typing" || view === "summary") return;
+		destroyCurrentView();
+		renderCurrentView();
 	}
 	function showView(next) {
 		destroyCurrentView();
@@ -7300,6 +8818,9 @@
 	function goDesk() {
 		currentOutcomes = [];
 		showView("type");
+	}
+	function isMainTab(value) {
+		return value !== void 0 && TABS.includes(value);
 	}
 	async function startSession(nextConfig) {
 		setTypeBuilding(true);
@@ -7334,13 +8855,12 @@
 			order: prefs.order,
 			count: usableCards.length,
 			mode: "review",
-			difficulty: "normal",
+			difficulty: prefs.difficulty,
 			cardType: firstKind,
 			soundEnabled: false,
 			soundProfile: "auto",
 			autoRevealAfter: 0,
 			autoNextDelayMs: 0,
-			autoPlayAudio: prefs.autoPlayAudio,
 			retryDelayMs: prefs.retryDelayMin * 6e4,
 			drillCardIds: usableCards.map((entry) => entry.cardId),
 			drillCardKinds,
@@ -7368,6 +8888,16 @@
 		main = byId(document, "main");
 		brandButton = document.querySelector("[data-brand]");
 		navButtons = Array.from(document.querySelectorAll("[data-nav]"));
+		paletteTrigger = document.querySelector("#palette-trigger");
+		themeButton = document.querySelector("#theme-btn");
+		profileButton = document.querySelector("#profile-btn");
+		footerThemeButton = document.querySelector("#footer-theme-btn");
+		initThemePicker();
+		initProfileUI();
+		initPalette({
+			go,
+			refresh: refreshCurrentView
+		});
 		brandButton?.addEventListener("click", () => {
 			if (view === "typing") return;
 			go("type");
@@ -7375,7 +8905,10 @@
 		for (const button of navButtons) button.addEventListener("click", () => {
 			if (view === "typing") return;
 			const target = button.dataset.nav;
-			if (target === "type" || target === "anki" || target === "mistakes" || target === "config") go(target);
+			if (isMainTab(target)) go(target);
+		});
+		onProfileChange(() => {
+			if (view === "type" || view === "anki" || view === "mistakes" || view === "progress") refreshCurrentView();
 		});
 		view = "type";
 		updateChrome();

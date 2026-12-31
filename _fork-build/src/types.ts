@@ -116,8 +116,6 @@ export interface SessionConfig {
   autoRevealAfter: number;
   /** Milliseconds to wait on a result before moving on automatically; 0 disables. */
   autoNextDelayMs: number;
-  /** Play word audio automatically when the result card flips into view. */
-  autoPlayAudio: boolean;
   /** Start the rating screen already filled with suggested grades for confirmation. */
   ratingPrefill?: boolean;
   /** Play the card's audio as soon as it appears, before the answer is shown. */

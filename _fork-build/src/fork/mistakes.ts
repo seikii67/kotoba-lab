@@ -553,7 +553,7 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
         <button type="button" class="kl-btn kl-btn-primary kl-mistakes-empty-btn" data-action="start">Start a session</button>
       </div>`;
     }
-    return `${controlsHTML()}<div id="mistakes-results">${resultsHTML()}</div>`;
+    return `${controlsHTML()}<div id="mistakes-results" class="kl-mistakes-results">${resultsHTML()}</div>`;
   }
 
   function archiveHTML(): string {

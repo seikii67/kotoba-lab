@@ -65,6 +65,131 @@ export const SOUND_IDS = [
   'wholetone',
 ] as const;
 
+export interface OptionGroup {
+  label: string;
+  options: { value: string; label: string }[];
+}
+
+export const THEME_GROUPS: OptionGroup[] = [
+  {
+    label: 'Dark Themes',
+    options: [
+      { value: 'dark-slate', label: 'Dark Slate (Default)' },
+      { value: 'void', label: 'Void (True Black / OLED)' },
+      { value: 'carbon', label: 'Carbon (High Contrast)' },
+      { value: 'cyberpunk', label: 'Cyberpunk Neon' },
+      { value: 'serika', label: 'Serika Dark' },
+      { value: 'dracula', label: 'Dracula' },
+      { value: 'nord', label: 'Nord' },
+      { value: 'tokyo-night', label: 'Tokyo Night' },
+      { value: 'gruvbox', label: 'Gruvbox Dark' },
+      { value: 'rose-pine', label: 'Rosé Pine' },
+      { value: 'monokai', label: 'Monokai Pro' },
+      { value: 'one-dark', label: 'One Dark' },
+      { value: 'everforest', label: 'Everforest' },
+    ],
+  },
+  {
+    label: 'Light Themes',
+    options: [
+      { value: 'manga-print', label: 'Manga Print (Faded)' },
+      { value: 'solarized-light', label: 'Solarized Light' },
+      { value: 'github-light', label: 'GitHub Light' },
+    ],
+  },
+];
+
+export const FONT_GROUPS: OptionGroup[] = [
+  {
+    label: 'Standard Styles',
+    options: [
+      { value: 'font-modern', label: 'Modern Gothic (Default)' },
+      { value: 'font-noto', label: 'Noto Sans (Ultra Clean)' },
+      { value: 'font-serif', label: 'Traditional Mincho (Kaisei)' },
+      { value: 'font-hina', label: 'Delicate Mincho (Hina)' },
+    ],
+  },
+  {
+    label: 'Handwriting & Pop',
+    options: [
+      { value: 'font-brush', label: 'Calligraphy Brush (Yuji)' },
+      { value: 'font-yomogi', label: 'Thin Handwriting (Yomogi)' },
+      { value: 'font-hachi', label: '80s Gyaru Pop (Hachi Maru)' },
+      { value: 'font-mochiy', label: 'Comic Pop Art (Mochiy)' },
+      { value: 'font-rounded', label: 'Rounded Pop (Zen Maru)' },
+    ],
+  },
+  {
+    label: 'Experimental & Retro',
+    options: [
+      { value: 'font-pixel', label: 'Retro 8-Bit (DotGothic)' },
+      { value: 'font-carved', label: 'Wood Carved (Chokokutai)' },
+      { value: 'font-bomb', label: 'Bubble Graffiti (Cherry Bomb)' },
+      { value: 'font-zoo', label: 'Abstract Grill (Zen Tokyo Zoo)' },
+    ],
+  },
+];
+
+export const SOUND_GROUPS: OptionGroup[] = [
+  {
+    label: 'Keyboards',
+    options: [
+      { value: 'click', label: 'Click' },
+      { value: 'thock', label: 'Thock (Creams)' },
+      { value: 'typewriter', label: 'Typewriter' },
+      { value: 'pop', label: 'Pop' },
+    ],
+  },
+  {
+    label: 'Game',
+    options: [
+      { value: 'beep', label: 'Beep' },
+      { value: 'osu', label: 'Osu' },
+      { value: 'hitmarker', label: 'Hitmarker' },
+    ],
+  },
+  {
+    label: 'Tones',
+    options: [
+      { value: 'sine', label: 'Sine' },
+      { value: 'triangle', label: 'Triangle' },
+      { value: 'square', label: 'Square' },
+      { value: 'sawtooth', label: 'Sawtooth' },
+    ],
+  },
+  {
+    label: 'Melodic',
+    options: [
+      { value: 'pentatonic', label: 'Pentatonic' },
+      { value: 'wholetone', label: 'Whole Tone' },
+    ],
+  },
+];
+
+const THEME_SHORT_NAMES: Record<string, string> = {
+  'dark-slate': 'Dark Slate',
+  void: 'Void',
+  carbon: 'Carbon',
+  cyberpunk: 'Cyberpunk',
+  serika: 'Serika',
+  dracula: 'Dracula',
+  nord: 'Nord',
+  'tokyo-night': 'Tokyo Night',
+  gruvbox: 'Gruvbox',
+  'rose-pine': 'Rosé Pine',
+  monokai: 'Monokai',
+  'one-dark': 'One Dark',
+  everforest: 'Everforest',
+  'manga-print': 'Manga Print',
+  'solarized-light': 'Solarized Light',
+  'github-light': 'GitHub Light',
+};
+
+/** Short display name for a theme id (footer, swatches, search). */
+export function themeName(id: string): string {
+  return THEME_SHORT_NAMES[id] ?? id;
+}
+
 export const SIZE_LIMITS = {
   main: { min: 1.2, max: 4.0, step: 0.1, default: 2.2 },
   sub: { min: 0.6, max: 2.0, step: 0.05, default: 1.0 },

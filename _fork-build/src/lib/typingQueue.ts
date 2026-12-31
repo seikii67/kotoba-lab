@@ -32,11 +32,14 @@ export function createTypingQueue(cards: readonly StudyCard[]): TypingQueue {
   return { fresh: [...cards], retries: [], nextSeq: 1 };
 }
 
-/** Queue a card to come back at `dueAt` (ms timestamp). */
+/** Queue a card to come back at `dueAt` (ms timestamp). Re-scheduling replaces its pending retry. */
 export function scheduleRetry(queue: TypingQueue, card: StudyCard, dueAt: number): TypingQueue {
   return {
     fresh: queue.fresh,
-    retries: [...queue.retries, { card, dueAt, seq: queue.nextSeq }],
+    retries: [
+      ...queue.retries.filter((entry) => entry.card.cardId !== card.cardId),
+      { card, dueAt, seq: queue.nextSeq },
+    ],
     nextSeq: queue.nextSeq + 1,
   };
 }

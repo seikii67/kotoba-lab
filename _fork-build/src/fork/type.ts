@@ -1,4 +1,4 @@
-import type { CardKind, CardSource, OrderMode, SessionConfig, StudyMode } from '../types';
+import type { Backend, CardKind, CardSource, Difficulty, OrderMode, SessionConfig, StudyMode } from '../types';
 import { getDeckSource } from '../lib/anki';
 import { loadFullPrefs, loadSavedMappings, updatePrefs, type SavedPrefs } from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
@@ -23,6 +23,18 @@ const MODES: { value: StudyMode; label: string }[] = [
   { value: 'review', label: 'Review' },
 ];
 
+const DIFFICULTIES: { value: Difficulty; label: string }[] = [
+  { value: 'normal', label: 'Normal' },
+  { value: 'expert', label: 'Expert' },
+  { value: 'master', label: 'Master' },
+];
+
+const DIFFICULTY_HINTS: Record<Difficulty, string> = {
+  normal: 'Wrong keys stay red and editable. Backspace removes them; the card stays open.',
+  expert: 'A wrong key clears what you typed on this card so you start it again.',
+  master: 'One wrong key ends the card. It comes back for review later in the session.',
+};
+
 const CARD_TYPES: { value: CardKind; label: string }[] = [
   { value: 'word', label: 'Word' },
   { value: 'sentence', label: 'Sentence' },
@@ -33,6 +45,13 @@ const CARD_TYPE_HINTS: Record<CardKind, string> = {
   sentence:
     'Type the reading of the whole sentence. The target word stays highlighted; furigana comes from the deck or is derived automatically.',
 };
+
+/** Last known pool counts per backend + deck so tabs paint instantly when reopened. */
+const countsCache = new Map<string, Partial<Record<CardSource, number>>>();
+
+function countsKey(backend: Backend, deck: string): string {
+  return `${backend}|${deck}`;
+}
 
 let typeBuilding = false;
 const buildingListeners = new Set<(building: boolean) => void>();
@@ -59,21 +78,24 @@ function normalizeCount(count: number): number {
   return COUNTS.includes(count) ? count : COUNTS[0];
 }
 
+function cloneCounts(value: Partial<Record<CardSource, number>> | undefined): Partial<Record<CardSource, number>> | null {
+  return value ? { ...value } : null;
+}
+
 export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   let destroyed = false;
-  let generation = 0;
   let loadSeq = 0;
   let prefs: SavedPrefs = (() => {
     const loaded = loadFullPrefs();
     return { ...loaded, count: normalizeCount(loaded.count) };
   })();
-  let counts: Partial<Record<CardSource, number>> | null = null;
+  const effectiveDeck = () => (prefs.backend === 'mock' ? MOCK_DECK_NAME : prefs.deckName);
+  let counts: Partial<Record<CardSource, number>> | null = cloneCounts(
+    countsCache.get(countsKey(prefs.backend, effectiveDeck())),
+  );
   let loading = false;
   let loadError: string | null = null;
   let startError: string | null = null;
-  let reloadToken = 0;
-
-  const effectiveDeck = () => (prefs.backend === 'mock' ? MOCK_DECK_NAME : prefs.deckName);
 
   function orderHint(): string {
     if (prefs.order === 'weak-first') {
@@ -91,15 +113,15 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     const ankiNeedsDeck = prefs.backend === 'anki' && !deck;
     const offline = Boolean(loadError);
     const blocked = ankiNeedsDeck || offline;
-    const readyToStart =
-      Boolean(deck) && counts !== null && !loading && !offline && !typeBuilding && effectiveCount > 0;
+    const hasCounts = counts !== null && !offline;
+    const readyToStart = Boolean(deck) && hasCounts && !typeBuilding && effectiveCount > 0;
 
     let status = '';
     if (prefs.backend === 'mock') {
       status = 'Demo deck — nothing leaves this browser.';
     } else if (ankiNeedsDeck) {
       status = 'Pick a deck in the ANKI tab to start.';
-    } else if (loading) {
+    } else if (loading && counts === null) {
       status = `<span class="kl-inline-status">${spinner(12)} Checking Anki…</span>`;
     } else if (offline) {
       status = 'Not connected to Anki.';
@@ -109,7 +131,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
 
     const sourceButtons = SOURCES.map((entry) => {
       const value = counts ? counts[entry.value] : undefined;
-      const countLabel = loading || value === undefined ? '…' : String(value);
+      const countLabel = value === undefined ? '…' : String(value);
       return `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.source === entry.value ? ' is-active' : ''}" data-action="source" data-value="${esc(entry.value)}" aria-pressed="${prefs.source === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${esc(countLabel)}</span></button>`;
     }).join('');
 
@@ -126,6 +148,11 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     const modeButtons = MODES.map(
       (entry) =>
         `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.mode === entry.value ? ' is-active' : ''}" data-action="mode" data-value="${esc(entry.value)}" aria-pressed="${prefs.mode === entry.value}">${esc(entry.label)}</button>`,
+    ).join('');
+
+    const difficultyButtons = DIFFICULTIES.map(
+      (entry) =>
+        `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.difficulty === entry.value ? ' is-active' : ''}" data-action="difficulty" data-value="${esc(entry.value)}" aria-pressed="${prefs.difficulty === entry.value}">${esc(entry.label)}</button>`,
     ).join('');
 
     const cardTypeButtons = CARD_TYPES.map(
@@ -158,33 +185,51 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
           </div>
         </div>`
       : `<div class="kl-type-form">
-          <span id="pool-label" class="kl-label kl-type-label">Card pool</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="pool-label">${sourceButtons}</div>
-            <p class="kl-hint">Counts are unsuspended cards in the deck.</p>
+          <div class="kl-row">
+            <span id="pool-label" class="kl-row-label">Card pool</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="pool-label">${sourceButtons}</div>
+              <p class="kl-hint">Counts are unsuspended cards in the deck.</p>
+            </div>
           </div>
 
-          <span id="order-label" class="kl-label kl-type-label">Order</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="order-label">${orderButtons}</div>
-            <p class="kl-hint">${esc(orderHint())}</p>
+          <div class="kl-row">
+            <span id="difficulty-label" class="kl-row-label">Difficulty</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="difficulty-label">${difficultyButtons}</div>
+              <p class="kl-hint">${esc(DIFFICULTY_HINTS[prefs.difficulty])}</p>
+            </div>
           </div>
 
-          <span id="count-label" class="kl-label kl-type-label">How many cards</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="count-label">${countButtons}</div>
+          <div class="kl-row">
+            <span id="mode-label" class="kl-row-label">Mode</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="mode-label">${modeButtons}</div>
+              <p class="kl-hint">${esc(modeHint)}</p>
+            </div>
           </div>
 
-          <span id="mode-label" class="kl-label kl-type-label">Mode</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="mode-label">${modeButtons}</div>
-            <p class="kl-hint">${esc(modeHint)}</p>
+          <div class="kl-row">
+            <span id="card-type-label" class="kl-row-label">Card type</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="card-type-label">${cardTypeButtons}</div>
+              <p class="kl-hint">${esc(CARD_TYPE_HINTS[prefs.cardType])}</p>
+            </div>
           </div>
 
-          <span id="card-type-label" class="kl-label kl-type-label">Card type</span>
-          <div class="kl-type-field">
-            <div class="kl-seg kl-type-seg" role="group" aria-labelledby="card-type-label">${cardTypeButtons}</div>
-            <p class="kl-hint">${esc(CARD_TYPE_HINTS[prefs.cardType])}</p>
+          <div class="kl-row">
+            <span id="order-label" class="kl-row-label">Order</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="order-label">${orderButtons}</div>
+              <p class="kl-hint">${esc(orderHint())}</p>
+            </div>
+          </div>
+
+          <div class="kl-row">
+            <span id="count-label" class="kl-row-label">How many</span>
+            <div class="kl-row-body">
+              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="count-label">${countButtons}</div>
+            </div>
           </div>
         </div>
 
@@ -215,24 +260,17 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     root.innerHTML = `<div class="kl-view kl-type-view">
       <div class="kl-shell kl-view-shell">
         <div class="kl-type-inner">
-          <header class="kl-view-header">
-            <p class="kl-view-eyebrow">Type</p>
-            <h1 class="kl-view-title">Type your deck</h1>
-          </header>
-
-          <section class="kl-panel kl-type-panel" aria-label="Start a typing session">
-            <div class="kl-type-panel-head">
-              <div class="kl-type-deck">
-                <p class="kl-type-deck-kind">${prefs.backend === 'mock' ? 'Demo deck' : 'Anki deck'}</p>
-                <h2 class="kl-type-deck-name">${esc(deck || 'No deck selected')}</h2>
-                <p class="kl-type-status" role="status">${status}</p>
-              </div>
-              <button type="button" class="kl-btn kl-btn-sm kl-type-deck-btn" data-action="open-anki">${
-                prefs.backend === 'mock' ? 'Change deck' : 'Deck &amp; mapping'
-              }</button>
+          <header class="kl-desk-head">
+            <div class="kl-type-deck">
+              <p class="kl-type-deck-kind">${prefs.backend === 'mock' ? 'Demo deck' : 'Anki deck'}</p>
+              <h1 class="kl-type-deck-name">${esc(deck || 'No deck selected')}</h1>
+              <p class="kl-type-status" role="status">${status}</p>
             </div>
-            ${blockedHTML}
-          </section>
+            <button type="button" class="kl-btn kl-btn-sm kl-type-deck-btn" data-action="open-anki">${
+              prefs.backend === 'mock' ? 'Change deck' : 'Deck &amp; mapping'
+            }</button>
+          </header>
+          ${blockedHTML}
 
           <div class="kl-type-under">
             <p class="kl-type-under-note">Sessions log every attempt to your local history and mistake book.</p>
@@ -258,9 +296,9 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     on('[data-action="order"]', 'click', (el) => applyPrefs({ order: el.dataset.value as OrderMode }));
     on('[data-action="count"]', 'click', (el) => applyPrefs({ count: Number(el.dataset.value) }));
     on('[data-action="mode"]', 'click', (el) => applyPrefs({ mode: el.dataset.value as StudyMode }));
+    on('[data-action="difficulty"]', 'click', (el) => applyPrefs({ difficulty: el.dataset.value as Difficulty }));
     on('[data-action="cardType"]', 'click', (el) => applyPrefs({ cardType: el.dataset.value as CardKind }));
     on('[data-action="retry"]', 'click', () => {
-      reloadToken += 1;
       void loadCounts();
     });
     on('[data-action="try-demo"]', 'click', () => applyPrefs({ backend: 'mock' }));
@@ -274,8 +312,12 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     const previousBackend = prefs.backend;
     prefs = updatePrefs(patch);
     startError = null;
+    if (prefs.backend !== previousBackend) {
+      counts = cloneCounts(countsCache.get(countsKey(prefs.backend, effectiveDeck())));
+      loadError = null;
+      void loadCounts();
+    }
     render();
-    if (prefs.backend !== previousBackend) void loadCounts();
   }
 
   async function loadCounts(): Promise<void> {
@@ -283,13 +325,15 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     const seq = ++loadSeq;
     const deck = effectiveDeck();
     const backend = prefs.backend;
-    counts = null;
+    const key = countsKey(backend, deck);
     loadError = null;
     if (!deck) {
+      counts = null;
       loading = false;
       render();
       return;
     }
+    counts = cloneCounts(countsCache.get(key));
     loading = true;
     render();
     const src = getDeckSource(backend);
@@ -297,11 +341,13 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     try {
       const lists = await Promise.all(SOURCES.map((entry) => src.listCards(deck, entry.value)));
       if (destroyed || seq !== loadSeq) return;
-      counts = {
+      const fresh: Partial<Record<CardSource, number>> = {
         whole: lists[0].length,
         'due-today': lists[1].length,
         'due-tomorrow': lists[2].length,
       };
+      counts = fresh;
+      countsCache.set(key, { ...fresh });
     } catch (cause) {
       if (destroyed || seq !== loadSeq) return;
       loadError = errorMessage(cause, 'Anki is not answering.');
@@ -320,8 +366,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     const effectiveCount = poolCount === undefined ? prefs.count : Math.min(prefs.count, poolCount);
     const ankiNeedsDeck = prefs.backend === 'anki' && !deck;
     const offline = Boolean(loadError);
-    const readyToStart =
-      Boolean(deck) && counts !== null && !loading && !offline && !typeBuilding && effectiveCount > 0;
+    const readyToStart = Boolean(deck) && counts !== null && !offline && !typeBuilding && effectiveCount > 0;
     if (!readyToStart || ankiNeedsDeck) return;
     startError = null;
     const config: SessionConfig = {
@@ -331,13 +376,12 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       order: prefs.order,
       count: prefs.count,
       mode: prefs.mode,
-      difficulty: 'normal',
+      difficulty: prefs.difficulty,
       cardType: prefs.cardType,
       soundEnabled: false,
       soundProfile: 'auto',
       autoRevealAfter: 0,
       autoNextDelayMs: 0,
-      autoPlayAudio: prefs.autoPlayAudio,
       retryDelayMs: prefs.retryDelayMin * 60_000,
       mappings: loadSavedMappings(),
     };
@@ -361,7 +405,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     destroy() {
       destroyed = true;
       loadSeq += 1;
-      generation += 1;
       buildingListeners.delete(onBuilding);
       root.innerHTML = '';
     },

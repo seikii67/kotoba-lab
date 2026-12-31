@@ -1,8 +1,14 @@
 import type { ArchivedRecord, Ease, FirstTry, StatRecord, StudyCard } from '../types';
 import { applyAttempt } from './grade';
+import { profileStorageKey } from './storage';
 
-const STATS_KEY = 'kotoba-lab.stats.v1';
-const ARCHIVED_KEY = 'kotoba-lab.archived.v1';
+function statsKey(): string {
+  return profileStorageKey('stats');
+}
+
+function archivedKey(): string {
+  return profileStorageKey('archived');
+}
 
 function readRows<T>(key: string): T[] {
   try {
@@ -24,11 +30,11 @@ function writeRows(key: string, rows: unknown[]): void {
 }
 
 export async function getAllStats(): Promise<StatRecord[]> {
-  return readRows<StatRecord>(STATS_KEY).filter((row) => row && Number.isFinite(row.cardId));
+  return readRows<StatRecord>(statsKey()).filter((row) => row && Number.isFinite(row.cardId));
 }
 
 export async function getAllArchived(): Promise<ArchivedRecord[]> {
-  return readRows<ArchivedRecord>(ARCHIVED_KEY)
+  return readRows<ArchivedRecord>(archivedKey())
     .filter((row) => row && Number.isFinite(row.cardId))
     .sort((a, b) => b.archivedAt - a.archivedAt);
 }
@@ -46,8 +52,8 @@ export interface ArchiveEntry {
  */
 export async function archiveAndDeleteStats(entries: ArchiveEntry[]): Promise<number> {
   if (entries.length === 0) return 0;
-  const stats = readRows<StatRecord>(STATS_KEY);
-  const archived = readRows<ArchivedRecord>(ARCHIVED_KEY);
+  const stats = readRows<StatRecord>(statsKey());
+  const archived = readRows<ArchivedRecord>(archivedKey());
   const byId = new Map(stats.map((row) => [row.cardId, row]));
   const archivedById = new Map(archived.map((row) => [row.cardId, row]));
   const fallbackTime = Date.now();
@@ -66,8 +72,8 @@ export async function archiveAndDeleteStats(entries: ArchiveEntry[]): Promise<nu
     archivedCount += 1;
   }
   if (archivedCount > 0) {
-    writeRows(STATS_KEY, [...byId.values()]);
-    writeRows(ARCHIVED_KEY, [...archivedById.values()]);
+    writeRows(statsKey(), [...byId.values()]);
+    writeRows(archivedKey(), [...archivedById.values()]);
   }
   return archivedCount;
 }
@@ -90,29 +96,29 @@ export async function recordFirstAttemptWithPrevious(
   elapsedMs: number,
   now: number = Date.now(),
 ): Promise<{ next: StatRecord; previous: StatRecord | undefined }> {
-  const stats = readRows<StatRecord>(STATS_KEY);
+  const stats = readRows<StatRecord>(statsKey());
   const index = stats.findIndex((row) => row.cardId === card.cardId);
   const previous = index >= 0 ? stats[index] : undefined;
   const next = applyAttempt(previous, card, { firstTry, elapsedMs, now });
   if (index >= 0) stats[index] = next;
   else stats.push(next);
-  writeRows(STATS_KEY, stats);
+  writeRows(statsKey(), stats);
   return { next, previous };
 }
 
 /** Restore a stat row captured before a first attempt, or delete the row if there was none. */
 export async function restoreStat(cardId: number, previous: StatRecord | undefined): Promise<void> {
-  const stats = readRows<StatRecord>(STATS_KEY).filter((row) => row.cardId !== cardId);
+  const stats = readRows<StatRecord>(statsKey()).filter((row) => row.cardId !== cardId);
   if (previous) stats.push(previous);
-  writeRows(STATS_KEY, stats);
+  writeRows(statsKey(), stats);
 }
 
 /** Replace all local stats (backup import). */
 export async function replaceAllStats(rows: StatRecord[]): Promise<void> {
-  writeRows(STATS_KEY, rows);
+  writeRows(statsKey(), rows);
 }
 
 /** Replace the whole archive (backup import). */
 export async function replaceAllArchived(rows: ArchivedRecord[]): Promise<void> {
-  writeRows(ARCHIVED_KEY, rows);
+  writeRows(archivedKey(), rows);
 }

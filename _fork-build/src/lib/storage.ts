@@ -2,6 +2,7 @@ import type {
   Backend,
   CardKind,
   CardSource,
+  Difficulty,
   FieldMapping,
   MappingsMap,
   OrderMode,
@@ -11,10 +12,13 @@ import type {
 
 const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
 const PREFS_KEY = 'kotoba-lab.prefs.v1';
-const DAILY_KEY = 'kotoba-lab.daily.v1';
+const PROFILES_KEY = 'kotoba-lab.profiles.v1';
 
 /** How long missed or hint-used words wait before coming back, in minutes. */
 export const RETRY_DELAY_LIMITS = { min: 1, max: 15, step: 1, default: 5 } as const;
+
+export const GUEST_ID = 'guest';
+export const GUEST_NAME = 'Guest';
 
 export interface SavedPrefs {
   backend: Backend;
@@ -24,7 +28,8 @@ export interface SavedPrefs {
   count: number;
   mode: StudyMode;
   cardType: CardKind;
-  autoPlayAudio: boolean;
+  /** Typing strictness: normal keeps wrong keys editable, expert clears them, master fails the card. */
+  difficulty: Difficulty;
   /** Minutes a missed or hint-used word waits before returning. */
   retryDelayMin: number;
 }
@@ -33,6 +38,7 @@ const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
 const ORDERS: OrderMode[] = ['weak-first', 'shuffle', 'deck-order'];
 const MODES: StudyMode[] = ['practice', 'review'];
 const CARD_TYPES: CardKind[] = ['word', 'sentence'];
+const DIFFICULTIES: Difficulty[] = ['normal', 'expert', 'master'];
 
 function storageAvailable(): boolean {
   return typeof localStorage !== 'undefined';
@@ -106,8 +112,7 @@ export function loadPrefs(): Partial<SavedPrefs> {
   if (typeof parsed.count === 'number' && Number.isFinite(parsed.count)) prefs.count = parsed.count;
   if (MODES.includes(parsed.mode as StudyMode)) prefs.mode = parsed.mode as StudyMode;
   if (CARD_TYPES.includes(parsed.cardType as CardKind)) prefs.cardType = parsed.cardType as CardKind;
-  // Autoplay defaults to on, including for prefs saved before the setting existed.
-  prefs.autoPlayAudio = typeof parsed.autoPlayAudio === 'boolean' ? parsed.autoPlayAudio : true;
+  if (DIFFICULTIES.includes(parsed.difficulty as Difficulty)) prefs.difficulty = parsed.difficulty as Difficulty;
   const delay = Number(parsed.retryDelayMin);
   prefs.retryDelayMin =
     Number.isInteger(delay) && delay >= RETRY_DELAY_LIMITS.min && delay <= RETRY_DELAY_LIMITS.max
@@ -128,7 +133,7 @@ const DEFAULT_PREFS: SavedPrefs = {
   count: 10,
   mode: 'review',
   cardType: 'word',
-  autoPlayAudio: true,
+  difficulty: 'normal',
   retryDelayMin: RETRY_DELAY_LIMITS.default,
 };
 
@@ -143,7 +148,7 @@ export function loadFullPrefs(): SavedPrefs {
     count: saved.count ?? DEFAULT_PREFS.count,
     mode: saved.mode ?? DEFAULT_PREFS.mode,
     cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
-    autoPlayAudio: saved.autoPlayAudio ?? DEFAULT_PREFS.autoPlayAudio,
+    difficulty: saved.difficulty ?? DEFAULT_PREFS.difficulty,
     retryDelayMin: saved.retryDelayMin ?? DEFAULT_PREFS.retryDelayMin,
   };
 }
@@ -155,8 +160,144 @@ export function updatePrefs(patch: Partial<SavedPrefs>): SavedPrefs {
   return next;
 }
 
+/* ----------------------------------------------------------------------------
+ * Local profiles — Guest keeps the original keys so old progress stays put.
+ * ------------------------------------------------------------------------- */
+
+export interface Profile {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface ProfilesState {
+  activeId: string;
+  profiles: Profile[];
+}
+
+const GUEST_PROFILE: Profile = { id: GUEST_ID, name: GUEST_NAME, createdAt: 0 };
+
+let profilesState: ProfilesState | null = null;
+const profileListeners = new Set<(state: ProfilesState) => void>();
+
+function isProfile(value: unknown): value is Profile {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as Record<string, unknown>;
+  if (typeof entry.id !== 'string' || !entry.id || entry.id === GUEST_ID) return false;
+  if (typeof entry.name !== 'string' || !entry.name.trim()) return false;
+  if (entry.id.includes('/') || entry.id.includes('.')) return false;
+  return true;
+}
+
+function sanitizeProfileName(raw: string): string {
+  return String(raw || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 32);
+}
+
+function loadProfilesState(): ProfilesState {
+  if (profilesState) return profilesState;
+  const parsed = readJson<unknown>(PROFILES_KEY, null);
+  const profiles: Profile[] = [];
+  let activeId = GUEST_ID;
+  if (parsed && typeof parsed === 'object') {
+    const record = parsed as Record<string, unknown>;
+    if (Array.isArray(record.profiles)) {
+      for (const item of record.profiles) {
+        if (isProfile(item)) profiles.push({ id: item.id, name: sanitizeProfileName(item.name), createdAt: Number(item.createdAt) || Date.now() });
+      }
+    }
+    if (typeof record.activeId === 'string') activeId = record.activeId;
+  }
+  const all = [GUEST_PROFILE, ...profiles];
+  if (!all.some((profile) => profile.id === activeId)) activeId = GUEST_ID;
+  profilesState = { activeId, profiles: all };
+  return profilesState;
+}
+
+function persistProfiles(): void {
+  if (!profilesState) return;
+  writeJson(PROFILES_KEY, profilesState);
+}
+
+function notifyProfileChange(): void {
+  const snapshot = getProfilesState();
+  profileListeners.forEach((listener) => {
+    try {
+      listener(snapshot);
+    } catch (error) {
+      console.error('Profile listener failed', error);
+    }
+  });
+}
+
+export function getProfilesState(): ProfilesState {
+  const state = loadProfilesState();
+  return { activeId: state.activeId, profiles: state.profiles.map((profile) => ({ ...profile })) };
+}
+
+export function getActiveProfile(): Profile {
+  const state = loadProfilesState();
+  return { ...(state.profiles.find((profile) => profile.id === state.activeId) ?? GUEST_PROFILE) };
+}
+
+export function activeProfileId(): string {
+  return loadProfilesState().activeId;
+}
+
+export function onProfileChange(listener: (state: ProfilesState) => void): () => void {
+  profileListeners.add(listener);
+  return () => profileListeners.delete(listener);
+}
+
+/** Storage key for one profile's data. Guest keeps the original `kotoba-lab.<kind>.v1` keys. */
+export function profileStorageKey(kind: 'daily' | 'stats' | 'archived', profileId: string = activeProfileId()): string {
+  if (profileId === GUEST_ID) return `kotoba-lab.${kind}.v1`;
+  return `kotoba-lab.${profileId}.${kind}.v1`;
+}
+
+function newProfileId(): string {
+  return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/** Sign in by name: switches to the matching profile or creates a new one. */
+export function signInProfile(rawName: string): { profile: Profile; created: boolean } {
+  const name = sanitizeProfileName(rawName);
+  if (!name) throw new Error('Enter a name to sign in.');
+  const state = loadProfilesState();
+  const existing = state.profiles.find((profile) => profile.id !== GUEST_ID && profile.name.toLowerCase() === name.toLowerCase());
+  if (existing) {
+    const changed = state.activeId !== existing.id;
+    state.activeId = existing.id;
+    persistProfiles();
+    if (changed) notifyProfileChange();
+    return { profile: { ...existing }, created: false };
+  }
+  const profile: Profile = { id: newProfileId(), name, createdAt: Date.now() };
+  state.profiles.push(profile);
+  state.activeId = profile.id;
+  persistProfiles();
+  notifyProfileChange();
+  return { profile: { ...profile }, created: true };
+}
+
+export function switchProfile(profileId: string): boolean {
+  const state = loadProfilesState();
+  if (!state.profiles.some((profile) => profile.id === profileId)) return false;
+  if (state.activeId === profileId) return true;
+  state.activeId = profileId;
+  persistProfiles();
+  notifyProfileChange();
+  return true;
+}
+
+export function signOutProfile(): void {
+  switchProfile(GUEST_ID);
+}
+
 export function loadDailyLog(): SessionLogEntry[] {
-  const parsed = readJson<unknown>(DAILY_KEY, []);
+  const parsed = readJson<unknown>(profileStorageKey('daily'), []);
   if (!Array.isArray(parsed)) return [];
   const rows: SessionLogEntry[] = [];
   for (const item of parsed) {
@@ -180,6 +321,6 @@ export function appendDailyLog(entry: SessionLogEntry): SessionLogEntry[] {
   // Keep a rolling year of history; enough for trends without growing without bound.
   const cutoff = entry.at - 370 * 86_400_000;
   const next = [...loadDailyLog().filter((row) => row.at >= cutoff), entry];
-  writeJson(DAILY_KEY, next);
+  writeJson(profileStorageKey('daily'), next);
   return next;
 }

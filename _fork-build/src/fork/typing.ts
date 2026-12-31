@@ -1,5 +1,5 @@
 import * as wanakana from 'wanakana';
-import type { CardOutcome, FuriganaSegment, SessionConfig, StudyCard } from '../types';
+import type { CardOutcome, Difficulty, FuriganaSegment, SessionConfig, StudyCard } from '../types';
 import { stopWordAudio } from '../lib/audio';
 import { recordFirstAttemptWithPrevious } from '../lib/db';
 import { normalizeSentenceAnswer, sentenceHowToType } from '../lib/sentence';
@@ -28,7 +28,15 @@ interface Feedback {
   kind: FeedbackKind;
   typed: string;
   elapsedMs: number;
+  /** Why a hinted-style result was marked for review: a hint or a miss. */
+  reason?: 'hint' | 'miss';
 }
+
+const DIFFICULTY_LABEL: Record<Difficulty, string> = {
+  normal: 'Normal',
+  expert: 'Expert',
+  master: 'Master',
+};
 
 interface ActiveAttempt {
   card: StudyCard;
@@ -102,7 +110,7 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
   const { cards, config } = ctx;
   const retryDelayMs = config.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   const retryLabel = formatRetryDelay(retryDelayMs);
-  const autoPlayAudio = Boolean(config.autoPlayAudio);
+  const difficulty: Difficulty = config.difficulty ?? 'normal';
 
   root.innerHTML = `
     <div class="kl-shell kl-typing-shell">
@@ -111,7 +119,7 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
           <div class="kl-session-meta">
             <span class="kl-session-deck">${esc(config.deckName || 'Typing session')}</span>
             <span class="kl-session-dot" aria-hidden="true">·</span>
-            <span class="kl-session-mode">${config.mode === 'review' ? 'Review' : 'Practice'}</span>
+            <span class="kl-session-mode">${config.mode === 'review' ? 'Review' : 'Practice'} · ${DIFFICULTY_LABEL[difficulty]}</span>
             <span class="kl-session-status" id="typing-status" role="status">Type the reading in romaji or kana</span>
           </div>
           <div class="kl-session-actions">
@@ -299,6 +307,8 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
   let finished = false;
   let destroyed = false;
   let sentenceRaw = '';
+  let sentenceWrong = '';
+  let attemptMissed = false;
   let mobileInputLast = '';
   let session: WordTypingSession | null = null;
 
@@ -526,9 +536,13 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
       return;
     }
     if (feedback.kind === 'hinted') {
+      const title =
+        feedback.reason === 'miss'
+          ? 'Correct after a mistake — marked “Need to review”'
+          : 'Correct with a hint — marked “Need to review”';
       feedbackEl.innerHTML = `
         <div class="kl-feedback-box kl-feedback-hinted animate-in">
-          <p class="kl-feedback-title">Correct with a hint — marked “Need to review”</p>
+          <p class="kl-feedback-title">${title}</p>
           <p class="kl-feedback-body">Back in ${esc(retryLabel)} (sooner when no new cards are left). Next word in a moment…</p>
         </div>`;
       return;
@@ -553,12 +567,16 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
   function renderLiveInput(): void {
     liveInputText.innerHTML = '';
     let chunks: string[] = [];
+    let wrong = 0;
 
     if (phase === 'typing' && attempt) {
       if (isSentenceCard(attempt.card)) {
-        chunks = [...normalizeSentenceAnswer(sentenceRaw)];
+        chunks = [...normalizeSentenceAnswer(sentenceRaw), ...sentenceWrong.split('')];
+        wrong = sentenceWrong.length;
       } else if (session) {
-        chunks = session.getState().typed;
+        const state = session.getState();
+        chunks = state.typed;
+        wrong = state.wrong;
       }
     } else if (feedback && feedback.typed) {
       chunks = [...feedback.typed];
@@ -569,10 +587,11 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
       return;
     }
     inputPlaceholder.style.display = 'none';
-    chunks.forEach((char) => {
+    const validCount = Math.max(0, chunks.length - wrong);
+    chunks.forEach((char, index) => {
       const span = document.createElement('span');
       span.textContent = char;
-      span.className = 'typed-char-neutral';
+      span.className = index >= validCount ? 'typed-char-wrong' : 'typed-char-neutral';
       liveInputText.appendChild(span);
     });
   }
@@ -591,17 +610,22 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
 
     if (phase === 'typing') {
       let typed: string[] = [];
+      let wrong = 0;
       if (isSentenceCard(active.card)) {
-        typed = [...normalizeSentenceAnswer(sentenceRaw)];
+        typed = [...normalizeSentenceAnswer(sentenceRaw), ...sentenceWrong.split('')];
+        wrong = sentenceWrong.length;
       } else if (session) {
-        typed = session.getState().typed;
+        const state = session.getState();
+        typed = state.typed;
+        wrong = state.wrong;
       }
+      const validCount = Math.max(0, typed.length - wrong);
       const spans = activeTile.querySelectorAll<HTMLElement>('.romaji-text .char');
       const started = typed.length > 0;
       spans.forEach((span, idx) => {
         span.classList.remove('current', 'neutral-typed');
-        if (idx < typed.length) span.classList.add('neutral-typed');
-        else if (started && idx === typed.length) span.classList.add('current');
+        if (idx < validCount) span.classList.add('neutral-typed');
+        else if (started && wrong === 0 && idx === validCount) span.classList.add('current');
       });
     } else {
       wordsContainer.querySelectorAll<HTMLElement>('.char.current, .char.neutral-typed').forEach((span) => {
@@ -637,6 +661,8 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
     hintUsed = false;
     hints = { reading: false, meaning: false };
     sentenceRaw = '';
+    sentenceWrong = '';
+    attemptMissed = false;
     shift = { down: false, used: false };
     startTime = performance.now();
     mobileInputLast = '';
@@ -650,6 +676,7 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
     } else {
       const word = wordForCard(card);
       session = new WordTypingSession(word, {
+        keepMistakes: difficulty === 'normal',
         onKeySound: () => playKeySound(),
         onUserActive: () => undefined,
         onDisplayChange: () => {
@@ -669,7 +696,6 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
 
     clearAllCharStates();
     renderAll();
-    if (autoPlayAudio) void playCardAudio(card);
   }
 
   function beginNextCard(): void {
@@ -735,11 +761,13 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
     const card = active.card;
     const elapsedMs = Math.max(0, Math.round(performance.now() - startTime));
     const usedHint = hintUsed;
+    const missed = attemptMissed;
+    const reason: 'hint' | 'miss' = missed ? 'miss' : 'hint';
 
     if (active.fromRetry) {
-      if (usedHint) {
+      if (usedHint || missed) {
         rescheduleCard(card);
-        showFeedback('hinted', { kind: 'hinted', typed: normalized, elapsedMs });
+        showFeedback('hinted', { kind: 'hinted', typed: normalized, elapsedMs, reason });
         return;
       }
       const existing = outcomes.get(card.cardId);
@@ -749,10 +777,10 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
       return;
     }
 
-    if (usedHint) {
-      ensureFirstAttemptMiss(active, true, normalized, elapsedMs);
+    if (usedHint || missed) {
+      ensureFirstAttemptMiss(active, usedHint, normalized, elapsedMs);
       rescheduleCard(card);
-      showFeedback('hinted', { kind: 'hinted', typed: normalized, elapsedMs });
+      showFeedback('hinted', { kind: 'hinted', typed: normalized, elapsedMs, reason });
       return;
     }
 
@@ -779,10 +807,40 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
     ensureFirstAttemptMiss(active, hintUsed, normalized, elapsedMs);
     markTileReview(card.cardId);
     rescheduleCard(card);
-    showFeedback('wrong', { kind: 'wrong', typed: normalized, elapsedMs });
+    if (difficulty === 'master') {
+      showFeedback('wrong', { kind: 'wrong', typed: normalized, elapsedMs });
+      return;
+    }
+    // Normal / Expert: stay on the card. The miss is logged and the tile needs review;
+    // finishing it after a mistake reschedules it instead of clearing it.
+    attemptMissed = true;
+    syncChrome();
+    syncTiles();
+    updateDisplay();
   }
 
   /* ------------------------------------------------------------- typing paths */
+
+  function sentenceIsPending(raw: string, normalized: string, accepted: string[]): boolean {
+    const rawLower = normalizeWhitespaceFree(raw.normalize('NFKC').toLowerCase());
+    let typedRomaji = '';
+    try {
+      typedRomaji = normalizeWhitespaceFree(wanakana.toRomaji(normalized).toLowerCase());
+    } catch {
+      typedRomaji = '';
+    }
+    return accepted.some((reading) => {
+      if (reading.startsWith(normalized)) return true;
+      let readingRomaji = '';
+      try {
+        readingRomaji = normalizeWhitespaceFree(wanakana.toRomaji(reading).toLowerCase());
+      } catch {
+        readingRomaji = '';
+      }
+      if (!readingRomaji) return false;
+      return readingRomaji.startsWith(rawLower) || (typedRomaji !== '' && readingRomaji.startsWith(typedRomaji));
+    });
+  }
 
   function processSentenceRaw(): void {
     const active = attempt;
@@ -798,30 +856,28 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
       handleCorrect(active, normalized);
       return;
     }
-
-    const rawLower = normalizeWhitespaceFree(raw.normalize('NFKC').toLowerCase());
-    let typedRomaji = '';
-    try {
-      typedRomaji = normalizeWhitespaceFree(wanakana.toRomaji(normalized).toLowerCase());
-    } catch {
-      typedRomaji = '';
-    }
-    const pending = accepted.some((reading) => {
-      if (reading.startsWith(normalized)) return true;
-      let readingRomaji = '';
-      try {
-        readingRomaji = normalizeWhitespaceFree(wanakana.toRomaji(reading).toLowerCase());
-      } catch {
-        readingRomaji = '';
-      }
-      if (!readingRomaji) return false;
-      return readingRomaji.startsWith(rawLower) || (typedRomaji !== '' && readingRomaji.startsWith(typedRomaji));
-    });
-    if (pending) {
+    if (sentenceIsPending(raw, normalized, accepted)) {
       updateDisplay();
       return;
     }
-    sentenceRaw = '';
+
+    if (difficulty === 'master') {
+      sentenceRaw = '';
+      sentenceWrong = '';
+      handleWrongKey(active, normalized);
+      return;
+    }
+    // Normal keeps the valid prefix and parks the offending key in the red buffer.
+    // Expert clears everything typed so far.
+    const chars = [...raw];
+    const offending = chars.pop() ?? '';
+    if (difficulty === 'normal') {
+      sentenceRaw = chars.join('');
+      sentenceWrong += offending.normalize('NFKC').toLowerCase();
+    } else {
+      sentenceRaw = '';
+      sentenceWrong = '';
+    }
     handleWrongKey(active, normalized);
   }
 
@@ -832,6 +888,11 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
     if (isSentenceCard(active.card)) {
       if (key === 'Backspace') {
         playKeySound();
+        if (sentenceWrong) {
+          sentenceWrong = [...sentenceWrong].slice(0, -1).join('');
+          updateDisplay();
+          return;
+        }
         if (!sentenceRaw) return;
         sentenceRaw = [...sentenceRaw].slice(0, -1).join('');
         updateDisplay();
@@ -839,6 +900,12 @@ export function mountTyping(root: HTMLElement, ctx: TypingMountContext): ViewHan
       }
       if (key.length !== 1) return;
       playKeySound();
+      if (sentenceWrong) {
+        // Wrong keys stay at the end of the input until Backspace removes them.
+        sentenceWrong += key.normalize('NFKC').toLowerCase();
+        handleWrongKey(active, normalizeSentenceAnswer(sentenceRaw + sentenceWrong));
+        return;
+      }
       sentenceRaw += key;
       processSentenceRaw();
       return;

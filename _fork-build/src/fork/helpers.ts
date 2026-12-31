@@ -1,14 +1,15 @@
 import type { CardKind, SessionConfig } from '../types';
 
-export type AppView = 'type' | 'anki' | 'mistakes' | 'config' | 'typing' | 'summary';
+export type AppTab = 'type' | 'anki' | 'mistakes' | 'progress' | 'config';
+export type AppView = AppTab | 'typing' | 'summary';
 
 export interface ViewHandle {
   destroy?: () => void;
 }
 
 export interface AppContext {
-  /** Navigate to one of the four main tabs. */
-  go(view: 'type' | 'anki' | 'mistakes' | 'config'): void;
+  /** Navigate to one of the main tabs. */
+  go(view: AppTab): void;
   startSession(config: SessionConfig): Promise<string | null>;
   startDrill(cards: { cardId: number; kind: CardKind }[]): Promise<string | null>;
   playAudio(files: string[], fallbackText?: string): Promise<void>;

@@ -347,9 +347,12 @@ export function findRomajiAlternate(
 }
 
 export interface WordDisplayState {
+  /** Accepted characters followed by any trailing wrong characters. */
   typed: string[];
   romaji: string;
   done: boolean;
+  /** How many characters at the end of `typed` are wrong-key characters. */
+  wrong: number;
 }
 
 export interface WordTypingCallbacks {
@@ -358,6 +361,8 @@ export interface WordTypingCallbacks {
   onUserActive?: () => void;
   onMistake?: (typed: string) => void;
   onComplete?: (canonical: string) => void;
+  /** Normal mode: wrong keys stay in the input (red) and Backspace removes them. */
+  keepMistakes?: boolean;
 }
 
 /**
@@ -369,7 +374,9 @@ export class WordTypingSession {
   readonly word: WordObj;
   readonly canonical: string;
   private callbacks: WordTypingCallbacks;
+  private keepMistakes: boolean;
   private typedInput: string[] = [];
+  private wrongInput: string[] = [];
   private kanaPartial = '';
   private romajiAlt = '';
   private done = false;
@@ -377,15 +384,21 @@ export class WordTypingSession {
   constructor(word: WordObj, callbacks: WordTypingCallbacks = {}) {
     this.word = word;
     this.callbacks = callbacks;
+    this.keepMistakes = Boolean(callbacks.keepMistakes);
     this.canonical = typedRomajiFor(word);
   }
 
   getState(): WordDisplayState {
-    return { typed: [...this.typedInput], romaji: this.canonical, done: this.done };
+    return {
+      typed: [...this.typedInput, ...this.wrongInput],
+      romaji: this.canonical,
+      done: this.done,
+      wrong: this.wrongInput.length,
+    };
   }
 
   getTypedDisplay(): string {
-    return this.typedInput.join('');
+    return this.typedInput.join('') + this.wrongInput.join('');
   }
 
   handleKey(key: string): void {
@@ -394,9 +407,13 @@ export class WordTypingSession {
 
     const currentWord = this.word;
     const currentRomaji = this.canonical;
+    const keyChar = isKanaKey(key) ? toHiraganaKey(key) : key.toLowerCase();
 
     if (key === 'Backspace') {
-      if (this.kanaPartial) {
+      if (this.wrongInput.length > 0) {
+        this.wrongInput.pop();
+        this.callbacks.onDisplayChange?.();
+      } else if (this.kanaPartial) {
         this.kanaPartial = this.kanaPartial.slice(0, -1);
         this.callbacks.onDisplayChange?.();
       } else if (this.romajiAlt) {
@@ -412,11 +429,21 @@ export class WordTypingSession {
     if (key.length !== 1) return;
     this.callbacks.onUserActive?.();
 
+    if (this.keepMistakes && this.wrongInput.length > 0) {
+      // Wrong characters stay at the end of the input until Backspace removes them.
+      const displayed = this.typedInput.join('') + this.wrongInput.join('') + keyChar;
+      this.wrongInput.push(keyChar);
+      this.callbacks.onMistake?.(displayed);
+      this.callbacks.onDisplayChange?.();
+      return;
+    }
+
     const acceptKeypress = (letters: string[]): void => {
       letters.forEach((ch) => this.typedInput.push(ch));
       if (this.typedInput.length === currentRomaji.length) {
         this.done = true;
         this.typedInput = [];
+        this.wrongInput = [];
         this.kanaPartial = '';
         this.romajiAlt = '';
         this.callbacks.onComplete?.(currentRomaji);
@@ -426,10 +453,19 @@ export class WordTypingSession {
     const registerMistake = (): void => {
       const displayed =
         this.typedInput.join('') +
+        this.wrongInput.join('') +
         this.kanaPartial +
         this.romajiAlt +
-        (isKanaKey(key) ? toHiraganaKey(key) : key.toLowerCase());
+        keyChar;
+      if (this.keepMistakes) {
+        this.wrongInput.push(keyChar);
+        this.kanaPartial = '';
+        this.romajiAlt = '';
+        this.callbacks.onMistake?.(displayed);
+        return;
+      }
       this.typedInput = [];
+      this.wrongInput = [];
       this.kanaPartial = '';
       this.romajiAlt = '';
       this.callbacks.onMistake?.(displayed);
