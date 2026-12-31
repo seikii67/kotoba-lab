@@ -262,9 +262,6 @@ export const mockDeckSource: DeckSource = {
     const byId = new Map(CARDS.map((card) => [card.cardId, card]));
     return cardIds.map((id) => byId.get(id)).filter((card): card is AnkiCardInfo => Boolean(card));
   },
-  async answerCards(ratings) {
-    return ratings.map(() => true);
-  },
   async getMediaUrl(filename) {
     // Demo deck: no real media files. Return null so TypingView falls back to Web Speech.
     return null;

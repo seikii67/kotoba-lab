@@ -7,7 +7,7 @@ import {
   mappingKey,
 } from './mapping';
 import { enrichSentenceCard } from './sentence';
-import { isSteady, isWeak, lastAttemptVerdict, weaknessScore, type AttemptVerdict } from './grade';
+import { isSteady, isWeak, weaknessScore } from './grade';
 
 /** The fork has no Jisho proxy; cards without a meaning stay with an empty meaning. */
 function fillMissingMeanings(cards: StudyCard[]): StudyCard[] {
@@ -15,6 +15,19 @@ function fillMissingMeanings(cards: StudyCard[]): StudyCard[] {
 }
 
 export type Rng = () => number;
+
+export interface BuildSessionOptions {
+  /** Called after each loaded batch: cards loaded, candidate IDs examined so far, total candidates. */
+  onProgress?: (loaded: number, examined: number, total: number) => void;
+  signal?: AbortSignal;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  const error = new Error('Session build cancelled');
+  error.name = 'AbortError';
+  throw error;
+}
 
 export function shuffle<T>(items: readonly T[], rng: Rng = Math.random): T[] {
   const copy = [...items];
@@ -68,28 +81,6 @@ export function orderCandidates(
   return [...weak.map((entry) => entry.id), ...shuffle(rest, rng)];
 }
 
-export type BookSort = 'weak-first' | 'failed-first' | 'passed-first';
-
-function compareWeakFirst(a: StatRecord, b: StatRecord, now: number): number {
-  const aWeak = isWeak(a);
-  const bWeak = isWeak(b);
-  if (aWeak !== bWeak) return aWeak ? -1 : 1;
-  if (aWeak && bWeak) return weaknessScore(b, now) - weaknessScore(a, now) || b.misses - a.misses;
-  return b.updatedAt - a.updatedAt;
-}
-
-/** Stats sorted for the mistake book: weak or a chosen pass/fail verdict first, then most recently seen. */
-export function sortStatsForBook(stats: StatRecord[], now: number, sort: BookSort = 'weak-first'): StatRecord[] {
-  if (sort === 'weak-first') return [...stats].sort((a, b) => compareWeakFirst(a, b, now));
-  const preferred: AttemptVerdict = sort === 'failed-first' ? 'fail' : 'pass';
-  const rank = (stat: StatRecord) => {
-    const verdict = lastAttemptVerdict(stat);
-    if (verdict === preferred) return 0;
-    return verdict === null ? 2 : 1;
-  };
-  return [...stats].sort((a, b) => rank(a) - rank(b) || compareWeakFirst(a, b, now));
-}
-
 /**
  * Keep only card IDs the chosen backend can look up. AnkiConnect rejects non-positive IDs,
  * which show up when demo-deck rows are still sitting in the mistake book after switching back to Anki.
@@ -133,9 +124,10 @@ async function buildCardFromInfo(
 }
 
 /**
- * Build one session's cards. Only local stats are read here; callers pass them in,
+ * Build one test's cards. Only local stats are read here; callers pass them in,
  * which keeps this unit testable and keeps deck pools honest (no outside cards pulled in).
- * When `config.drillCardIds` is set, those exact cards are built for a mistake-book drill.
+ * `config.count <= 0` loads the whole selected pool (Max).
+ * When `config.drillCardIds` is set, those exact cards are built for the Mistake Book.
  */
 export async function buildSessionCards(
   source: DeckSource,
@@ -143,53 +135,80 @@ export async function buildSessionCards(
   stats: StatRecord[],
   now: number = Date.now(),
   rng: Rng = Math.random,
+  options: BuildSessionOptions = {},
 ): Promise<StudyCard[]> {
+  const { onProgress, signal } = options;
   source.clearCache?.();
   const resolvedMappings = new Map<string, FieldMapping>();
+  throwIfAborted(signal);
 
-  if (config.drillCardIds && config.drillCardIds.length > 0) {
+  if (config.drillCardIds) {
     const ids = [...new Set(config.drillCardIds)];
-    const infos = await source.cardsInfo(ids);
-    const byId = new Map(infos.map((info) => [info.cardId, info]));
+    const total = ids.length;
+    onProgress?.(0, 0, total);
+    if (total === 0) return [];
+    const byId = new Map<number, AnkiCardInfo>();
+    const allInfos: AnkiCardInfo[] = [];
     const seenNotes = new Set<number>();
     const drilled: StudyCard[] = [];
-    for (const id of ids) {
-      const info = byId.get(id);
-      if (!info) continue;
-      const drillKind = config.drillCardKinds?.[id] ?? config.cardType;
-      const cardConfig = drillKind === config.cardType ? config : { ...config, cardType: drillKind };
-      const card = await buildCardFromInfo(info, infos, cardConfig, resolvedMappings, seenNotes);
-      if (card) drilled.push(card);
+    for (let start = 0; start < total; start += 100) {
+      throwIfAborted(signal);
+      const chunk = ids.slice(start, start + 100);
+      const infos = await source.cardsInfo(chunk);
+      throwIfAborted(signal);
+      allInfos.push(...infos);
+      for (const info of allInfos) byId.set(info.cardId, info);
+      for (const id of chunk) {
+        const info = byId.get(id);
+        if (!info) continue;
+        const drillKind = config.drillCardKinds?.[id] ?? config.cardType;
+        const cardConfig = drillKind === config.cardType ? config : { ...config, cardType: drillKind };
+        const card = await buildCardFromInfo(info, allInfos, cardConfig, resolvedMappings, seenNotes);
+        if (card) drilled.push(card);
+      }
+      onProgress?.(drilled.length, Math.min(start + chunk.length, total), total);
     }
     return fillMissingMeanings(drilled);
   }
 
   const pool = await source.listCards(config.deckName, config.source);
-  if (pool.length === 0) return [];
+  throwIfAborted(signal);
+  if (pool.length === 0) {
+    onProgress?.(0, 0, 0);
+    return [];
+  }
 
   const candidates = orderCandidates(pool, config.order, stats, now, rng);
-  const maxExamined = Math.min(candidates.length, Math.max(config.count * 8, 80));
+  const total = candidates.length;
+  const isMax = config.count <= 0;
+  const maxExamined = isMax ? total : Math.min(total, Math.max(config.count * 8, 80));
+  onProgress?.(0, 0, total);
 
   const cards: StudyCard[] = [];
   const seenNotes = new Set<number>();
   let cursor = 0;
 
-  while (cards.length < config.count && cursor < maxExamined) {
-    const remaining = config.count - cards.length;
-    const batchSize = Math.min(60, maxExamined - cursor, Math.max(12, remaining * 3));
+  while (isMax ? cursor < maxExamined : cards.length < config.count && cursor < maxExamined) {
+    throwIfAborted(signal);
+    const remaining = isMax ? maxExamined - cursor : config.count - cards.length;
+    const batchSize = isMax
+      ? Math.min(240, maxExamined - cursor)
+      : Math.min(60, maxExamined - cursor, Math.max(12, remaining * 3));
     const ids = candidates.slice(cursor, cursor + batchSize);
     cursor += ids.length;
 
     const infos = await source.cardsInfo(ids);
+    throwIfAborted(signal);
     const byId = new Map(infos.map((info) => [info.cardId, info]));
 
     for (const id of ids) {
-      if (cards.length >= config.count) break;
+      if (!isMax && cards.length >= config.count) break;
       const info = byId.get(id);
       if (!info) continue;
       const card = await buildCardFromInfo(info, infos, config, resolvedMappings, seenNotes);
       if (card) cards.push(card);
     }
+    onProgress?.(cards.length, cursor, total);
   }
 
   return fillMissingMeanings(cards);

@@ -1,6 +1,6 @@
 # Kotoba Lab
 
-A local static fork of [TangoType](https://github.com/SakusenCoffee/tangotype) for typing your own Anki decks. Type the reading of a word or the whole sentence, get a second chance at what you missed, then confirm once to send Good to Anki for the first-try correct cards. Audio never plays on its own; local profiles keep separate history and heatmaps in this browser.
+A local static fork of [TangoType](https://github.com/SakusenCoffee/tangotype) that turns your Anki decks into a live typing board. Open it and start typing right away: wrong keys send a word to the back of the queue, every correct word is cleared for the current cycle, and once every loaded word has been cleared the next cycle starts on its own. Words that collect enough wrong keys move into a threshold-based **Mistake Book**. Kotoba Lab only reads from Anki — it never changes your cards or schedule. Local profiles keep separate history and heatmaps in this browser.
 
 Runs only on this machine at `http://localhost:4173`. Nothing is deployed or synced.
 
@@ -32,39 +32,39 @@ npm run build    # rolldown _fork-build/src/main.ts -o app.js -f iife -p browser
 node --check app.js
 ```
 
-The bundle is a readable IIFE with `wanakana` included. `style.css` is a single merged stylesheet (TangoType base + Kotoba Lab `.kl-*` views); edit it directly.
+The bundle is a readable IIFE with `wanakana` included. `style.css` is a single merged stylesheet (TangoType base + Kotoba Lab `.kl-*` views + v0.4.0 `.tt-*` live board); edit it directly.
 
 ## What it does
 
-- **TYPE** – choose Anki collection or demo deck, card pool (whole deck / due today / due tomorrow), difficulty (Normal / Expert / Master), mode (Practice / Review), card type (Word / Sentence), order (weak first / shuffle / deck order), count (10/25/50/100), then Start.
-- **Typing** – romaji or kana input with smart conversion. Difficulty sets how wrong keys behave: **Normal** keeps wrong keys red and editable (Backspace removes them, card stays open); **Expert** clears what you typed on the card so you start it again; **Master** ends the card on one wrong key and brings it back later in the session. A missed card is marked "Need to review" and requeued after the configured retry delay (pending retries return early once new cards run out). **Tab** reveals the reading only; **Shift** pressed alone reveals the meaning only; either hint marks the card for review and you still type the answer. **Enter/Space** continue after an answer, **Esc** or Exit asks before leaving. Audio never plays automatically while typing; only the speaker button or **Alt+P** plays it.
-- **Summary** – "Need to review" and "First-try correct" lists with timings. In Review mode with a real Anki backend, "Send Good to Anki" opens a second confirmation before `answerCards` is called, and only for first-try correct cards. Demo sessions simulate the send; Practice never sends.
-- **ANKI** – switch card source, pick a deck, reload decks/cards, and check Word or Sentence field mappings with live previews. Missing furigana is derived automatically with Kuroshiro/Kuromoji.
-- **MISTAKES** – local mistake book: search, filter, sort, per-card Good/Again verdicts, bulk selection, a rating window that sends only after explicit confirmation, and a "Grade cards" drill session. Demo-deck rows are excluded while the real Anki backend is active.
+- **TYPE** – the home screen is the live typing board, TangoType style. The compact chip strip picks the pool (whole deck / due today / due tomorrow), how many (10 / 25 / 50 / 100 / **Max** — every usable card in the pool), order (weak first / shuffle / deck order), card type (Word / Sentence) and level (Normal / Expert / Master). The `Anki / Mistake Book N` tabs switch between the deck pool and the Mistake Book pool; clicking Mistake Book loads the book words straight onto the board. The grid shows 6 columns on desktop and 3 on narrow screens with the active word bright and upcoming words dim.
+- **Typing** – type the romaji reading (or kana) of the active word; smart conversion handles kana and particles. A **wrong key** flashes the tile red for 140 ms, adds misses, sends that word to the back of the queue and brings up the next word. A **correct word** marks the tile ✓ and moves it behind the rest. Once every loaded word has been cleared correctly once, the cycle is complete (toast `CYCLE n COMPLETE`), cleared marks reset and the next cycle begins automatically. **Tab** toggles the romaji readings, clicking a word shows its meaning, the footer shows `WORDS TYPED n / LOADED Nw / CYCLE c`, and **Ctrl+Enter** ends the test and opens the summary. Sentence cards type the whole kana reading; punctuation is ignored.
+- **Difficulty** – sets how many misses one wrong key adds: **Normal** +1, **Expert** +2, **Master** adds the whole current threshold (one wrong key puts the word in the Mistake Book). Misses are cumulative and never reset.
+- **Summary** – a stats-only screen after Ctrl+Enter: words typed, clean clears, cards touched, wrong keys, full cycles, time, plus "Missed first" and "Clean first" lists. Nothing is sent to Anki. Buttons go back to typing or open the Mistake Book.
+- **Mistake Book** – a word joins the Book once its cumulative misses reach the **Mistake Book threshold** (Config slider 1–10, default 3). The TYPE chip row shows the live count and loads the book words into the board; the MISTAKES page lists every tracked word in the Book with search, All / Words / Sentences filters, misses, attempts, clean streak, last miss, a Jisho link and a play-audio button. "Review Mistake Book in typing board" jumps back to TYPE with the Book pool active.
+- **ANKI** – switch between Anki collection and the Demo deck, pick a deck, see pool counts (whole deck / due today / due tomorrow), and check Word or Sentence field mappings with live previews. Missing furigana is derived automatically with Kuroshiro/Kuromoji.
 - **PROGRESS** – 53-week activity heatmap with month labels and hover tooltips, stats (cards typed, first-try %, sessions, active days, streak, average clean time) and recent sessions, all per profile.
-- **CONFIG** – text sizes (main expression, reading/input, definition), retry delay, 16 color themes, 13 Japanese fonts, word spacing, visible rows, words per row, live input box, keystroke sounds, and Reset to defaults. Saved per browser.
+- **CONFIG** – card text sizes (main expression, reading/input, definition), Mistake Book threshold, 16 color themes, 13 Japanese fonts, word spacing, visible rows, words per row, live input box, keystroke sound, and Reset to defaults. Saved per browser.
 - **Theme picker** – the palette button in the top bar (desktop) and the footer theme button open an on-screen swatch picker. The same themes are in CONFIG and Ctrl+K.
-- **Profiles** – the top-right profile chip opens "Your progress": sign in with a name to keep a separate history, heatmap and mistake book per person. Guest keeps the default local history. Everything stays in this browser.
-- **Search (Ctrl+K)** – jump to pages or change theme, difficulty, card type, pool, order, mode, count, font and timing from the keyboard. Arrow keys move, Enter applies, Esc closes.
+- **Profiles** – the top-right profile chip opens "Your progress": sign in with a local name to keep a separate history, heatmap and Mistake Book per person. Guest keeps the default local history. Everything stays in this browser.
+- **Search (Ctrl+K)** – jump to pages or change theme, difficulty, card type, pool, order, count (including Max), Mistake Book threshold, font and spacing from the keyboard. Arrow keys move, Enter applies, Esc closes.
 
 ## Anki write safety
 
-- `answerCards` is called only after an explicit confirmation in the Summary view (Review mode, real backend) or the explicit send in the Mistakes rating window.
-- The demo deck never calls AnkiConnect. Practice mode never calls `answerCards`.
-- Do not test the real Anki backend with `answerCards` unless you mean to change its schedule.
+- Kotoba Lab is **read-only** toward Anki. It only calls AnkiConnect reads: `version`, `deckNames`, `findCards`, `cardsToNotes`, `notesInfo`, `retrieveMediaFile`.
+- `answerCards` is not called anywhere in the app, and there is no "send Good/Again" button in typing, Summary or Mistakes.
+- The demo deck never calls AnkiConnect.
 
 ## Data
 
 Everything is stored in this browser's `localStorage`:
 
-- `kotoba-lab.prefs.v1` – TYPE preferences (including `difficulty`)
+- `kotoba-lab.prefs.v1` – board preferences (`backend`, `deckName`, `source`, `order`, `count` where `0` = Max, `cardType`, `difficulty`, `mistakeThreshold`). Legacy `mode` / `retryDelayMin` keys are ignored.
 - `kotoba-lab.mappings.v1` – saved field mappings
 - `kotoba-lab.profiles.v1` – local profiles and the active profile id
-- `kotoba-lab.stats.v1` – Guest mistake book records (keyed by Anki card ID)
-- `kotoba-lab.archived.v1` – Guest archived records
+- `kotoba-lab.stats.v1` – Guest typing history and Mistake Book records (keyed by Anki card ID)
 - `kotoba-lab.daily.v1` – Guest daily session log (last 370 days)
-- `kotoba-lab.<profileId>.stats.v1` (and `.archived.v1` / `.daily.v1`) – the same history for other local profiles
-- `anki_type_*` – CONFIG appearance and timing settings
+- `kotoba-lab.<profileId>.stats.v1` (and `.daily.v1` / `.archived.v1`) – the same history for other local profiles
+- `anki_type_*` – CONFIG appearance settings (theme, font, sizes, spacing, rows, words per row, input box, sound)
 
 No accounts, no passwords, no server-side storage, no analytics.
 
@@ -74,16 +74,17 @@ No accounts, no passwords, no server-side storage, no analytics.
 index.html            shell: top nav (TYPE / ANKI / MISTAKES / PROGRESS / CONFIG),
                       search trigger, theme button, profile chip, footer theme button,
                       and <main id="main">
-style.css             merged stylesheet
+style.css             merged stylesheet (v0.4.0 live board block near line 8962)
 app.js                generated bundle; do not edit by hand
 _fork-build/src/      TypeScript source for app.js
-  main.ts             view lifecycle, nav, session / drill / summary wiring
-  fork/               Kotoba Lab views and UI: type, typing, summary, anki, mistakes,
-                      config, appearance, themePicker, profile, progress, palette,
-                      smart input, helpers
-  lib/                AnkiConnect client, session builder, mapping, text / furigana,
-                      grading, storage, audio, typing queue
-  data/mockDeck.ts    demo deck (word + sentence cards)
+  main.ts             view lifecycle, nav, session finish / summary wiring
+  fork/               Kotoba Lab views and UI: type (board shell), typing (live board),
+                      summary, anki, mistakes, config, appearance, themePicker, profile,
+                      progress, palette, smart input, helpers
+  lib/                AnkiConnect client (read-only), session builder, CycleQueue,
+                      grading + Mistake Book rules, storage, mapping, text / furigana,
+                      audio, dictionary links
+  data/mockDeck.ts    demo deck (21 words with sentences)
 scripts/serve.mjs     local static server, /anki proxy, kuromoji dict path mapping
 kanji-yomi.json       kanji → reading table
 favicon.svg
@@ -94,5 +95,4 @@ kuromoji-dict/        Kuromoji dictionary .bin files
 ## Credits
 
 - Forked from [SakusenCoffee/tangotype](https://github.com/SakusenCoffee/tangotype) (the upstream package metadata declares ISC; the repository ships no `LICENSE` file). Its layout, styling, vendored scripts and dictionary files are reused here.
-- The Kotoba Lab mistake book, config, hints, summary and Anki flow were rebuilt from Kotoba Lab's earlier version.
 - Wanakana (bundled into `app.js`) is MIT-licensed; see the headers in `vendor/` for the vendored libraries.

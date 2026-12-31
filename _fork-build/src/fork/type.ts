@@ -1,8 +1,28 @@
-import type { Backend, CardKind, CardSource, Difficulty, OrderMode, SessionConfig, StudyMode } from '../types';
-import { getDeckSource } from '../lib/anki';
-import { loadFullPrefs, loadSavedMappings, updatePrefs, type SavedPrefs } from '../lib/storage';
+import type {
+  Backend,
+  CardKind,
+  CardSource,
+  Difficulty,
+  OrderMode,
+  SessionConfig,
+  StatRecord,
+  StudyCard,
+} from '../types';
+import { AnkiUnavailableError, getDeckSource } from '../lib/anki';
+import { getAllStats } from '../lib/db';
+import { isMistake, statKind, weaknessScore } from '../lib/grade';
+import { buildSessionCards, filterDrillCardsForBackend, shuffle } from '../lib/session';
+import {
+  COUNT_CHOICES,
+  loadFullPrefs,
+  loadSavedMappings,
+  onPrefsChange,
+  updatePrefs,
+  type SavedPrefs,
+} from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
 import { esc, errorMessage, icon, spinner, type AppContext, type ViewHandle } from './helpers';
+import { mountBoard, type BoardHandle } from './typing';
 
 const SOURCES: { value: CardSource; label: string }[] = [
   { value: 'whole', label: 'Whole deck' },
@@ -16,11 +36,10 @@ const ORDERS: { value: OrderMode; label: string }[] = [
   { value: 'deck-order', label: 'Deck order' },
 ];
 
-const COUNTS = [10, 25, 50, 100];
-
-const MODES: { value: StudyMode; label: string }[] = [
-  { value: 'practice', label: 'Practice' },
-  { value: 'review', label: 'Review' },
+const MISTAKE_ORDERS: { value: OrderMode; label: string }[] = [
+  { value: 'weak-first', label: 'Weak first' },
+  { value: 'shuffle', label: 'Shuffle' },
+  { value: 'deck-order', label: 'Most misses' },
 ];
 
 const DIFFICULTIES: { value: Difficulty; label: string }[] = [
@@ -29,383 +48,850 @@ const DIFFICULTIES: { value: Difficulty; label: string }[] = [
   { value: 'master', label: 'Master' },
 ];
 
-const DIFFICULTY_HINTS: Record<Difficulty, string> = {
-  normal: 'Wrong keys stay red and editable. Backspace removes them; the card stays open.',
-  expert: 'A wrong key clears what you typed on this card so you start it again.',
-  master: 'One wrong key ends the card. It comes back for review later in the session.',
-};
-
 const CARD_TYPES: { value: CardKind; label: string }[] = [
   { value: 'word', label: 'Word' },
   { value: 'sentence', label: 'Sentence' },
 ];
 
-const CARD_TYPE_HINTS: Record<CardKind, string> = {
-  word: 'Type the reading of each vocabulary word on its own.',
-  sentence:
-    'Type the reading of the whole sentence. The target word stays highlighted; furigana comes from the deck or is derived automatically.',
-};
+type MistakeKind = 'all' | CardKind;
 
-/** Last known pool counts per backend + deck so tabs paint instantly when reopened. */
-const countsCache = new Map<string, Partial<Record<CardSource, number>>>();
+const MISTAKE_KINDS: { value: MistakeKind; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'word', label: 'Word' },
+  { value: 'sentence', label: 'Sentence' },
+];
 
-function countsKey(backend: Backend, deck: string): string {
-  return `${backend}|${deck}`;
+const DIFFICULTY_HINT = 'Normal 1 miss · Expert 2 · Master threshold = instant Mistake Book';
+
+type PoolMode = 'anki' | 'mistakes';
+
+interface AlertAction {
+  action: string;
+  label: string;
+  value?: string;
+  primary?: boolean;
 }
 
-let typeBuilding = false;
-const buildingListeners = new Set<(building: boolean) => void>();
-
-export function isTypeBuilding(): boolean {
-  return typeBuilding;
+interface AlertSpec {
+  tone: 'offline' | 'error' | 'empty';
+  title: string;
+  body: string;
+  detail?: string;
+  actions: AlertAction[];
 }
 
-/** Shared building flag so the TYPE view shows its spinner while cards are being built. */
-export function setTypeBuilding(value: boolean): void {
-  const next = Boolean(value);
-  if (next === typeBuilding) return;
-  typeBuilding = next;
-  buildingListeners.forEach((listener) => {
-    try {
-      listener(next);
-    } catch (error) {
-      console.error('Building listener failed', error);
-    }
-  });
+type StageState =
+  | { kind: 'loading'; message: string }
+  | { kind: 'alert'; alert: AlertSpec }
+  | { kind: 'ready' };
+
+/** Set by the Mistake Book view so the next mount of TYPE starts in the mistake pool. */
+let pendingMistakePool = false;
+
+export function requestMistakePool(): void {
+  pendingMistakePool = true;
 }
 
-function normalizeCount(count: number): number {
-  return COUNTS.includes(count) ? count : COUNTS[0];
+function effectiveDeck(prefs: SavedPrefs): string {
+  return prefs.backend === 'mock' ? MOCK_DECK_NAME : prefs.deckName;
 }
 
-function cloneCounts(value: Partial<Record<CardSource, number>> | undefined): Partial<Record<CardSource, number>> | null {
-  return value ? { ...value } : null;
+function formatCount(value: number): string {
+  try {
+    return new Intl.NumberFormat('en-US').format(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function isAbort(cause: unknown): boolean {
+  if (!cause || typeof cause !== 'object') return false;
+  const name = (cause as { name?: string }).name;
+  return name === 'AbortError';
+}
+
+function sortMistakeRows(rows: StatRecord[], order: OrderMode, now: number): StatRecord[] {
+  if (order === 'shuffle') return shuffle(rows, Math.random);
+  const sorted = [...rows];
+  if (order === 'weak-first') {
+    sorted.sort(
+      (a, b) =>
+        weaknessScore(b, now) - weaknessScore(a, now) ||
+        b.misses - a.misses ||
+        (b.lastMissAt ?? 0) - (a.lastMissAt ?? 0) ||
+        a.prompt.localeCompare(b.prompt),
+    );
+  } else {
+    sorted.sort(
+      (a, b) =>
+        b.misses - a.misses ||
+        (b.lastMissAt ?? 0) - (a.lastMissAt ?? 0) ||
+        a.prompt.localeCompare(b.prompt),
+    );
+  }
+  return sorted;
+}
+
+function alertButton(item: AlertAction): string {
+  const cls = item.primary ? 'kl-btn kl-btn-primary tt-alert-btn' : 'kl-btn tt-alert-btn';
+  const valueAttr = item.value !== undefined ? ` data-value="${esc(item.value)}"` : '';
+  return `<button type="button" class="${cls}" data-action="${esc(item.action)}"${valueAttr}>${esc(item.label)}</button>`;
 }
 
 export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   let destroyed = false;
+  let prefs: SavedPrefs = loadFullPrefs();
+  let poolMode: PoolMode = pendingMistakePool ? 'mistakes' : 'anki';
+  pendingMistakePool = false;
+  let mistakeKind: MistakeKind = 'all';
+  let mistakeCount = 0;
+
+  let board: BoardHandle | null = null;
+  let controller: AbortController | null = null;
   let loadSeq = 0;
-  let prefs: SavedPrefs = (() => {
-    const loaded = loadFullPrefs();
-    return { ...loaded, count: normalizeCount(loaded.count) };
-  })();
-  const effectiveDeck = () => (prefs.backend === 'mock' ? MOCK_DECK_NAME : prefs.deckName);
-  let counts: Partial<Record<CardSource, number>> | null = cloneCounts(
-    countsCache.get(countsKey(prefs.backend, effectiveDeck())),
-  );
-  let loading = false;
-  let loadError: string | null = null;
-  let startError: string | null = null;
+  let countsSeq = 0;
+  let counts: Partial<Record<CardSource, number>> | null = null;
+  let countsKey = '';
+  let offlineError: string | null = null;
+  let statusText = '';
+  let stageState: StageState = { kind: 'loading', message: 'Loading…' };
 
-  function orderHint(): string {
-    if (prefs.order === 'weak-first') {
-      return 'Weak-first puts cards you keep missing at the front of this pool; the rest follow in random order.';
-    }
-    if (prefs.order === 'shuffle') return 'Shuffle ignores your local history and mixes the chosen pool.';
-    return 'Deck order follows the order Anki returns for this search.';
-  }
-
-  function render(): void {
-    if (destroyed) return;
-    const deck = effectiveDeck();
-    const poolCount = counts ? counts[prefs.source] : undefined;
-    const effectiveCount = poolCount === undefined ? prefs.count : Math.min(prefs.count, poolCount);
-    const ankiNeedsDeck = prefs.backend === 'anki' && !deck;
-    const offline = Boolean(loadError);
-    const blocked = ankiNeedsDeck || offline;
-    const hasCounts = counts !== null && !offline;
-    const readyToStart = Boolean(deck) && hasCounts && !typeBuilding && effectiveCount > 0;
-
-    let status = '';
-    if (prefs.backend === 'mock') {
-      status = 'Demo deck — nothing leaves this browser.';
-    } else if (ankiNeedsDeck) {
-      status = 'Pick a deck in the ANKI tab to start.';
-    } else if (loading && counts === null) {
-      status = `<span class="kl-inline-status">${spinner(12)} Checking Anki…</span>`;
-    } else if (offline) {
-      status = 'Not connected to Anki.';
-    } else if (counts !== null) {
-      status = 'Connected to AnkiConnect.';
-    }
-
-    const sourceButtons = SOURCES.map((entry) => {
-      const value = counts ? counts[entry.value] : undefined;
-      const countLabel = value === undefined ? '…' : String(value);
-      return `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.source === entry.value ? ' is-active' : ''}" data-action="source" data-value="${esc(entry.value)}" aria-pressed="${prefs.source === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${esc(countLabel)}</span></button>`;
-    }).join('');
-
-    const orderButtons = ORDERS.map(
-      (entry) =>
-        `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.order === entry.value ? ' is-active' : ''}" data-action="order" data-value="${esc(entry.value)}" aria-pressed="${prefs.order === entry.value}">${esc(entry.label)}</button>`,
-    ).join('');
-
-    const countButtons = COUNTS.map(
-      (value) =>
-        `<button type="button" class="kl-seg-btn kl-type-seg-btn kl-tabular${prefs.count === value ? ' is-active' : ''}" data-action="count" data-value="${value}" aria-pressed="${prefs.count === value}">${value}</button>`,
-    ).join('');
-
-    const modeButtons = MODES.map(
-      (entry) =>
-        `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.mode === entry.value ? ' is-active' : ''}" data-action="mode" data-value="${esc(entry.value)}" aria-pressed="${prefs.mode === entry.value}">${esc(entry.label)}</button>`,
-    ).join('');
-
-    const difficultyButtons = DIFFICULTIES.map(
-      (entry) =>
-        `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.difficulty === entry.value ? ' is-active' : ''}" data-action="difficulty" data-value="${esc(entry.value)}" aria-pressed="${prefs.difficulty === entry.value}">${esc(entry.label)}</button>`,
-    ).join('');
-
-    const cardTypeButtons = CARD_TYPES.map(
-      (entry) =>
-        `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.cardType === entry.value ? ' is-active' : ''}" data-action="cardType" data-value="${esc(entry.value)}" aria-pressed="${prefs.cardType === entry.value}">${esc(entry.label)}</button>`,
-    ).join('');
-
-    const modeHint =
-      prefs.mode === 'review'
-        ? 'At the end, confirm once to send Good to Anki for the first-try correct cards. Cards you missed or hinted at stay untouched.'
-        : 'Type only. Nothing is sent to Anki, even if you finish the session.';
-
-    const blockedHTML = blocked
-      ? `<div class="kl-type-alert" role="alert">
-          <p class="kl-type-alert-title">${ankiNeedsDeck ? 'No Anki deck chosen yet' : 'Anki is not answering'}</p>
-          <p class="kl-type-alert-body">${
-            ankiNeedsDeck
-              ? 'Open the ANKI tab, connect to AnkiConnect, and choose the deck you want to type.'
-              : 'Open the Anki desktop app with AnkiConnect installed, then retry. You can also try the demo deck.'
-          }</p>
-          ${loadError ? `<p class="kl-type-alert-detail">${esc(loadError)}</p>` : ''}
-          <div class="kl-type-alert-actions">
-            ${
-              !ankiNeedsDeck
-                ? `<button type="button" class="kl-btn kl-btn-primary" data-action="retry">${icon('refresh', 14)} Retry connection</button>
-                   <button type="button" class="kl-btn" data-action="try-demo">Try the demo deck</button>`
-                : ''
-            }
-            <button type="button" class="kl-btn" data-action="open-anki">Open ANKI tab</button>
+  root.innerHTML = `<div class="tt-page">
+    <div class="tt-shell">
+      <header class="tt-head">
+        <div class="tt-head-row">
+          <div class="tt-tabs" role="group" aria-label="Card pool">
+            <button type="button" class="tt-tab" data-action="mode" data-value="anki">Anki</button>
+            <button type="button" class="tt-tab" data-action="mode" data-value="mistakes">Mistake Book <span class="tt-tab-count" data-mistake-count>0</span></button>
           </div>
-        </div>`
-      : `<div class="kl-type-form">
-          <div class="kl-row">
-            <span id="pool-label" class="kl-row-label">Card pool</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="pool-label">${sourceButtons}</div>
-              <p class="kl-hint">Counts are unsuspended cards in the deck.</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="difficulty-label" class="kl-row-label">Difficulty</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="difficulty-label">${difficultyButtons}</div>
-              <p class="kl-hint">${esc(DIFFICULTY_HINTS[prefs.difficulty])}</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="mode-label" class="kl-row-label">Mode</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="mode-label">${modeButtons}</div>
-              <p class="kl-hint">${esc(modeHint)}</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="card-type-label" class="kl-row-label">Card type</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="card-type-label">${cardTypeButtons}</div>
-              <p class="kl-hint">${esc(CARD_TYPE_HINTS[prefs.cardType])}</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="order-label" class="kl-row-label">Order</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="order-label">${orderButtons}</div>
-              <p class="kl-hint">${esc(orderHint())}</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="count-label" class="kl-row-label">How many</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="count-label">${countButtons}</div>
-            </div>
+          <div class="tt-head-tools">
+            <button type="button" class="tt-tool" data-action="reload" title="Reload cards" aria-label="Reload cards">${icon('refresh', 15)}</button>
+            <button type="button" class="tt-tool" data-action="open-anki" title="Deck and field mapping" aria-label="Deck and field mapping">${icon('layers', 15)}</button>
+            <button type="button" class="tt-tool" data-action="open-config" title="Typing settings (Ctrl K)" aria-label="Open typing settings">${icon('sliders', 15)}</button>
           </div>
         </div>
-
-        ${
-          poolCount === 0
-            ? `<p class="kl-type-empty">Nothing in this pool right now. Pick another pool in TYPE or another deck in ANKI.</p>`
-            : ''
-        }
-
-        ${startError ? `<p class="kl-alert kl-type-error" role="alert">${esc(startError)}</p>` : ''}
-
-        <div class="kl-type-footer">
-          <p class="kl-type-footer-hint">
-            <span class="kl-kbd">Tab</span> reading · <span class="kl-kbd">Shift</span> meaning · either
-            hint marks “Need to review”. Missed or hinted words return after ${prefs.retryDelayMin} min.
-          </p>
-          <button type="button" class="kl-btn kl-btn-primary kl-btn-lg kl-type-start" data-action="start" ${
-            readyToStart ? '' : 'disabled'
-          }>
-            ${
-              typeBuilding
-                ? `${spinner(16)} Building session…`
-                : `Start ${esc(prefs.mode)} · ${effectiveCount} card${effectiveCount === 1 ? '' : 's'}${icon('arrowRight', 16)}`
-            }
-          </button>
-        </div>`;
-
-    root.innerHTML = `<div class="kl-view kl-type-view">
-      <div class="kl-shell kl-view-shell">
-        <div class="kl-type-inner">
-          <header class="kl-desk-head">
-            <div class="kl-type-deck">
-              <p class="kl-type-deck-kind">${prefs.backend === 'mock' ? 'Demo deck' : 'Anki deck'}</p>
-              <h1 class="kl-type-deck-name">${esc(deck || 'No deck selected')}</h1>
-              <p class="kl-type-status" role="status">${status}</p>
-            </div>
-            <button type="button" class="kl-btn kl-btn-sm kl-type-deck-btn" data-action="open-anki">${
-              prefs.backend === 'mock' ? 'Change deck' : 'Deck &amp; mapping'
-            }</button>
-          </header>
-          ${blockedHTML}
-
-          <div class="kl-type-under">
-            <p class="kl-type-under-note">Sessions log every attempt to your local history and mistake book.</p>
-            <div class="kl-type-under-links">
-              <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="open-config">${icon('sliders', 13)} Text &amp; timing</button>
-              <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="open-mistakes">${icon('bookOpen', 13)} Mistake book</button>
-            </div>
-          </div>
+        <div class="tt-head-meta">
+          <span class="tt-deck-kind"></span>
+          <span class="tt-deck-name"></span>
+          <span class="tt-status" role="status" aria-live="polite"></span>
         </div>
-      </div>
-    </div>`;
+      </header>
+      <div class="tt-chips" data-chips></div>
+      <p class="tt-book-note" data-book-note hidden></p>
+      <div class="tt-stage" id="tt-stage"></div>
+    </div>
+  </div>`;
 
-    bind();
+  const stageEl = root.querySelector<HTMLElement>('#tt-stage') as HTMLElement;
+  const chipsEl = root.querySelector<HTMLElement>('[data-chips]') as HTMLElement;
+  const bookNoteEl = root.querySelector<HTMLElement>('[data-book-note]') as HTMLElement;
+  const kindEl = root.querySelector<HTMLElement>('.tt-deck-kind') as HTMLElement;
+  const nameEl = root.querySelector<HTMLElement>('.tt-deck-name') as HTMLElement;
+  const statusEl = root.querySelector<HTMLElement>('.tt-status') as HTMLElement;
+  const tabAnki = root.querySelector<HTMLElement>('.tt-tab[data-value="anki"]') as HTMLElement;
+  const tabMistakes = root.querySelector<HTMLElement>('.tt-tab[data-value="mistakes"]') as HTMLElement;
+
+  /* ------------------------------------------------------------- shell sync */
+
+  function chip(action: string, value: string, label: string, active: boolean, extra = ''): string {
+    return `<button type="button" class="tt-chip${active ? ' is-active' : ''}" data-action="${esc(action)}" data-value="${esc(value)}" aria-pressed="${active}">${esc(label)}${extra}</button>`;
   }
 
-  function bind(): void {
-    const on = (selector: string, event: string, handler: (target: HTMLElement) => void) => {
-      root.querySelectorAll<HTMLElement>(selector).forEach((element) => {
-        element.addEventListener(event, () => handler(element));
-      });
-    };
-    on('[data-action="source"]', 'click', (el) => applyPrefs({ source: el.dataset.value as CardSource }));
-    on('[data-action="order"]', 'click', (el) => applyPrefs({ order: el.dataset.value as OrderMode }));
-    on('[data-action="count"]', 'click', (el) => applyPrefs({ count: Number(el.dataset.value) }));
-    on('[data-action="mode"]', 'click', (el) => applyPrefs({ mode: el.dataset.value as StudyMode }));
-    on('[data-action="difficulty"]', 'click', (el) => applyPrefs({ difficulty: el.dataset.value as Difficulty }));
-    on('[data-action="cardType"]', 'click', (el) => applyPrefs({ cardType: el.dataset.value as CardKind }));
-    on('[data-action="retry"]', 'click', () => {
-      void loadCounts();
-    });
-    on('[data-action="try-demo"]', 'click', () => applyPrefs({ backend: 'mock' }));
-    on('[data-action="open-anki"]', 'click', () => ctx.go('anki'));
-    on('[data-action="open-config"]', 'click', () => ctx.go('config'));
-    on('[data-action="open-mistakes"]', 'click', () => ctx.go('mistakes'));
-    on('[data-action="start"]', 'click', () => void handleStart());
+  function group(label: string, inner: string, hint = ''): string {
+    return `<div class="tt-chip-group"><span class="tt-chip-label">${esc(label)}</span><div class="tt-chip-row" role="group" aria-label="${esc(label)}">${inner}</div>${hint}</div>`;
   }
 
-  function applyPrefs(patch: Partial<SavedPrefs>): void {
-    const previousBackend = prefs.backend;
-    prefs = updatePrefs(patch);
-    startError = null;
-    if (prefs.backend !== previousBackend) {
-      counts = cloneCounts(countsCache.get(countsKey(prefs.backend, effectiveDeck())));
-      loadError = null;
-      void loadCounts();
+  function countChip(value: number, label: string, active: boolean): string {
+    return chip('count', String(value), label, active);
+  }
+
+  function chipsHTML(): string {
+    const parts: string[] = [];
+    if (poolMode === 'anki') {
+      const poolChips = SOURCES.map((source) => {
+        const count = counts?.[source.value];
+        const suffix = `<span class="tt-chip-count">${count === undefined ? '…' : esc(formatCount(count))}</span>`;
+        return chip('source', source.value, source.label, prefs.source === source.value, suffix);
+      }).join('');
+      parts.push(group('Pool', poolChips));
+
+      const choices = COUNT_CHOICES as readonly number[];
+      const countChips: string[] = [];
+      if (prefs.count > 0 && !choices.includes(prefs.count)) {
+        countChips.push(countChip(prefs.count, String(prefs.count), true));
+      }
+      for (const n of choices) countChips.push(countChip(n, String(n), prefs.count === n));
+      countChips.push(countChip(0, 'Max', prefs.count === 0));
+      parts.push(group('How many', countChips.join('')));
+
+      parts.push(
+        group(
+          'Order',
+          ORDERS.map((order) => chip('order', order.value, order.label, prefs.order === order.value)).join(''),
+        ),
+      );
+      parts.push(
+        group(
+          'Type',
+          CARD_TYPES.map((type) => chip('cardType', type.value, type.label, prefs.cardType === type.value)).join(''),
+        ),
+      );
+    } else {
+      parts.push(
+        group(
+          'Order',
+          MISTAKE_ORDERS.map((order) => chip('order', order.value, order.label, prefs.order === order.value)).join(''),
+        ),
+      );
+      parts.push(
+        group(
+          'Type',
+          MISTAKE_KINDS.map((kind) =>
+            chip('mistake-kind', kind.value, kind.label, mistakeKind === kind.value),
+          ).join(''),
+        ),
+      );
     }
-    render();
+    parts.push(
+      group(
+        'Level',
+        DIFFICULTIES.map((level) =>
+          chip('difficulty', level.value, level.label, prefs.difficulty === level.value),
+        ).join(''),
+        `<span class="tt-chip-hint">${esc(DIFFICULTY_HINT)}</span>`,
+      ),
+    );
+    return parts.join('');
   }
 
-  async function loadCounts(): Promise<void> {
-    if (destroyed) return;
-    const seq = ++loadSeq;
-    const deck = effectiveDeck();
-    const backend = prefs.backend;
-    const key = countsKey(backend, deck);
-    loadError = null;
-    if (!deck) {
-      counts = null;
-      loading = false;
-      render();
+  function updateBookNote(): void {
+    if (poolMode !== 'mistakes') {
+      bookNoteEl.hidden = true;
+      bookNoteEl.innerHTML = '';
       return;
     }
-    counts = cloneCounts(countsCache.get(key));
-    loading = true;
-    render();
-    const src = getDeckSource(backend);
-    if (backend === 'anki') src.clearCache?.();
-    try {
-      const lists = await Promise.all(SOURCES.map((entry) => src.listCards(deck, entry.value)));
-      if (destroyed || seq !== loadSeq) return;
-      const fresh: Partial<Record<CardSource, number>> = {
-        whole: lists[0].length,
-        'due-today': lists[1].length,
-        'due-tomorrow': lists[2].length,
-      };
-      counts = fresh;
-      countsCache.set(key, { ...fresh });
-    } catch (cause) {
-      if (destroyed || seq !== loadSeq) return;
-      loadError = errorMessage(cause, 'Anki is not answering.');
-    } finally {
-      if (!destroyed && seq === loadSeq) {
-        loading = false;
-        render();
-      }
+    const threshold = prefs.mistakeThreshold;
+    bookNoteEl.hidden = false;
+    bookNoteEl.innerHTML = `<span class="tt-book-note-text">Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? '' : 'es'}. Each wrong key adds 1 miss on Normal, 2 on Expert, and ${threshold} on Master.</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
+  }
+
+  function syncShell(): void {
+    if (destroyed) return;
+    tabAnki.classList.toggle('is-active', poolMode === 'anki');
+    tabAnki.setAttribute('aria-pressed', String(poolMode === 'anki'));
+    tabMistakes.classList.toggle('is-active', poolMode === 'mistakes');
+    tabMistakes.setAttribute('aria-pressed', String(poolMode === 'mistakes'));
+    const countEl = tabMistakes.querySelector<HTMLElement>('[data-mistake-count]');
+    if (countEl) countEl.textContent = String(mistakeCount);
+
+    kindEl.textContent = poolMode === 'anki' ? (prefs.backend === 'mock' ? 'Demo deck' : 'Anki deck') : 'Mistake Book';
+    nameEl.textContent = poolMode === 'anki' ? effectiveDeck(prefs) || 'No deck selected' : 'Review pool';
+    const showOffline = Boolean(offlineError) && stageState.kind !== 'loading';
+    statusEl.textContent = showOffline ? 'Anki offline' : statusText;
+    chipsEl.innerHTML = chipsHTML();
+    updateBookNote();
+  }
+
+  function setMistakeCount(count: number): void {
+    mistakeCount = Math.max(0, count);
+    const countEl = tabMistakes.querySelector<HTMLElement>('[data-mistake-count]');
+    if (countEl) countEl.textContent = String(mistakeCount);
+  }
+
+  function setStatus(text: string): void {
+    statusText = text;
+    const showOffline = Boolean(offlineError) && stageState.kind !== 'loading';
+    statusEl.textContent = showOffline ? 'Anki offline' : statusText;
+  }
+
+  /* ------------------------------------------------------------ stage render */
+
+  function renderStage(): void {
+    if (destroyed) return;
+    if (stageState.kind === 'loading') {
+      stageEl.innerHTML = `<div class="tt-state tt-loading" role="status">${spinner(18)}<span>${esc(stageState.message)}</span></div>`;
+      return;
+    }
+    if (stageState.kind === 'alert') {
+      const alert = stageState.alert;
+      stageEl.innerHTML = `<div class="tt-state tt-alert tt-alert-${alert.tone}" role="alert">
+        <h2 class="tt-alert-title">${esc(alert.title)}</h2>
+        <p class="tt-alert-body">${esc(alert.body)}</p>
+        ${alert.detail ? `<p class="tt-alert-detail">${esc(alert.detail)}</p>` : ''}
+        <div class="tt-alert-actions">${alert.actions.map(alertButton).join('')}</div>
+      </div>`;
     }
   }
 
-  async function handleStart(): Promise<void> {
-    if (destroyed || typeBuilding) return;
-    const deck = effectiveDeck();
-    const poolCount = counts ? counts[prefs.source] : undefined;
-    const effectiveCount = poolCount === undefined ? prefs.count : Math.min(prefs.count, poolCount);
-    const ankiNeedsDeck = prefs.backend === 'anki' && !deck;
-    const offline = Boolean(loadError);
-    const readyToStart = Boolean(deck) && counts !== null && !offline && !typeBuilding && effectiveCount > 0;
-    if (!readyToStart || ankiNeedsDeck) return;
-    startError = null;
+  function destroyBoard(): void {
+    if (board) {
+      try {
+        board.destroy();
+      } catch (error) {
+        console.error('Board cleanup failed', error);
+      }
+      board = null;
+    }
+    stageEl.innerHTML = '';
+  }
+
+  function isCurrent(seq: number): boolean {
+    return !destroyed && seq === loadSeq;
+  }
+
+  /* --------------------------------------------------------------- loading */
+
+  async function loadCounts(): Promise<void> {
+    const seq = ++countsSeq;
+    const backend = prefs.backend;
+    const deck = effectiveDeck(prefs);
+    const key = `${backend}|${deck}`;
+    if (!deck) {
+      counts = null;
+      countsKey = '';
+      return;
+    }
+    if (countsKey !== key) {
+      counts = null;
+      countsKey = key;
+    }
+    const source = getDeckSource(backend);
+    source.clearCache?.();
+    try {
+      const results = await Promise.all(SOURCES.map((entry) => source.listCards(deck, entry.value)));
+      if (destroyed || seq !== countsSeq) return;
+      const next: Partial<Record<CardSource, number>> = {};
+      SOURCES.forEach((entry, index) => {
+        next[entry.value] = results[index]?.length ?? 0;
+      });
+      counts = next;
+      countsKey = key;
+      if (offlineError) {
+        offlineError = null;
+      }
+      if (poolMode === 'anki') syncShell();
+    } catch (cause) {
+      if (destroyed || seq !== countsSeq) return;
+      offlineError = errorMessage(cause, 'Anki is not answering.');
+      if (poolMode === 'anki') setStatus(statusText);
+    }
+  }
+
+  function offlineAlert(cause: unknown): AlertSpec {
+    return {
+      tone: 'offline',
+      title: 'Anki is not answering',
+      body: errorMessage(cause, 'Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.'),
+      actions: [
+        { action: 'retry', label: 'Retry connection', primary: true },
+        { action: 'try-demo', label: 'Try demo deck' },
+        { action: 'open-anki', label: 'Open ANKI' },
+      ],
+    };
+  }
+
+  function genericErrorAlert(cause: unknown): AlertSpec {
+    return {
+      tone: 'error',
+      title: 'Could not load these cards',
+      body: 'Something went wrong while building the typing board.',
+      detail: errorMessage(cause, 'Unknown error'),
+      actions: [
+        { action: 'retry', label: 'Retry', primary: true },
+        { action: 'open-anki', label: 'Open ANKI' },
+        { action: 'try-demo', label: 'Try demo deck' },
+      ],
+    };
+  }
+
+  function emptyPoolAlert(cardType: CardKind, source: CardSource): AlertSpec {
+    const actions: AlertAction[] = [];
+    if (source !== 'whole') {
+      actions.push({ action: 'try-whole', label: 'Load whole deck', primary: true });
+    }
+    actions.push({ action: 'open-anki', label: 'Open ANKI', primary: actions.length === 0 });
+    return {
+      tone: 'empty',
+      title: 'No typable cards in this pool',
+      body:
+        cardType === 'sentence'
+          ? 'No typable sentences in this pool. Check the sentence field in Field mapping, try another pool, or load the whole deck.'
+          : 'No typable kanji cards in this pool. A card needs a kanji prompt and a reading or furigana field that parses as kana. Try another pool, check the field mapping, or load the whole deck.',
+      actions,
+    };
+  }
+
+  function mountStage(cards: StudyCard[], config: SessionConfig, allStats: StatRecord[]): void {
+    stageEl.innerHTML = '';
+    stageState = { kind: 'ready' };
+    statusText = `${cards.length} card${cards.length === 1 ? '' : 's'} loaded · endless cycles`;
+    board = mountBoard(stageEl, {
+      cards,
+      config,
+      initialStats: allStats,
+      onFinish: (summary) => {
+        if (destroyed) return;
+        ctx.finishSession(summary, config);
+      },
+      onMistakeCount: (count) => {
+        if (destroyed) return;
+        if (count !== mistakeCount) updateMistakeCount(count);
+      },
+    });
+    syncShell();
+    board.focus();
+  }
+
+  function updateMistakeCount(count: number): void {
+    setMistakeCount(count);
+  }
+
+  function progressMessage(loaded: number, total: number, count: number): string {
+    if (total <= 0) return 'Loading…';
+    const target = count <= 0 ? total : Math.min(total, count);
+    if (target <= 0) return 'Loading…';
+    return `Loading… ${Math.min(loaded, target)} / ${target}`;
+  }
+
+  async function loadAnkiBoard(signal: AbortSignal, seq: number): Promise<void> {
+    const backend = prefs.backend;
+    const deck = effectiveDeck(prefs);
+    if (backend === 'anki' && !deck) {
+      stageState = {
+        kind: 'alert',
+        alert: {
+          tone: 'error',
+          title: 'No deck selected',
+          body: 'Pick an Anki deck on the ANKI page first, or try the demo deck to start typing right away.',
+          actions: [
+            { action: 'open-anki', label: 'Open ANKI', primary: true },
+            { action: 'try-demo', label: 'Try demo deck' },
+          ],
+        },
+      };
+      statusText = 'No deck selected';
+      syncShell();
+      renderStage();
+      return;
+    }
+
+    let allStats: StatRecord[] = [];
+    try {
+      allStats = await getAllStats();
+    } catch {
+      allStats = [];
+    }
+    if (!isCurrent(seq)) return;
+    setMistakeCount(allStats.filter((stat) => isMistake(stat, prefs.mistakeThreshold)).length);
+
     const config: SessionConfig = {
-      backend: prefs.backend,
+      backend,
       deckName: deck,
       source: prefs.source,
       order: prefs.order,
       count: prefs.count,
-      mode: prefs.mode,
       difficulty: prefs.difficulty,
       cardType: prefs.cardType,
-      soundEnabled: false,
-      soundProfile: 'auto',
-      autoRevealAfter: 0,
-      autoNextDelayMs: 0,
-      retryDelayMs: prefs.retryDelayMin * 60_000,
+      mistakeThreshold: prefs.mistakeThreshold,
       mappings: loadSavedMappings(),
     };
-    const error = await ctx.startSession(config);
+
+    let cards: StudyCard[] = [];
+    try {
+      const source = getDeckSource(backend);
+      cards = await buildSessionCards(source, config, allStats, Date.now(), Math.random, {
+        signal,
+        onProgress: (loaded, _examined, total) => {
+          if (!isCurrent(seq)) return;
+          const message = progressMessage(loaded, total, config.count);
+          stageState = { kind: 'loading', message };
+          setStatus(message);
+          renderStage();
+        },
+      });
+    } catch (cause) {
+      if (!isCurrent(seq) || isAbort(cause)) return;
+      console.error('Could not build the typing board', cause);
+      if (cause instanceof AnkiUnavailableError) {
+        offlineError = errorMessage(cause, 'Anki is not answering.');
+        statusText = 'Anki offline';
+        stageState = { kind: 'alert', alert: offlineAlert(cause) };
+      } else {
+        statusText = 'Could not load cards';
+        stageState = { kind: 'alert', alert: genericErrorAlert(cause) };
+      }
+      syncShell();
+      renderStage();
+      return;
+    }
+    if (!isCurrent(seq)) return;
+
+    if (cards.length === 0) {
+      statusText = 'No cards loaded';
+      stageState = { kind: 'alert', alert: emptyPoolAlert(config.cardType, config.source) };
+      syncShell();
+      renderStage();
+      return;
+    }
+
+    mountStage(cards, config, allStats);
+  }
+
+  async function loadMistakeBoard(signal: AbortSignal, seq: number): Promise<void> {
+    let allStats: StatRecord[] = [];
+    try {
+      allStats = await getAllStats();
+    } catch (cause) {
+      if (!isCurrent(seq)) return;
+      statusText = 'Could not read local history';
+      stageState = {
+        kind: 'alert',
+        alert: {
+          tone: 'error',
+          title: 'Could not read local history',
+          body: 'The Mistake Book is stored in this browser and could not be read.',
+          detail: errorMessage(cause, 'Unknown error'),
+          actions: [{ action: 'retry', label: 'Retry', primary: true }],
+        },
+      };
+      syncShell();
+      renderStage();
+      return;
+    }
+    if (!isCurrent(seq)) return;
+
+    const backend = prefs.backend;
+    const threshold = prefs.mistakeThreshold;
+    const rowsAll = allStats.filter((stat) => isMistake(stat, threshold));
+    setMistakeCount(rowsAll.length);
+
+    if (rowsAll.length === 0) {
+      statusText = 'No Mistake Book words yet';
+      stageState = {
+        kind: 'alert',
+        alert: {
+          tone: 'empty',
+          title: 'No Mistake Book words yet',
+          body: `Words join the Mistake Book once their cumulative misses reach ${threshold}. A wrong key adds 1 miss on Normal, 2 on Expert, and ${threshold} (instant) on Master.`,
+          actions: [
+            { action: 'mode', value: 'anki', label: 'Back to deck pool', primary: true },
+            { action: 'open-config', label: 'Open Config' },
+          ],
+        },
+      };
+      syncShell();
+      renderStage();
+      return;
+    }
+
+    const rowsKind = mistakeKind === 'all' ? rowsAll : rowsAll.filter((stat) => statKind(stat) === mistakeKind);
+    if (rowsKind.length === 0) {
+      statusText = 'No matching Mistake Book words';
+      stageState = {
+        kind: 'alert',
+        alert: {
+          tone: 'empty',
+          title: 'No matching Mistake Book words',
+          body: `The Mistake Book has ${rowsAll.length} word${rowsAll.length === 1 ? '' : 's'}, but none of type ${mistakeKind === 'word' ? 'Word' : 'Sentence'}. Switch Type to All, or head back to the deck pool.`,
+          actions: [
+            { action: 'mode', value: 'anki', label: 'Back to deck pool', primary: true },
+            { action: 'open-config', label: 'Open Config' },
+          ],
+        },
+      };
+      syncShell();
+      renderStage();
+      return;
+    }
+
+    const sorted = sortMistakeRows(rowsKind, prefs.order, Date.now());
+    const usable = filterDrillCardsForBackend(backend, sorted);
+    if (usable.length === 0) {
+      statusText = 'No usable Mistake Book cards';
+      stageState = {
+        kind: 'alert',
+        alert: {
+          tone: 'empty',
+          title: 'Only demo-deck rows here',
+          body: 'These Mistake Book rows come from the demo deck, so Anki cannot load them. Switch to the demo deck to review them.',
+          actions: [
+            { action: 'try-demo', label: 'Try demo deck', primary: true },
+            { action: 'mode', value: 'anki', label: 'Back to deck pool' },
+            { action: 'open-anki', label: 'Open ANKI' },
+          ],
+        },
+      };
+      syncShell();
+      renderStage();
+      return;
+    }
+
+    const drillCardKinds: Record<number, CardKind> = {};
+    for (const row of usable) drillCardKinds[row.cardId] = statKind(row);
+    const config: SessionConfig = {
+      backend,
+      deckName: backend === 'mock' ? MOCK_DECK_NAME : prefs.deckName,
+      source: prefs.source,
+      order: prefs.order,
+      count: usable.length,
+      difficulty: prefs.difficulty,
+      cardType: statKind(usable[0]),
+      mistakeThreshold: threshold,
+      mistakeBook: true,
+      drillCardIds: usable.map((row) => row.cardId),
+      drillCardKinds,
+      mappings: loadSavedMappings(),
+    };
+
+    let cards: StudyCard[] = [];
+    try {
+      const source = getDeckSource(backend);
+      cards = await buildSessionCards(source, config, allStats, Date.now(), Math.random, {
+        signal,
+        onProgress: (loaded, _examined, total) => {
+          if (!isCurrent(seq)) return;
+          const message = progressMessage(loaded, total, usable.length);
+          stageState = { kind: 'loading', message };
+          setStatus(message);
+          renderStage();
+        },
+      });
+    } catch (cause) {
+      if (!isCurrent(seq) || isAbort(cause)) return;
+      console.error('Could not build the typing board', cause);
+      if (cause instanceof AnkiUnavailableError) {
+        offlineError = errorMessage(cause, 'Anki is not answering.');
+        statusText = 'Anki offline';
+        stageState = { kind: 'alert', alert: offlineAlert(cause) };
+      } else {
+        statusText = 'Could not load Mistake Book cards';
+        stageState = { kind: 'alert', alert: genericErrorAlert(cause) };
+      }
+      syncShell();
+      renderStage();
+      return;
+    }
+    if (!isCurrent(seq)) return;
+
+    if (cards.length === 0) {
+      statusText = 'Could not load Mistake Book cards';
+      stageState = {
+        kind: 'alert',
+        alert: {
+          tone: 'empty',
+          title: 'Could not load Mistake Book cards',
+          body: 'Anki returned no usable cards for these rows. Refresh the book, or review from the deck pool instead.',
+          actions: [
+            { action: 'retry', label: 'Refresh', primary: true },
+            { action: 'open-anki', label: 'Open ANKI' },
+            { action: 'mode', value: 'anki', label: 'Back to deck pool' },
+          ],
+        },
+      };
+      syncShell();
+      renderStage();
+      return;
+    }
+
+    mountStage(cards, config, allStats);
+  }
+
+  async function loadBoard(): Promise<void> {
     if (destroyed) return;
-    if (error) {
-      startError = error;
-      render();
+    controller?.abort();
+    const ac = new AbortController();
+    controller = ac;
+    const seq = ++loadSeq;
+    destroyBoard();
+    offlineError = null;
+    const checking = poolMode === 'anki' && prefs.backend === 'anki';
+    const message = checking ? 'Checking Anki…' : 'Loading…';
+    stageState = { kind: 'loading', message };
+    statusText = message;
+    syncShell();
+    renderStage();
+    if (poolMode === 'anki') await loadAnkiBoard(ac.signal, seq);
+    else await loadMistakeBoard(ac.signal, seq);
+  }
+
+  /* ------------------------------------------------------------- actions */
+
+  function blurActive(): void {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active.id !== 'tt-mobile-input' &&
+      root.contains(active)
+    ) {
+      active.blur();
     }
   }
 
-  const onBuilding = () => {
-    if (!destroyed) render();
-  };
-  buildingListeners.add(onBuilding);
+  function handleAction(action: string, value: string): void {
+    switch (action) {
+      case 'mode': {
+        if (value !== 'anki' && value !== 'mistakes') return;
+        poolMode = value;
+        offlineError = null;
+        statusText = '';
+        if (poolMode === 'anki' && !counts) {
+          void loadCounts();
+        }
+        syncShell();
+        void loadBoard();
+        break;
+      }
+      case 'source': {
+        if (value !== 'whole' && value !== 'due-today' && value !== 'due-tomorrow') return;
+        if (prefs.source === value) return;
+        updatePrefs({ source: value });
+        break;
+      }
+      case 'order': {
+        if (value !== 'weak-first' && value !== 'shuffle' && value !== 'deck-order') return;
+        if (prefs.order === value) return;
+        updatePrefs({ order: value });
+        break;
+      }
+      case 'count': {
+        const count = Number(value);
+        if (!Number.isInteger(count) || count < 0) return;
+        if (prefs.count === count) return;
+        updatePrefs({ count });
+        break;
+      }
+      case 'difficulty': {
+        if (value !== 'normal' && value !== 'expert' && value !== 'master') return;
+        if (prefs.difficulty === value) return;
+        updatePrefs({ difficulty: value });
+        break;
+      }
+      case 'cardType': {
+        if (value !== 'word' && value !== 'sentence') return;
+        if (prefs.cardType === value) return;
+        updatePrefs({ cardType: value });
+        break;
+      }
+      case 'mistake-kind': {
+        if (value !== 'all' && value !== 'word' && value !== 'sentence') return;
+        if (mistakeKind === value) return;
+        mistakeKind = value;
+        syncShell();
+        void loadBoard();
+        break;
+      }
+      case 'reload': {
+        getDeckSource(prefs.backend).clearCache?.();
+        counts = null;
+        countsKey = '';
+        offlineError = null;
+        if (poolMode === 'anki') void loadCounts();
+        void loadBoard();
+        break;
+      }
+      case 'retry': {
+        counts = null;
+        countsKey = '';
+        offlineError = null;
+        if (poolMode === 'anki') void loadCounts();
+        void loadBoard();
+        break;
+      }
+      case 'try-demo': {
+        if (prefs.backend === 'mock') return;
+        updatePrefs({ backend: 'mock' });
+        break;
+      }
+      case 'try-whole': {
+        if (prefs.source === 'whole') return;
+        updatePrefs({ source: 'whole' });
+        break;
+      }
+      case 'open-anki': {
+        ctx.go('anki');
+        break;
+      }
+      case 'open-config': {
+        ctx.go('config');
+        break;
+      }
+      default:
+        break;
+    }
+  }
 
-  render();
-  void loadCounts();
+  function onRootClick(event: MouseEvent): void {
+    if (destroyed) return;
+    const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-action]');
+    if (!target || !root.contains(target)) return;
+    if (target instanceof HTMLButtonElement && target.disabled) return;
+    handleAction(target.dataset.action || '', target.dataset.value || '');
+    blurActive();
+  }
+
+  function handlePrefsChange(next: SavedPrefs): void {
+    if (destroyed) return;
+    const prev = prefs;
+    prefs = next;
+    const prevDeck = effectiveDeck(prev);
+    const nextDeck = effectiveDeck(next);
+    const deckChanged = prevDeck !== nextDeck || prev.backend !== next.backend;
+    const backendChanged = prev.backend !== next.backend;
+
+    if (deckChanged) {
+      counts = null;
+      countsKey = '';
+      offlineError = null;
+    }
+    if (prev.difficulty !== next.difficulty) {
+      board?.setDifficulty(next.difficulty);
+    }
+    if (poolMode === 'anki' && deckChanged) {
+      void loadCounts();
+    }
+
+    let reload = false;
+    if (poolMode === 'anki') {
+      reload =
+        deckChanged ||
+        prev.source !== next.source ||
+        prev.count !== next.count ||
+        prev.cardType !== next.cardType ||
+        prev.order !== next.order ||
+        prev.mistakeThreshold !== next.mistakeThreshold;
+    } else {
+      reload =
+        backendChanged ||
+        prev.mistakeThreshold !== next.mistakeThreshold ||
+        prev.order !== next.order;
+    }
+    if (reload) offlineError = null;
+    syncShell();
+    if (reload) void loadBoard();
+  }
+
+  const unsubscribePrefs = onPrefsChange(handlePrefsChange);
+  root.addEventListener('click', onRootClick);
+
+  syncShell();
+  renderStage();
+  if (poolMode === 'anki' && effectiveDeck(prefs)) {
+    void loadCounts();
+  }
+  void loadBoard();
 
   return {
-    destroy() {
+    destroy(): void {
+      if (destroyed) return;
       destroyed = true;
       loadSeq += 1;
-      buildingListeners.delete(onBuilding);
+      countsSeq += 1;
+      controller?.abort();
+      controller = null;
+      unsubscribePrefs();
+      root.removeEventListener('click', onRootClick);
+      destroyBoard();
       root.innerHTML = '';
     },
   };

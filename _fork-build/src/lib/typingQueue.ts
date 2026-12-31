@@ -1,83 +1,81 @@
-import type { StudyCard } from '../types';
-
-export interface RetryEntry {
-  card: StudyCard;
-  /** Timestamp (ms) when the retry is due. */
-  dueAt: number;
-  /** Insertion order, used to break ties between retries due at the same time. */
-  seq: number;
-}
-
-/** Fresh cards always come first in their original order; missed cards wait in `retries`. */
-export interface TypingQueue {
-  fresh: StudyCard[];
-  retries: RetryEntry[];
-  nextSeq: number;
-}
-
-export interface NextCard {
-  card: StudyCard;
-  /** True when the card came back from the retry schedule. */
-  fromRetry: boolean;
-  /** True when the retry was pulled before its due time because no fresh cards were left. */
-  early: boolean;
-}
-
-export interface PullResult {
-  queue: TypingQueue;
-  next: NextCard | null;
-}
-
-export function createTypingQueue(cards: readonly StudyCard[]): TypingQueue {
-  return { fresh: [...cards], retries: [], nextSeq: 1 };
-}
-
-/** Queue a card to come back at `dueAt` (ms timestamp). Re-scheduling replaces its pending retry. */
-export function scheduleRetry(queue: TypingQueue, card: StudyCard, dueAt: number): TypingQueue {
-  return {
-    fresh: queue.fresh,
-    retries: [
-      ...queue.retries.filter((entry) => entry.card.cardId !== card.cardId),
-      { card, dueAt, seq: queue.nextSeq },
-    ],
-    nextSeq: queue.nextSeq + 1,
-  };
-}
-
 /**
- * Take the next card. Fresh cards are served first. Once none are left, the retry
- * that is due earliest comes next; if it is not due yet it is pulled forward early
- * so the session keeps moving instead of stalling on the clock.
+ * Endless review cycles over a fixed list of loaded cards.
+ *
+ * The cursor points at the active card. Clearing a card correctly marks it done for this
+ * cycle; once every card has been cleared once the cycle is complete, the marks reset and
+ * the next cycle begins. A wrong key never clears a card: the cursor simply moves on, so
+ * the missed card stays in the cycle and comes back after the remaining cards.
  */
-export function pullNextCard(queue: TypingQueue, now: number): PullResult {
-  if (queue.fresh.length > 0) {
-    const [card, ...rest] = queue.fresh;
-    return {
-      queue: { ...queue, fresh: rest },
-      next: { card, fromRetry: false, early: false },
-    };
-  }
-  if (queue.retries.length === 0) {
-    return { queue, next: null };
+export class CycleQueue<T> {
+  readonly items: readonly T[];
+  private cursor = 0;
+  private cleared = new Set<number>();
+  private cycleCount = 0;
+
+  constructor(items: readonly T[]) {
+    this.items = items;
   }
 
-  let bestIndex = 0;
-  for (let index = 1; index < queue.retries.length; index += 1) {
-    const candidate = queue.retries[index];
-    const best = queue.retries[bestIndex];
-    if (candidate.dueAt < best.dueAt || (candidate.dueAt === best.dueAt && candidate.seq < best.seq)) {
-      bestIndex = index;
+  get size(): number {
+    return this.items.length;
+  }
+
+  /** Completed full passes through the loaded cards. */
+  get cycle(): number {
+    return this.cycleCount;
+  }
+
+  get clearedCount(): number {
+    return this.cleared.size;
+  }
+
+  get remaining(): number {
+    return Math.max(0, this.items.length - this.cleared.size);
+  }
+
+  currentIndex(): number {
+    return this.items.length === 0 ? -1 : this.cursor;
+  }
+
+  current(): T | null {
+    return this.items.length === 0 ? null : this.items[this.cursor];
+  }
+
+  /** Index of the card `offset` places after the active one, wrapping around. */
+  indexAtOffset(offset: number): number {
+    const size = this.items.length;
+    if (size === 0) return -1;
+    return (((this.cursor + offset) % size) + size) % size;
+  }
+
+  cardAtOffset(offset: number): T | null {
+    const index = this.indexAtOffset(offset);
+    return index < 0 ? null : this.items[index];
+  }
+
+  /** True when the card at `index` has already been cleared in the current cycle. */
+  isCleared(index: number): boolean {
+    return this.cleared.has(index);
+  }
+
+  /** Move to the next card. The active card goes to the back of the queue. */
+  advance(): void {
+    if (this.items.length === 0) return;
+    this.cursor = (this.cursor + 1) % this.items.length;
+  }
+
+  /**
+   * Mark the card at `index` as cleared this cycle. Returns true when that was the last
+   * uncleared card: the cycle count goes up and the marks reset for the next cycle.
+   */
+  clearAt(index: number): boolean {
+    if (this.items.length === 0) return false;
+    this.cleared.add(index);
+    if (this.cleared.size >= this.items.length) {
+      this.cleared.clear();
+      this.cycleCount += 1;
+      return true;
     }
+    return false;
   }
-
-  const best = queue.retries[bestIndex];
-  const retries = queue.retries.filter((_, index) => index !== bestIndex);
-  return {
-    queue: { ...queue, retries },
-    next: { card: best.card, fromRetry: true, early: best.dueAt > now },
-  };
-}
-
-export function isSessionComplete(queue: TypingQueue): boolean {
-  return queue.fresh.length === 0 && queue.retries.length === 0;
 }

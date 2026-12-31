@@ -1,4 +1,4 @@
-import { RETRY_DELAY_LIMITS, loadFullPrefs, updatePrefs, type SavedPrefs } from '../lib/storage';
+import { MISTAKE_THRESHOLD_LIMITS, loadFullPrefs, updatePrefs, type SavedPrefs } from '../lib/storage';
 import {
   FONT_GROUPS,
   FONT_IDS,
@@ -41,14 +41,14 @@ const SIZE_ROWS: {
     key: 'sub',
     id: 'size-sub',
     label: 'Reading & input',
-    hint: 'The revealed reading, the typing input, and the sentence reading line.',
+    hint: 'The romaji reading under each word, the typing input, and the sentence reading line.',
     limits: SIZE_LIMITS.sub,
   },
   {
     key: 'meaning',
     id: 'size-meaning',
     label: 'Definition',
-    hint: 'The meaning line shown after a hint, miss, or correct answer.',
+    hint: 'The meaning shown on a word tile when you click the word.',
     limits: SIZE_LIMITS.meaning,
   },
 ];
@@ -72,8 +72,12 @@ function percent(value: number, min: number, max: number): string {
   return `${Math.round(ratio * 10) / 10}%`;
 }
 
-function retryValue(): number {
-  return clamp(loadFullPrefs().retryDelayMin, RETRY_DELAY_LIMITS.min, RETRY_DELAY_LIMITS.max);
+function thresholdWeightText(difficulty: SavedPrefs['difficulty'], threshold: number): string {
+  if (difficulty === 'expert') return '2 misses per wrong key (Expert)';
+  if (difficulty === 'master') {
+    return `${threshold} miss${threshold === 1 ? '' : 'es'} per wrong key (Master — one wrong key adds the whole threshold)`;
+  }
+  return '1 miss per wrong key (Normal)';
 }
 
 export function mountConfig(root: HTMLElement): ViewHandle {
@@ -108,8 +112,9 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       </div>`;
     }).join('');
 
-    const retry = prefs.retryDelayMin;
-    const retryText = `${retry} min`;
+    const threshold = prefs.mistakeThreshold;
+    const thresholdText = `${threshold} miss${threshold === 1 ? '' : 'es'}`;
+    const weightText = thresholdWeightText(prefs.difficulty, threshold);
     const rows = appearance.rowCount;
     const rowsText = String(rows);
 
@@ -127,7 +132,7 @@ export function mountConfig(root: HTMLElement): ViewHandle {
         <header class="kl-view-header kl-config-header">
           <p class="kl-view-eyebrow">Config</p>
           <h1 class="kl-view-title">Typing settings</h1>
-          <p class="kl-view-lead">Saved in this browser and applied to every session.</p>
+          <p class="kl-view-lead">Saved in this browser and applied to the live typing board.</p>
         </header>
 
         <div class="kl-config-grid">
@@ -147,13 +152,13 @@ export function mountConfig(root: HTMLElement): ViewHandle {
               <h2 class="kl-config-panel-title">Session &amp; appearance</h2>
               <div class="kl-config-rows">
                 <div class="kl-row">
-                  <label for="retry-delay" class="kl-row-label">Retry delay</label>
+                  <label for="mistake-threshold" class="kl-row-label">Mistake Book threshold</label>
                   <div class="kl-row-body">
                     <div class="kl-slider-line">
-                      <input id="retry-delay" type="range" class="kl-slider kl-config-slider" data-slider="retry" min="${RETRY_DELAY_LIMITS.min}" max="${RETRY_DELAY_LIMITS.max}" step="${RETRY_DELAY_LIMITS.step}" value="${retry}" style="--pct: ${percent(retry, RETRY_DELAY_LIMITS.min, RETRY_DELAY_LIMITS.max)}" aria-valuetext="${esc(retryText)}" />
-                      <output for="retry-delay" class="kl-slider-value kl-tabular" data-slider-output="retry" aria-live="polite">${esc(retryText)}</output>
+                      <input id="mistake-threshold" type="range" class="kl-slider kl-config-slider" data-slider="threshold" min="${MISTAKE_THRESHOLD_LIMITS.min}" max="${MISTAKE_THRESHOLD_LIMITS.max}" step="${MISTAKE_THRESHOLD_LIMITS.step}" value="${threshold}" style="--pct: ${percent(threshold, MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max)}" aria-valuetext="${esc(thresholdText)}" />
+                      <output for="mistake-threshold" class="kl-slider-value kl-tabular" data-slider-output="threshold" aria-live="polite">${esc(thresholdText)}</output>
                     </div>
-                    <p class="kl-hint">Words you miss or use a hint on come back after this delay and repeat until typed correctly. Once new cards run out, pending retries return early so the session never stalls.</p>
+                    <p class="kl-hint">Cumulative misses needed to put a word in the Mistake Book (1–10). Misses come from wrong keys: <span data-threshold-weight>${esc(weightText)}</span>. Misses never reset.</p>
                   </div>
                 </div>
 
@@ -261,7 +266,7 @@ export function mountConfig(root: HTMLElement): ViewHandle {
         ignoreNotify = true;
         resetAppearance();
         ignoreNotify = false;
-        prefs = updatePrefs({ retryDelayMin: RETRY_DELAY_LIMITS.default });
+        prefs = updatePrefs({ mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default });
         appearance = getAppearance();
         render();
         break;
@@ -336,10 +341,13 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       ignoreNotify = false;
       const text = formatRem(next, key);
       updateSliderUI(slider, text, next, limits.min, limits.max, text);
-    } else if (kind === 'retry') {
-      const next = clamp(Math.round(value), RETRY_DELAY_LIMITS.min, RETRY_DELAY_LIMITS.max);
-      prefs = updatePrefs({ retryDelayMin: next });
-      updateSliderUI(slider, `${next} min`, next, RETRY_DELAY_LIMITS.min, RETRY_DELAY_LIMITS.max, `${next} minutes`);
+    } else if (kind === 'threshold') {
+      const next = clamp(Math.round(value), MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max);
+      prefs = updatePrefs({ mistakeThreshold: next });
+      const label = `${next} miss${next === 1 ? '' : 'es'}`;
+      updateSliderUI(slider, label, next, MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max, label);
+      const weight = root.querySelector<HTMLElement>('[data-threshold-weight]');
+      if (weight) weight.textContent = thresholdWeightText(prefs.difficulty, next);
     } else if (kind === 'rows') {
       const next = clamp(Math.round(value), ROW_LIMITS.min, ROW_LIMITS.max);
       ignoreNotify = true;

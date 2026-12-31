@@ -7,15 +7,17 @@ import type {
   MappingsMap,
   OrderMode,
   SessionLogEntry,
-  StudyMode,
 } from '../types';
 
 const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
 const PREFS_KEY = 'kotoba-lab.prefs.v1';
 const PROFILES_KEY = 'kotoba-lab.profiles.v1';
 
-/** How long missed or hint-used words wait before coming back, in minutes. */
-export const RETRY_DELAY_LIMITS = { min: 1, max: 15, step: 1, default: 5 } as const;
+/** Cumulative misses before a word enters the Mistake Book. */
+export const MISTAKE_THRESHOLD_LIMITS = { min: 1, max: 10, step: 1, default: 3 } as const;
+
+/** Chips offered for "How many"; 0 is Max (every card in the pool). */
+export const COUNT_CHOICES = [10, 25, 50, 100] as const;
 
 export const GUEST_ID = 'guest';
 export const GUEST_NAME = 'Guest';
@@ -25,18 +27,17 @@ export interface SavedPrefs {
   deckName: string;
   source: CardSource;
   order: OrderMode;
+  /** 0 = Max (every card in the selected pool). */
   count: number;
-  mode: StudyMode;
   cardType: CardKind;
-  /** Typing strictness: normal keeps wrong keys editable, expert clears them, master fails the card. */
+  /** Typing strictness: sets how many misses one wrong key adds. */
   difficulty: Difficulty;
-  /** Minutes a missed or hint-used word waits before returning. */
-  retryDelayMin: number;
+  /** Cumulative misses needed for a word to join the Mistake Book. */
+  mistakeThreshold: number;
 }
 
 const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
 const ORDERS: OrderMode[] = ['weak-first', 'shuffle', 'deck-order'];
-const MODES: StudyMode[] = ['practice', 'review'];
 const CARD_TYPES: CardKind[] = ['word', 'sentence'];
 const DIFFICULTIES: Difficulty[] = ['normal', 'expert', 'master'];
 
@@ -101,6 +102,22 @@ export function saveMapping(key: string, mapping: FieldMapping): void {
   }
 }
 
+/** A non-negative whole number; 0 means Max. Invalid values fall back. */
+export function normalizeCount(value: unknown, fallback = 10): number {
+  const count = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(count) || !Number.isInteger(count) || count < 0) return fallback;
+  return count;
+}
+
+function normalizeThreshold(value: unknown): number {
+  const threshold = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(threshold)) return MISTAKE_THRESHOLD_LIMITS.default;
+  return Math.min(
+    MISTAKE_THRESHOLD_LIMITS.max,
+    Math.max(MISTAKE_THRESHOLD_LIMITS.min, Math.round(threshold)),
+  );
+}
+
 export function loadPrefs(): Partial<SavedPrefs> {
   const parsed = readJson<Record<string, unknown>>(PREFS_KEY, {});
   if (!parsed || typeof parsed !== 'object') return {};
@@ -109,15 +126,13 @@ export function loadPrefs(): Partial<SavedPrefs> {
   if (typeof parsed.deckName === 'string') prefs.deckName = parsed.deckName;
   if (SOURCES.includes(parsed.source as CardSource)) prefs.source = parsed.source as CardSource;
   if (ORDERS.includes(parsed.order as OrderMode)) prefs.order = parsed.order as OrderMode;
-  if (typeof parsed.count === 'number' && Number.isFinite(parsed.count)) prefs.count = parsed.count;
-  if (MODES.includes(parsed.mode as StudyMode)) prefs.mode = parsed.mode as StudyMode;
+  if (typeof parsed.count === 'number' && Number.isFinite(parsed.count) && Number.isInteger(parsed.count) && parsed.count >= 0) {
+    prefs.count = parsed.count;
+  }
   if (CARD_TYPES.includes(parsed.cardType as CardKind)) prefs.cardType = parsed.cardType as CardKind;
   if (DIFFICULTIES.includes(parsed.difficulty as Difficulty)) prefs.difficulty = parsed.difficulty as Difficulty;
-  const delay = Number(parsed.retryDelayMin);
-  prefs.retryDelayMin =
-    Number.isInteger(delay) && delay >= RETRY_DELAY_LIMITS.min && delay <= RETRY_DELAY_LIMITS.max
-      ? delay
-      : RETRY_DELAY_LIMITS.default;
+  // Legacy keys (mode, retryDelayMin) are ignored on purpose.
+  prefs.mistakeThreshold = normalizeThreshold(parsed.mistakeThreshold);
   return prefs;
 }
 
@@ -131,10 +146,9 @@ const DEFAULT_PREFS: SavedPrefs = {
   source: 'due-today',
   order: 'weak-first',
   count: 10,
-  mode: 'review',
   cardType: 'word',
   difficulty: 'normal',
-  retryDelayMin: RETRY_DELAY_LIMITS.default,
+  mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default,
 };
 
 /** All preferences with defaults filled in for first-time users. */
@@ -146,17 +160,41 @@ export function loadFullPrefs(): SavedPrefs {
     source: saved.source ?? DEFAULT_PREFS.source,
     order: saved.order ?? DEFAULT_PREFS.order,
     count: saved.count ?? DEFAULT_PREFS.count,
-    mode: saved.mode ?? DEFAULT_PREFS.mode,
     cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
     difficulty: saved.difficulty ?? DEFAULT_PREFS.difficulty,
-    retryDelayMin: saved.retryDelayMin ?? DEFAULT_PREFS.retryDelayMin,
+    mistakeThreshold: saved.mistakeThreshold ?? DEFAULT_PREFS.mistakeThreshold,
   };
+}
+
+const prefsListeners = new Set<(prefs: SavedPrefs) => void>();
+
+/** Fired after updatePrefs saves, so live views can react without a re-render. */
+export function onPrefsChange(listener: (prefs: SavedPrefs) => void): () => void {
+  prefsListeners.add(listener);
+  return () => prefsListeners.delete(listener);
+}
+
+function notifyPrefs(prefs: SavedPrefs): void {
+  prefsListeners.forEach((listener) => {
+    try {
+      listener({ ...prefs });
+    } catch (error) {
+      console.error('Prefs listener failed', error);
+    }
+  });
 }
 
 /** Merge a partial change into stored preferences and return the full result. */
 export function updatePrefs(patch: Partial<SavedPrefs>): SavedPrefs {
-  const next = { ...loadFullPrefs(), ...patch };
+  const current = loadFullPrefs();
+  const next: SavedPrefs = {
+    ...current,
+    ...patch,
+    count: normalizeCount(patch.count ?? current.count, current.count),
+    mistakeThreshold: normalizeThreshold(patch.mistakeThreshold ?? current.mistakeThreshold),
+  };
   savePrefs(next);
+  notifyPrefs(next);
   return next;
 }
 
@@ -252,7 +290,7 @@ export function onProfileChange(listener: (state: ProfilesState) => void): () =>
 }
 
 /** Storage key for one profile's data. Guest keeps the original `kotoba-lab.<kind>.v1` keys. */
-export function profileStorageKey(kind: 'daily' | 'stats' | 'archived', profileId: string = activeProfileId()): string {
+export function profileStorageKey(kind: 'daily' | 'stats', profileId: string = activeProfileId()): string {
   if (profileId === GUEST_ID) return `kotoba-lab.${kind}.v1`;
   return `kotoba-lab.${profileId}.${kind}.v1`;
 }

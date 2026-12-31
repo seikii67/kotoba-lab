@@ -1,22 +1,4 @@
-import type { CardOutcome, Ease, FirstTry, StatRecord, StudyCard } from '../types';
-
-export interface EaseMeta {
-  label: string;
-  arrow: string;
-  key: string;
-  direction: 'left' | 'down' | 'right' | 'up';
-  tone: 'again' | 'hard' | 'good' | 'easy';
-  hint: string;
-}
-
-export const EASE_META: Record<Ease, EaseMeta> = {
-  1: { label: 'Again', arrow: '←', key: '1', direction: 'left', tone: 'again', hint: 'Forgot it' },
-  2: { label: 'Hard', arrow: '↓', key: '2', direction: 'down', tone: 'hard', hint: 'Shaky' },
-  3: { label: 'Good', arrow: '→', key: '3', direction: 'right', tone: 'good', hint: 'Got it' },
-  4: { label: 'Easy', arrow: '↑', key: '4', direction: 'up', tone: 'easy', hint: 'Effortless' },
-};
-
-export const GRADE_ORDER: Ease[] = [1, 2, 3, 4];
+import type { Difficulty, FirstTry, StatRecord, StudyCard } from '../types';
 
 export function localDateKey(timestamp: number): string {
   const date = new Date(timestamp);
@@ -42,6 +24,7 @@ function blankStat(card: StudyCard, now: number): StatRecord {
     currentCleanStreak: 0,
     lastCleanDates: [],
     audio: [...(card.audio ?? [])],
+    kind: card.kind ?? 'word',
     lastResult: null,
     lastAttemptAt: null,
     lastMissAt: null,
@@ -53,11 +36,14 @@ export interface AttemptInput {
   firstTry: FirstTry;
   elapsedMs: number;
   now: number;
+  /** How many misses a wrong attempt adds. Defaults to 1. */
+  missWeight?: number;
 }
 
 /**
- * Fold one first-attempt result into a card's local history.
- * Typos are recorded separately and do not break or build the clean streak.
+ * Fold one attempt result into a card's local history.
+ * A miss adds its weight to the cumulative miss count and resets the clean streak;
+ * a correct clear builds the streak. Cumulative misses never go down.
  */
 export function applyAttempt(existing: StatRecord | undefined, card: StudyCard, input: AttemptInput): StatRecord {
   const base: StatRecord = existing ? { ...existing } : blankStat(card, input.now);
@@ -89,7 +75,8 @@ export function applyAttempt(existing: StatRecord | undefined, card: StudyCard, 
     next.lastCleanDates = dates;
     next.lastResult = 'pass';
   } else {
-    next.misses = base.misses + 1;
+    const weight = Math.max(1, Math.round(input.missWeight ?? 1));
+    next.misses = base.misses + weight;
     next.currentCleanStreak = 0;
     next.lastCleanDates = [];
     next.lastMissAt = input.now;
@@ -99,7 +86,7 @@ export function applyAttempt(existing: StatRecord | undefined, card: StudyCard, 
   return next;
 }
 
-/** Result of the latest graded first attempt; typos don't change it. */
+/** Result of the latest graded attempt. */
 export function lastAttemptVerdict(stat: StatRecord): AttemptVerdict | null {
   if (stat.lastResult === 'pass' || stat.lastResult === 'fail') return stat.lastResult;
   // Records saved before lastResult existed: infer from the timestamps.
@@ -108,18 +95,13 @@ export function lastAttemptVerdict(stat: StatRecord): AttemptVerdict | null {
   return 'pass';
 }
 
-/** Mistake-book shortcut: passed words become Good, failed words Again. */
-export function verdictEase(verdict: AttemptVerdict): Ease {
-  return verdict === 'pass' ? 3 : 1;
-}
-
 /** Word vs sentence, falling back to punctuation/length for rows saved before `kind` existed. */
 export function statKind(stat: Pick<StatRecord, 'kind' | 'prompt' | 'reading'>): 'word' | 'sentence' {
   if (stat.kind === 'sentence' || stat.kind === 'word') return stat.kind;
   return /[。！？!?]/.test(stat.prompt) || stat.reading.length > 10 ? 'sentence' : 'word';
 }
 
-/** Steady = three clean first tries in a row, spread across at least two days. */
+/** Steady = three clean clears in a row, spread across at least two days. */
 export function isSteady(stat: StatRecord): boolean {
   return stat.currentCleanStreak >= 3 && new Set(stat.lastCleanDates).size >= 2;
 }
@@ -136,25 +118,17 @@ export function weaknessScore(stat: StatRecord, now: number): number {
   return Math.max(0.01, missRate * 80 + Math.min(stat.misses, 5) * 4 + recentBoost - stat.currentCleanStreak * 9);
 }
 
-export function recallThresholdMs(readingLength: number): number {
-  return Math.max(3000, readingLength * 750);
+/** Cumulative misses at or above the threshold put a card in the Mistake Book. */
+export function isMistake(stat: Pick<StatRecord, 'misses'>, threshold: number): boolean {
+  return stat.misses >= Math.max(1, Math.round(threshold));
 }
 
 /**
- * Suggested Anki grade, based only on the untouched first attempt.
- * Easy is never suggested automatically.
+ * How many misses one wrong key adds:
+ * Normal 1, Expert 2, Master the whole threshold (one wrong key = instant Mistake Book).
  */
-export function suggestEase(outcome: Pick<CardOutcome, 'firstTry' | 'elapsedMs' | 'card'>): Ease {
-  if (outcome.firstTry === 'typo') return 3;
-  if (outcome.firstTry === 'miss') return 1;
-  const limit = recallThresholdMs(outcome.card.accepted[0]?.length ?? 4);
-  return outcome.elapsedMs > limit ? 2 : 3;
-}
-
-export function suggestEaseReason(outcome: Pick<CardOutcome, 'firstTry' | 'elapsedMs' | 'card'>): string {
-  if (outcome.firstTry === 'typo') return 'You marked it as a typo';
-  if (outcome.firstTry === 'miss') return 'Missed on the first try';
-  const limit = recallThresholdMs(outcome.card.accepted[0]?.length ?? 4);
-  if (outcome.elapsedMs > limit) return 'Correct, but slow';
-  return 'Clean first try';
+export function missWeightFor(difficulty: Difficulty, threshold: number): number {
+  if (difficulty === 'expert') return 2;
+  if (difficulty === 'master') return Math.max(1, Math.round(threshold));
+  return 1;
 }

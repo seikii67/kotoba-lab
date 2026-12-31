@@ -1,6 +1,7 @@
-import type { CardKind, CardSource, Difficulty, OrderMode, StudyMode } from '../types';
+import type { CardKind, CardSource, Difficulty, OrderMode } from '../types';
 import {
-  RETRY_DELAY_LIMITS,
+  COUNT_CHOICES,
+  MISTAKE_THRESHOLD_LIMITS,
   getProfilesState,
   loadFullPrefs,
   switchProfile,
@@ -49,7 +50,6 @@ const GROUP_ORDER = [
   'Card type',
   'Pool',
   'Order',
-  'Mode',
   'Count',
   'Font',
   'Sound',
@@ -60,9 +60,9 @@ const GROUP_ORDER = [
 ];
 
 const DIFFICULTY_OPTIONS: { value: Difficulty; label: string; hint: string }[] = [
-  { value: 'normal', label: 'Normal', hint: 'Wrong keys stay red and editable' },
-  { value: 'expert', label: 'Expert', hint: 'A wrong key clears what you typed' },
-  { value: 'master', label: 'Master', hint: 'One wrong key fails the card' },
+  { value: 'normal', label: 'Normal', hint: 'Normal 1 miss per wrong key' },
+  { value: 'expert', label: 'Expert', hint: 'Expert 2 misses per wrong key' },
+  { value: 'master', label: 'Master', hint: 'Master threshold = instant Mistake Book' },
 ];
 
 function flatOptions(groups: OptionGroup[]): FlatOption[] {
@@ -133,11 +133,11 @@ export function initPalette(options: PaletteOptions): void {
     const profiles = getProfilesState();
 
     const pages: Command[] = [
-      { id: 'page-type', group: 'Pages', label: 'Type', hint: 'Start a session', keywords: 'home study start', run: () => go('type') },
+      { id: 'page-type', group: 'Pages', label: 'Type', hint: 'Live typing board', keywords: 'home study start board', run: () => go('type') },
       { id: 'page-anki', group: 'Pages', label: 'Anki deck & fields', hint: 'Decks and mapping', keywords: 'deck connect collection mapping', run: () => go('anki') },
-      { id: 'page-mistakes', group: 'Pages', label: 'Mistake book', hint: 'Words to revisit', keywords: 'review errors wrong', run: () => go('mistakes') },
+      { id: 'page-mistakes', group: 'Pages', label: 'Mistake book', hint: `Words at ${prefs.mistakeThreshold}+ misses`, keywords: 'review errors wrong threshold', run: () => go('mistakes') },
       { id: 'page-progress', group: 'Pages', label: 'Progress', hint: 'Heatmap and history', keywords: 'stats streak heatmap history', run: () => go('progress') },
-      { id: 'page-config', group: 'Pages', label: 'Config', hint: 'Text and timing', keywords: 'settings options appearance', run: () => go('config') },
+      { id: 'page-config', group: 'Pages', label: 'Config', hint: 'Text, theme and threshold', keywords: 'settings options appearance threshold', run: () => go('config') },
     ];
 
     const themes: Command[] = flatOptions(THEME_GROUPS).map((option) => ({
@@ -219,35 +219,33 @@ export function initPalette(options: PaletteOptions): void {
       },
     }));
 
-    const modes: { value: StudyMode; label: string; hint: string }[] = [
-      { value: 'practice', label: 'Practice', hint: 'Nothing is sent to Anki' },
-      { value: 'review', label: 'Review', hint: 'Confirm once to send Good to Anki' },
+    const countChoices = COUNT_CHOICES as readonly number[];
+    const countCommands: Command[] = [
+      ...countChoices.map((value) => ({
+        id: `count-${value}`,
+        group: 'Count',
+        label: `${value} cards`,
+        hint: 'How many cards to load',
+        keywords: 'how many cards count size session',
+        active: prefs.count === value,
+        run: () => {
+          updatePrefs({ count: value });
+          refresh();
+        },
+      })),
+      {
+        id: 'count-max',
+        group: 'Count',
+        label: 'Max (all cards)',
+        hint: 'Load the whole selected pool',
+        keywords: 'how many cards count size max all whole pool',
+        active: prefs.count === 0,
+        run: () => {
+          updatePrefs({ count: 0 });
+          refresh();
+        },
+      },
     ];
-    const modeCommands: Command[] = modes.map((option) => ({
-      id: `mode-${option.value}`,
-      group: 'Mode',
-      label: option.label,
-      hint: option.hint,
-      keywords: 'study mode practice review anki',
-      active: prefs.mode === option.value,
-      run: () => {
-        updatePrefs({ mode: option.value });
-        refresh();
-      },
-    }));
-
-    const countCommands: Command[] = [10, 25, 50, 100].map((value) => ({
-      id: `count-${value}`,
-      group: 'Count',
-      label: `${value} cards`,
-      hint: 'Session size',
-      keywords: 'how many cards count size',
-      active: prefs.count === value,
-      run: () => {
-        updatePrefs({ count: value });
-        refresh();
-      },
-    }));
 
     const fontCommands: Command[] = flatOptions(FONT_GROUPS).map((option) => ({
       id: `font-${option.value}`,
@@ -368,13 +366,13 @@ export function initPalette(options: PaletteOptions): void {
         },
       },
       {
-        id: 'reset-retry',
+        id: 'reset-threshold',
         group: 'Reset',
-        label: `Reset retry delay (${RETRY_DELAY_LIMITS.default} min)`,
-        hint: 'Timing',
-        keywords: 'restore default retry delay timing',
+        label: `Reset Mistake Book threshold (${MISTAKE_THRESHOLD_LIMITS.default} misses)`,
+        hint: 'Mistake Book threshold',
+        keywords: 'restore default threshold mistakes mistake book',
         run: () => {
-          updatePrefs({ retryDelayMin: RETRY_DELAY_LIMITS.default });
+          updatePrefs({ mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default });
           refresh();
         },
       },
@@ -382,11 +380,11 @@ export function initPalette(options: PaletteOptions): void {
         id: 'reset-all',
         group: 'Reset',
         label: 'Reset all settings to defaults',
-        hint: 'Appearance and timing',
+        hint: 'Appearance and Mistake Book threshold',
         keywords: 'restore default everything config',
         run: () => {
           resetAppearance();
-          updatePrefs({ retryDelayMin: RETRY_DELAY_LIMITS.default });
+          updatePrefs({ mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default });
           refresh();
         },
       },
@@ -426,7 +424,6 @@ export function initPalette(options: PaletteOptions): void {
       ...cardTypeCommands,
       ...poolCommands,
       ...orderCommands,
-      ...modeCommands,
       ...countCommands,
       ...fontCommands,
       ...soundCommands,
@@ -578,7 +575,6 @@ export function initPalette(options: PaletteOptions): void {
     'keydown',
     (event) => {
       if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey) return;
-      if (document.body.classList.contains('typing-focus')) return;
       const profileModal = document.getElementById('profile-modal');
       if (profileModal && !profileModal.hidden) return;
       event.preventDefault();

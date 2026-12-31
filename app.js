@@ -1,4 +1,1056 @@
 (function() {
+	// _fork-build/src/lib/storage.ts
+	const MAPPINGS_KEY = "kotoba-lab.mappings.v1";
+	const PREFS_KEY = "kotoba-lab.prefs.v1";
+	const PROFILES_KEY = "kotoba-lab.profiles.v1";
+	/** Cumulative misses before a word enters the Mistake Book. */
+	const MISTAKE_THRESHOLD_LIMITS = {
+		min: 1,
+		max: 10,
+		step: 1,
+		default: 3
+	};
+	/** Chips offered for "How many"; 0 is Max (every card in the pool). */
+	const COUNT_CHOICES = [
+		10,
+		25,
+		50,
+		100
+	];
+	const GUEST_ID = "guest";
+	const GUEST_NAME = "Guest";
+	const SOURCES$2 = [
+		"whole",
+		"due-today",
+		"due-tomorrow"
+	];
+	const ORDERS$1 = [
+		"weak-first",
+		"shuffle",
+		"deck-order"
+	];
+	const CARD_TYPES$2 = ["word", "sentence"];
+	const DIFFICULTIES$1 = [
+		"normal",
+		"expert",
+		"master"
+	];
+	function storageAvailable() {
+		return typeof localStorage !== "undefined";
+	}
+	function readJson(key, fallback) {
+		if (!storageAvailable()) return fallback;
+		try {
+			const raw = localStorage.getItem(key);
+			if (raw === null) return fallback;
+			return JSON.parse(raw);
+		} catch {
+			return fallback;
+		}
+	}
+	function writeJson(key, value) {
+		if (!storageAvailable()) return;
+		try {
+			localStorage.setItem(key, JSON.stringify(value));
+		} catch {}
+	}
+	function isMapping(value) {
+		if (!value || typeof value !== "object") return false;
+		const entry = value;
+		if (typeof entry.expression !== "string" || typeof entry.reading !== "string" || typeof entry.meaning !== "string") return false;
+		for (const optional of [
+			"sentence",
+			"sentenceReading",
+			"sentenceMeaning",
+			"sentenceTarget"
+		]) if (entry[optional] !== void 0 && typeof entry[optional] !== "string") return false;
+		return true;
+	}
+	function loadSavedMappings() {
+		const parsed = readJson(MAPPINGS_KEY, {});
+		if (!parsed || typeof parsed !== "object") return {};
+		const result = {};
+		for (const [key, value] of Object.entries(parsed)) if (isMapping(value)) result[key] = value;
+		return result;
+	}
+	function saveMapping(key, mapping) {
+		if (!storageAvailable()) return;
+		try {
+			const all = loadSavedMappings();
+			all[key] = mapping;
+			localStorage.setItem(MAPPINGS_KEY, JSON.stringify(all));
+		} catch {}
+	}
+	/** A non-negative whole number; 0 means Max. Invalid values fall back. */
+	function normalizeCount(value, fallback = 10) {
+		const count = typeof value === "number" ? value : Number(value);
+		if (!Number.isFinite(count) || !Number.isInteger(count) || count < 0) return fallback;
+		return count;
+	}
+	function normalizeThreshold(value) {
+		const threshold = typeof value === "number" ? value : Number(value);
+		if (!Number.isFinite(threshold)) return MISTAKE_THRESHOLD_LIMITS.default;
+		return Math.min(MISTAKE_THRESHOLD_LIMITS.max, Math.max(MISTAKE_THRESHOLD_LIMITS.min, Math.round(threshold)));
+	}
+	function loadPrefs() {
+		const parsed = readJson(PREFS_KEY, {});
+		if (!parsed || typeof parsed !== "object") return {};
+		const prefs = {};
+		if (parsed.backend === "anki" || parsed.backend === "mock") prefs.backend = parsed.backend;
+		if (typeof parsed.deckName === "string") prefs.deckName = parsed.deckName;
+		if (SOURCES$2.includes(parsed.source)) prefs.source = parsed.source;
+		if (ORDERS$1.includes(parsed.order)) prefs.order = parsed.order;
+		if (typeof parsed.count === "number" && Number.isFinite(parsed.count) && Number.isInteger(parsed.count) && parsed.count >= 0) prefs.count = parsed.count;
+		if (CARD_TYPES$2.includes(parsed.cardType)) prefs.cardType = parsed.cardType;
+		if (DIFFICULTIES$1.includes(parsed.difficulty)) prefs.difficulty = parsed.difficulty;
+		prefs.mistakeThreshold = normalizeThreshold(parsed.mistakeThreshold);
+		return prefs;
+	}
+	function savePrefs(prefs) {
+		writeJson(PREFS_KEY, prefs);
+	}
+	const DEFAULT_PREFS = {
+		backend: "anki",
+		deckName: "",
+		source: "due-today",
+		order: "weak-first",
+		count: 10,
+		cardType: "word",
+		difficulty: "normal",
+		mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default
+	};
+	/** All preferences with defaults filled in for first-time users. */
+	function loadFullPrefs() {
+		const saved = loadPrefs();
+		return {
+			backend: saved.backend ?? DEFAULT_PREFS.backend,
+			deckName: saved.deckName ?? DEFAULT_PREFS.deckName,
+			source: saved.source ?? DEFAULT_PREFS.source,
+			order: saved.order ?? DEFAULT_PREFS.order,
+			count: saved.count ?? DEFAULT_PREFS.count,
+			cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
+			difficulty: saved.difficulty ?? DEFAULT_PREFS.difficulty,
+			mistakeThreshold: saved.mistakeThreshold ?? DEFAULT_PREFS.mistakeThreshold
+		};
+	}
+	const prefsListeners = /* @__PURE__ */ new Set();
+	/** Fired after updatePrefs saves, so live views can react without a re-render. */
+	function onPrefsChange(listener) {
+		prefsListeners.add(listener);
+		return () => prefsListeners.delete(listener);
+	}
+	function notifyPrefs(prefs) {
+		prefsListeners.forEach((listener) => {
+			try {
+				listener({ ...prefs });
+			} catch (error) {
+				console.error("Prefs listener failed", error);
+			}
+		});
+	}
+	/** Merge a partial change into stored preferences and return the full result. */
+	function updatePrefs(patch) {
+		const current = loadFullPrefs();
+		const next = {
+			...current,
+			...patch,
+			count: normalizeCount(patch.count ?? current.count, current.count),
+			mistakeThreshold: normalizeThreshold(patch.mistakeThreshold ?? current.mistakeThreshold)
+		};
+		savePrefs(next);
+		notifyPrefs(next);
+		return next;
+	}
+	const GUEST_PROFILE = {
+		id: GUEST_ID,
+		name: GUEST_NAME,
+		createdAt: 0
+	};
+	let profilesState = null;
+	const profileListeners = /* @__PURE__ */ new Set();
+	function isProfile(value) {
+		if (!value || typeof value !== "object") return false;
+		const entry = value;
+		if (typeof entry.id !== "string" || !entry.id || entry.id === "guest") return false;
+		if (typeof entry.name !== "string" || !entry.name.trim()) return false;
+		if (entry.id.includes("/") || entry.id.includes(".")) return false;
+		return true;
+	}
+	function sanitizeProfileName(raw) {
+		return String(raw || "").replace(/\s+/g, " ").trim().slice(0, 32);
+	}
+	function loadProfilesState() {
+		if (profilesState) return profilesState;
+		const parsed = readJson(PROFILES_KEY, null);
+		const profiles = [];
+		let activeId = GUEST_ID;
+		if (parsed && typeof parsed === "object") {
+			const record = parsed;
+			if (Array.isArray(record.profiles)) {
+				for (const item of record.profiles) if (isProfile(item)) profiles.push({
+					id: item.id,
+					name: sanitizeProfileName(item.name),
+					createdAt: Number(item.createdAt) || Date.now()
+				});
+			}
+			if (typeof record.activeId === "string") activeId = record.activeId;
+		}
+		const all = [GUEST_PROFILE, ...profiles];
+		if (!all.some((profile) => profile.id === activeId)) activeId = GUEST_ID;
+		profilesState = {
+			activeId,
+			profiles: all
+		};
+		return profilesState;
+	}
+	function persistProfiles() {
+		if (!profilesState) return;
+		writeJson(PROFILES_KEY, profilesState);
+	}
+	function notifyProfileChange() {
+		const snapshot = getProfilesState();
+		profileListeners.forEach((listener) => {
+			try {
+				listener(snapshot);
+			} catch (error) {
+				console.error("Profile listener failed", error);
+			}
+		});
+	}
+	function getProfilesState() {
+		const state = loadProfilesState();
+		return {
+			activeId: state.activeId,
+			profiles: state.profiles.map((profile) => ({ ...profile }))
+		};
+	}
+	function getActiveProfile() {
+		const state = loadProfilesState();
+		return { ...state.profiles.find((profile) => profile.id === state.activeId) ?? GUEST_PROFILE };
+	}
+	function activeProfileId() {
+		return loadProfilesState().activeId;
+	}
+	function onProfileChange(listener) {
+		profileListeners.add(listener);
+		return () => profileListeners.delete(listener);
+	}
+	/** Storage key for one profile's data. Guest keeps the original `kotoba-lab.<kind>.v1` keys. */
+	function profileStorageKey(kind, profileId = activeProfileId()) {
+		if (profileId === "guest") return `kotoba-lab.${kind}.v1`;
+		return `kotoba-lab.${profileId}.${kind}.v1`;
+	}
+	function newProfileId() {
+		return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+	}
+	/** Sign in by name: switches to the matching profile or creates a new one. */
+	function signInProfile(rawName) {
+		const name = sanitizeProfileName(rawName);
+		if (!name) throw new Error("Enter a name to sign in.");
+		const state = loadProfilesState();
+		const existing = state.profiles.find((profile) => profile.id !== "guest" && profile.name.toLowerCase() === name.toLowerCase());
+		if (existing) {
+			const changed = state.activeId !== existing.id;
+			state.activeId = existing.id;
+			persistProfiles();
+			if (changed) notifyProfileChange();
+			return {
+				profile: { ...existing },
+				created: false
+			};
+		}
+		const profile = {
+			id: newProfileId(),
+			name,
+			createdAt: Date.now()
+		};
+		state.profiles.push(profile);
+		state.activeId = profile.id;
+		persistProfiles();
+		notifyProfileChange();
+		return {
+			profile: { ...profile },
+			created: true
+		};
+	}
+	function switchProfile(profileId) {
+		const state = loadProfilesState();
+		if (!state.profiles.some((profile) => profile.id === profileId)) return false;
+		if (state.activeId === profileId) return true;
+		state.activeId = profileId;
+		persistProfiles();
+		notifyProfileChange();
+		return true;
+	}
+	function loadDailyLog() {
+		const parsed = readJson(profileStorageKey("daily"), []);
+		if (!Array.isArray(parsed)) return [];
+		const rows = [];
+		for (const item of parsed) {
+			if (!item || typeof item !== "object") continue;
+			const row = item;
+			if (typeof row.at !== "number") continue;
+			rows.push({
+				at: row.at,
+				deckName: typeof row.deckName === "string" ? row.deckName : "",
+				total: Number(row.total) || 0,
+				clean: Number(row.clean) || 0,
+				misses: Number(row.misses) || 0,
+				typos: Number(row.typos) || 0,
+				avgCleanMs: Number(row.avgCleanMs) || 0
+			});
+		}
+		return rows.sort((a, b) => a.at - b.at);
+	}
+	function appendDailyLog(entry) {
+		const cutoff = entry.at - 31968e6;
+		const next = [...loadDailyLog().filter((row) => row.at >= cutoff), entry];
+		writeJson(profileStorageKey("daily"), next);
+		return next;
+	}
+	// _fork-build/src/fork/helpers.ts
+	function esc(value) {
+		return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+	}
+	function errorMessage(cause, fallback) {
+		return cause instanceof Error && cause.message ? cause.message : fallback;
+	}
+	function clamp(value, min, max) {
+		return Math.min(max, Math.max(min, value));
+	}
+	const ICON_PATHS = {
+		arrowRight: "<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>",
+		bookOpen: "<path d=\"M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z\"/><path d=\"M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z\"/>",
+		loader: "<path d=\"M21 12a9 9 0 1 1-6.219-8.56\"/>",
+		refresh: "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>",
+		sliders: "<line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\"/><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\"/><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\"/><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\"/><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\"/><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\"/><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\"/><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\"/><line x1=\"16\" y1=\"18\" x2=\"16\" y2=\"22\"/>",
+		keyboard: "<rect x=\"1.5\" y=\"5\" width=\"21\" height=\"14\" rx=\"2.5\"/><line x1=\"5.5\" y1=\"9\" x2=\"5.5\" y2=\"9\"/><line x1=\"9\" y1=\"9\" x2=\"9\" y2=\"9\"/><line x1=\"12.5\" y1=\"9\" x2=\"12.5\" y2=\"9\"/><line x1=\"16\" y1=\"9\" x2=\"16\" y2=\"9\"/><line x1=\"19\" y1=\"9\" x2=\"19\" y2=\"9\"/><line x1=\"5.5\" y1=\"12.5\" x2=\"5.5\" y2=\"12.5\"/><line x1=\"9\" y1=\"12.5\" x2=\"9\" y2=\"12.5\"/><line x1=\"12.5\" y1=\"12.5\" x2=\"12.5\" y2=\"12.5\"/><line x1=\"16\" y1=\"12.5\" x2=\"16\" y2=\"12.5\"/><line x1=\"19\" y1=\"12.5\" x2=\"19\" y2=\"12.5\"/><line x1=\"7.5\" y1=\"15.8\" x2=\"16.5\" y2=\"15.8\"/>",
+		layers: "<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z\"/><path d=\"m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65\"/><path d=\"m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65\"/>",
+		archive: "<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>",
+		check: "<path d=\"M20 6 9 17l-5-5\"/>",
+		chevronDown: "<path d=\"m6 9 6 6 6-6\"/>",
+		externalLink: "<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>",
+		play: "<polygon points=\"6 3 20 12 6 21 6 3\"/>",
+		search: "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>",
+		send: "<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/>",
+		rotateCcw: "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>",
+		volume: "<polygon points=\"11 5 6 9 2 9 2 15 6 15 11 19 11 5\"/><path d=\"M15.54 8.46a5 5 0 0 1 0 7.07\"/><path d=\"M19.07 4.93a10 10 0 0 1 0 14.14\"/>",
+		volumeOff: "<path d=\"M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z\"/><line x1=\"22\" x2=\"16\" y1=\"9\" y2=\"15\"/><line x1=\"16\" x2=\"22\" y1=\"9\" y2=\"15\"/>",
+		x: "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"
+	};
+	function icon(name, size = 16, extraClass = "") {
+		return `<svg class="kl-icon${extraClass ? ` ${extraClass}` : ""}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name]}</svg>`;
+	}
+	function spinner(size = 14) {
+		return icon("loader", size, "animate-spin");
+	}
+	function byId(root, id) {
+		const element = root.querySelector(`#${id}`);
+		if (!element) throw new Error(`Missing element #${id}`);
+		return element;
+	}
+	/** render an HTML string into root and return root */
+	function setHTML(root, html) {
+		root.innerHTML = html;
+	}
+	// _fork-build/src/fork/appearance.ts
+	const THEME_IDS = [
+		"dark-slate",
+		"void",
+		"carbon",
+		"cyberpunk",
+		"serika",
+		"dracula",
+		"nord",
+		"tokyo-night",
+		"gruvbox",
+		"rose-pine",
+		"monokai",
+		"one-dark",
+		"everforest",
+		"manga-print",
+		"solarized-light",
+		"github-light"
+	];
+	const FONT_IDS = [
+		"font-modern",
+		"font-noto",
+		"font-serif",
+		"font-hina",
+		"font-brush",
+		"font-yomogi",
+		"font-hachi",
+		"font-mochiy",
+		"font-rounded",
+		"font-pixel",
+		"font-carved",
+		"font-bomb",
+		"font-zoo"
+	];
+	const SOUND_IDS = [
+		"click",
+		"thock",
+		"typewriter",
+		"pop",
+		"beep",
+		"osu",
+		"hitmarker",
+		"sine",
+		"triangle",
+		"square",
+		"sawtooth",
+		"pentatonic",
+		"wholetone"
+	];
+	const THEME_GROUPS = [{
+		label: "Dark Themes",
+		options: [
+			{
+				value: "dark-slate",
+				label: "Dark Slate (Default)"
+			},
+			{
+				value: "void",
+				label: "Void (True Black / OLED)"
+			},
+			{
+				value: "carbon",
+				label: "Carbon (High Contrast)"
+			},
+			{
+				value: "cyberpunk",
+				label: "Cyberpunk Neon"
+			},
+			{
+				value: "serika",
+				label: "Serika Dark"
+			},
+			{
+				value: "dracula",
+				label: "Dracula"
+			},
+			{
+				value: "nord",
+				label: "Nord"
+			},
+			{
+				value: "tokyo-night",
+				label: "Tokyo Night"
+			},
+			{
+				value: "gruvbox",
+				label: "Gruvbox Dark"
+			},
+			{
+				value: "rose-pine",
+				label: "Rosé Pine"
+			},
+			{
+				value: "monokai",
+				label: "Monokai Pro"
+			},
+			{
+				value: "one-dark",
+				label: "One Dark"
+			},
+			{
+				value: "everforest",
+				label: "Everforest"
+			}
+		]
+	}, {
+		label: "Light Themes",
+		options: [
+			{
+				value: "manga-print",
+				label: "Manga Print (Faded)"
+			},
+			{
+				value: "solarized-light",
+				label: "Solarized Light"
+			},
+			{
+				value: "github-light",
+				label: "GitHub Light"
+			}
+		]
+	}];
+	const FONT_GROUPS = [
+		{
+			label: "Standard Styles",
+			options: [
+				{
+					value: "font-modern",
+					label: "Modern Gothic (Default)"
+				},
+				{
+					value: "font-noto",
+					label: "Noto Sans (Ultra Clean)"
+				},
+				{
+					value: "font-serif",
+					label: "Traditional Mincho (Kaisei)"
+				},
+				{
+					value: "font-hina",
+					label: "Delicate Mincho (Hina)"
+				}
+			]
+		},
+		{
+			label: "Handwriting & Pop",
+			options: [
+				{
+					value: "font-brush",
+					label: "Calligraphy Brush (Yuji)"
+				},
+				{
+					value: "font-yomogi",
+					label: "Thin Handwriting (Yomogi)"
+				},
+				{
+					value: "font-hachi",
+					label: "80s Gyaru Pop (Hachi Maru)"
+				},
+				{
+					value: "font-mochiy",
+					label: "Comic Pop Art (Mochiy)"
+				},
+				{
+					value: "font-rounded",
+					label: "Rounded Pop (Zen Maru)"
+				}
+			]
+		},
+		{
+			label: "Experimental & Retro",
+			options: [
+				{
+					value: "font-pixel",
+					label: "Retro 8-Bit (DotGothic)"
+				},
+				{
+					value: "font-carved",
+					label: "Wood Carved (Chokokutai)"
+				},
+				{
+					value: "font-bomb",
+					label: "Bubble Graffiti (Cherry Bomb)"
+				},
+				{
+					value: "font-zoo",
+					label: "Abstract Grill (Zen Tokyo Zoo)"
+				}
+			]
+		}
+	];
+	const SOUND_GROUPS = [
+		{
+			label: "Keyboards",
+			options: [
+				{
+					value: "click",
+					label: "Click"
+				},
+				{
+					value: "thock",
+					label: "Thock (Creams)"
+				},
+				{
+					value: "typewriter",
+					label: "Typewriter"
+				},
+				{
+					value: "pop",
+					label: "Pop"
+				}
+			]
+		},
+		{
+			label: "Game",
+			options: [
+				{
+					value: "beep",
+					label: "Beep"
+				},
+				{
+					value: "osu",
+					label: "Osu"
+				},
+				{
+					value: "hitmarker",
+					label: "Hitmarker"
+				}
+			]
+		},
+		{
+			label: "Tones",
+			options: [
+				{
+					value: "sine",
+					label: "Sine"
+				},
+				{
+					value: "triangle",
+					label: "Triangle"
+				},
+				{
+					value: "square",
+					label: "Square"
+				},
+				{
+					value: "sawtooth",
+					label: "Sawtooth"
+				}
+			]
+		},
+		{
+			label: "Melodic",
+			options: [{
+				value: "pentatonic",
+				label: "Pentatonic"
+			}, {
+				value: "wholetone",
+				label: "Whole Tone"
+			}]
+		}
+	];
+	const THEME_SHORT_NAMES = {
+		"dark-slate": "Dark Slate",
+		void: "Void",
+		carbon: "Carbon",
+		cyberpunk: "Cyberpunk",
+		serika: "Serika",
+		dracula: "Dracula",
+		nord: "Nord",
+		"tokyo-night": "Tokyo Night",
+		gruvbox: "Gruvbox",
+		"rose-pine": "Rosé Pine",
+		monokai: "Monokai",
+		"one-dark": "One Dark",
+		everforest: "Everforest",
+		"manga-print": "Manga Print",
+		"solarized-light": "Solarized Light",
+		"github-light": "GitHub Light"
+	};
+	/** Short display name for a theme id (footer, swatches, search). */
+	function themeName(id) {
+		return THEME_SHORT_NAMES[id] ?? id;
+	}
+	const SIZE_LIMITS = {
+		main: {
+			min: 1.2,
+			max: 4,
+			step: .1,
+			default: 2.2
+		},
+		sub: {
+			min: .6,
+			max: 2,
+			step: .05,
+			default: 1
+		},
+		meaning: {
+			min: .5,
+			max: 2,
+			step: .05,
+			default: .9
+		}
+	};
+	const ROW_LIMITS = {
+		min: 1,
+		max: 5,
+		default: 3
+	};
+	const WORDS_PER_ROW_AUTO = "auto";
+	const APPEARANCE_DEFAULTS = {
+		theme: "dark-slate",
+		font: "font-modern",
+		mainFontSize: SIZE_LIMITS.main.default,
+		subFontSize: SIZE_LIMITS.sub.default,
+		meaningFontSize: SIZE_LIMITS.meaning.default,
+		tightSpacing: false,
+		rowCount: ROW_LIMITS.default,
+		wordsPerRow: WORDS_PER_ROW_AUTO,
+		inputBoxHidden: false,
+		sound: "click",
+		soundOn: false
+	};
+	const KEYS = {
+		mainFontSize: "anki_type_main_font_size",
+		subFontSize: "anki_type_sub_font_size",
+		meaningFontSize: "anki_type_meaning_font_size",
+		tightSpacing: "anki_type_tight_spacing",
+		rowCount: "anki_type_row_count",
+		wordsPerRow: "anki_type_words_per_row",
+		inputBoxHidden: "anki_type_hide_box",
+		theme: "anki_type_theme",
+		font: "anki_type_font",
+		sound: "anki_type_sound",
+		soundOn: "anki_type_sound_on"
+	};
+	function readRaw(key) {
+		try {
+			return localStorage.getItem(key);
+		} catch {
+			return null;
+		}
+	}
+	function writeRaw(key, value) {
+		try {
+			localStorage.setItem(key, value);
+		} catch {}
+	}
+	function removeRaw(key) {
+		try {
+			localStorage.removeItem(key);
+		} catch {}
+	}
+	function readNumber(key, fallback, min, max) {
+		const raw = readRaw(key);
+		if (raw === null || raw === "") return fallback;
+		const parsed = Number(raw);
+		if (!Number.isFinite(parsed)) return fallback;
+		return clamp(parsed, min, max);
+	}
+	function readWordsPerRow() {
+		const raw = readRaw(KEYS.wordsPerRow);
+		if (!raw || raw === "auto") return WORDS_PER_ROW_AUTO;
+		const parsed = parseInt(raw, 10);
+		if (!Number.isFinite(parsed)) return WORDS_PER_ROW_AUTO;
+		return String(clamp(parsed, 1, 10));
+	}
+	function loadAppearance() {
+		const theme = readRaw(KEYS.theme);
+		const font = readRaw(KEYS.font);
+		const sound = readRaw(KEYS.sound);
+		const rowRaw = parseInt(readRaw(KEYS.rowCount) ?? "", 10);
+		return {
+			theme: theme && THEME_IDS.includes(theme) ? theme : APPEARANCE_DEFAULTS.theme,
+			font: font && FONT_IDS.includes(font) ? font : APPEARANCE_DEFAULTS.font,
+			mainFontSize: readNumber(KEYS.mainFontSize, SIZE_LIMITS.main.default, SIZE_LIMITS.main.min, SIZE_LIMITS.main.max),
+			subFontSize: readNumber(KEYS.subFontSize, SIZE_LIMITS.sub.default, SIZE_LIMITS.sub.min, SIZE_LIMITS.sub.max),
+			meaningFontSize: readNumber(KEYS.meaningFontSize, SIZE_LIMITS.meaning.default, SIZE_LIMITS.meaning.min, SIZE_LIMITS.meaning.max),
+			tightSpacing: readRaw(KEYS.tightSpacing) === "true",
+			rowCount: Number.isFinite(rowRaw) ? clamp(rowRaw, ROW_LIMITS.min, ROW_LIMITS.max) : ROW_LIMITS.default,
+			wordsPerRow: readWordsPerRow(),
+			inputBoxHidden: readRaw(KEYS.inputBoxHidden) === "true",
+			sound: sound && SOUND_IDS.includes(sound) ? sound : APPEARANCE_DEFAULTS.sound,
+			soundOn: readRaw(KEYS.soundOn) === "true"
+		};
+	}
+	let current = loadAppearance();
+	const listeners = /* @__PURE__ */ new Set();
+	function getAppearance() {
+		return { ...current };
+	}
+	function onAppearanceChange(listener) {
+		listeners.add(listener);
+		return () => listeners.delete(listener);
+	}
+	function notify() {
+		const snapshot = getAppearance();
+		listeners.forEach((listener) => {
+			try {
+				listener(snapshot);
+			} catch (error) {
+				console.error("Appearance listener failed", error);
+			}
+		});
+	}
+	/** Apply theme, spacing and font size variables to the document. */
+	function applyAppearance(settings = current) {
+		document.documentElement.setAttribute("data-theme", settings.theme);
+		document.body.classList.toggle("tight-spacing", settings.tightSpacing);
+		const root = document.documentElement.style;
+		root.setProperty("--kanji-font-size", `${settings.mainFontSize}rem`);
+		root.setProperty("--sub-font-size", `${settings.subFontSize}rem`);
+		root.setProperty("--meaning-font-size", `${settings.meaningFontSize}rem`);
+	}
+	function validateAppearance(next) {
+		return {
+			theme: THEME_IDS.includes(next.theme) ? next.theme : APPEARANCE_DEFAULTS.theme,
+			font: FONT_IDS.includes(next.font) ? next.font : APPEARANCE_DEFAULTS.font,
+			mainFontSize: clamp(next.mainFontSize, SIZE_LIMITS.main.min, SIZE_LIMITS.main.max),
+			subFontSize: clamp(next.subFontSize, SIZE_LIMITS.sub.min, SIZE_LIMITS.sub.max),
+			meaningFontSize: clamp(next.meaningFontSize, SIZE_LIMITS.meaning.min, SIZE_LIMITS.meaning.max),
+			tightSpacing: Boolean(next.tightSpacing),
+			rowCount: clamp(Math.round(next.rowCount), ROW_LIMITS.min, ROW_LIMITS.max),
+			wordsPerRow: next.wordsPerRow === "auto" || !next.wordsPerRow ? WORDS_PER_ROW_AUTO : String(clamp(parseInt(next.wordsPerRow, 10) || 1, 1, 10)),
+			inputBoxHidden: Boolean(next.inputBoxHidden),
+			sound: SOUND_IDS.includes(next.sound) ? next.sound : APPEARANCE_DEFAULTS.sound,
+			soundOn: Boolean(next.soundOn)
+		};
+	}
+	function persistAppearance(settings) {
+		writeRaw(KEYS.theme, settings.theme);
+		writeRaw(KEYS.font, settings.font);
+		writeRaw(KEYS.mainFontSize, String(settings.mainFontSize));
+		writeRaw(KEYS.subFontSize, String(settings.subFontSize));
+		writeRaw(KEYS.meaningFontSize, String(settings.meaningFontSize));
+		writeRaw(KEYS.tightSpacing, String(settings.tightSpacing));
+		writeRaw(KEYS.rowCount, String(settings.rowCount));
+		writeRaw(KEYS.wordsPerRow, settings.wordsPerRow);
+		writeRaw(KEYS.inputBoxHidden, String(settings.inputBoxHidden));
+		writeRaw(KEYS.sound, settings.sound);
+		writeRaw(KEYS.soundOn, String(settings.soundOn));
+	}
+	function updateAppearance(patch) {
+		const next = validateAppearance({
+			...current,
+			...patch
+		});
+		current = next;
+		persistAppearance(next);
+		applyAppearance(next);
+		notify();
+		return getAppearance();
+	}
+	function resetAppearance() {
+		Object.values(KEYS).forEach(removeRaw);
+		current = { ...APPEARANCE_DEFAULTS };
+		persistAppearance(current);
+		applyAppearance(current);
+		notify();
+		return getAppearance();
+	}
+	function formatRem(value, kind) {
+		if (kind === "main") return `${value.toFixed(1)}rem`;
+		return `${Number.isInteger(value) ? value.toFixed(1) : String(Number(value.toFixed(2)))}rem`;
+	}
+	function wordsPerRowLabel(value) {
+		return value === "auto" ? "fits" : value;
+	}
+	let audioCtx = null;
+	let soundBus = null;
+	let noiseBuffer = null;
+	let scaleStep = 0;
+	function ensureAudio() {
+		if (audioCtx) {
+			if (audioCtx.state === "suspended") audioCtx.resume();
+			return audioCtx;
+		}
+		const Ctor = window.AudioContext || window.webkitAudioContext;
+		if (!Ctor) return null;
+		audioCtx = new Ctor();
+		soundBus = audioCtx.createGain();
+		soundBus.gain.value = .55;
+		soundBus.connect(audioCtx.destination);
+		const frames = Math.floor(audioCtx.sampleRate * .3);
+		noiseBuffer = audioCtx.createBuffer(1, frames, audioCtx.sampleRate);
+		const channel = noiseBuffer.getChannelData(0);
+		for (let i = 0; i < frames; i += 1) channel[i] = Math.random() * 2 - 1;
+		return audioCtx;
+	}
+	function playTone({ type = "sine", freq = 440, glideTo = null, peak = .2, attack = .001, decay = .05, delay = 0 } = {}) {
+		if (!audioCtx || !soundBus) return;
+		const at = audioCtx.currentTime + delay;
+		const osc = audioCtx.createOscillator();
+		const gain = audioCtx.createGain();
+		osc.type = type;
+		osc.frequency.setValueAtTime(freq, at);
+		if (glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, at + decay);
+		gain.gain.setValueAtTime(1e-4, at);
+		gain.gain.exponentialRampToValueAtTime(peak, at + attack);
+		gain.gain.exponentialRampToValueAtTime(1e-4, at + attack + decay);
+		osc.connect(gain).connect(soundBus);
+		osc.start(at);
+		osc.stop(at + attack + decay + .02);
+	}
+	function playNoise({ type = "bandpass", freq = 2e3, q = 1, peak = .2, decay = .03, delay = 0 } = {}) {
+		if (!audioCtx || !soundBus || !noiseBuffer) return;
+		const at = audioCtx.currentTime + delay;
+		const src = audioCtx.createBufferSource();
+		const filter = audioCtx.createBiquadFilter();
+		const gain = audioCtx.createGain();
+		src.buffer = noiseBuffer;
+		const offset = Math.random() * Math.max(0, noiseBuffer.duration - decay - .01);
+		filter.type = type;
+		filter.frequency.value = freq;
+		filter.Q.value = q;
+		gain.gain.setValueAtTime(peak, at);
+		gain.gain.exponentialRampToValueAtTime(1e-4, at + decay);
+		src.connect(filter).connect(gain).connect(soundBus);
+		src.start(at, Math.max(0, offset));
+		src.stop(at + decay + .02);
+	}
+	function playScaleNote(steps, type, decay) {
+		const note = steps[scaleStep % steps.length];
+		const octave = Math.floor(scaleStep / steps.length) % 2;
+		scaleStep = (scaleStep + 1) % (steps.length * 2);
+		playTone({
+			type,
+			freq: 261.63 * Math.pow(2, (note + octave * 12) / 12),
+			peak: .16,
+			decay
+		});
+	}
+	const KEY_SOUNDS = {
+		click: () => {
+			playNoise({
+				freq: 2600,
+				q: .7,
+				peak: .3,
+				decay: .016
+			});
+			playTone({
+				type: "triangle",
+				freq: 340,
+				glideTo: 170,
+				peak: .1,
+				decay: .03
+			});
+		},
+		thock: () => {
+			playNoise({
+				type: "lowpass",
+				freq: 900,
+				q: .9,
+				peak: .34,
+				decay: .05
+			});
+			playTone({
+				type: "sine",
+				freq: 165,
+				glideTo: 90,
+				peak: .22,
+				decay: .07
+			});
+		},
+		typewriter: () => {
+			playNoise({
+				freq: 3200,
+				q: .9,
+				peak: .26,
+				decay: .014
+			});
+			playTone({
+				type: "square",
+				freq: 220,
+				glideTo: 120,
+				peak: .09,
+				decay: .04
+			});
+			playNoise({
+				type: "lowpass",
+				freq: 700,
+				peak: .14,
+				decay: .03,
+				delay: .055
+			});
+		},
+		pop: () => {
+			playTone({
+				type: "sine",
+				freq: 720,
+				glideTo: 190,
+				peak: .26,
+				decay: .07
+			});
+		},
+		beep: () => {
+			playTone({
+				type: "square",
+				freq: 920,
+				peak: .1,
+				decay: .045
+			});
+		},
+		osu: () => {
+			playTone({
+				type: "sine",
+				freq: 540,
+				glideTo: 430,
+				peak: .24,
+				decay: .06
+			});
+			playTone({
+				type: "sine",
+				freq: 1080,
+				peak: .07,
+				decay: .035
+			});
+		},
+		hitmarker: () => {
+			playNoise({
+				type: "highpass",
+				freq: 3400,
+				peak: .24,
+				decay: .012
+			});
+			playNoise({
+				type: "highpass",
+				freq: 4200,
+				peak: .14,
+				decay: .01,
+				delay: .045
+			});
+		},
+		sine: () => playTone({
+			type: "sine",
+			freq: 520,
+			peak: .22,
+			decay: .045
+		}),
+		triangle: () => playTone({
+			type: "triangle",
+			freq: 520,
+			peak: .18,
+			decay: .045
+		}),
+		square: () => playTone({
+			type: "square",
+			freq: 520,
+			peak: .09,
+			decay: .04
+		}),
+		sawtooth: () => playTone({
+			type: "sawtooth",
+			freq: 520,
+			peak: .09,
+			decay: .04
+		}),
+		pentatonic: () => playScaleNote([
+			0,
+			2,
+			4,
+			7,
+			9
+		], "sine", .16),
+		wholetone: () => playScaleNote([
+			0,
+			2,
+			4,
+			6,
+			8,
+			10
+		], "triangle", .14)
+	};
+	/** Play the selected keystroke sound when sound is switched on. */
+	function playKeySound() {
+		if (!current.soundOn) return;
+		const voice = KEY_SOUNDS[current.sound] || KEY_SOUNDS.click;
+		try {
+			if (!ensureAudio()) {
+				current = {
+					...current,
+					soundOn: false
+				};
+				writeRaw(KEYS.soundOn, "false");
+				notify();
+				return;
+			}
+			voice();
+		} catch (error) {
+			console.warn("Keystroke sound unavailable:", error);
+			current = {
+				...current,
+				soundOn: false
+			};
+			writeRaw(KEYS.soundOn, "false");
+			notify();
+		}
+	}
 	// _fork-build/src/data/mockDeck.ts
 	const MOCK_DECK_NAME = "Demo Deck · JLPT N3 Starter";
 	const WORDS = [
@@ -242,9 +1294,6 @@
 			const byId = new Map(CARDS.map((card) => [card.cardId, card]));
 			return cardIds.map((id) => byId.get(id)).filter((card) => Boolean(card));
 		},
-		async answerCards(ratings) {
-			return ratings.map(() => true);
-		},
 		async getMediaUrl(filename) {
 			return null;
 		}
@@ -368,15 +1417,6 @@
 			}
 			return cards;
 		}
-		async answerCards(ratings) {
-			if (ratings.length === 0) return [];
-			const result = await ankiRequest("answerCards", { answers: ratings.map(({ card, ease }) => ({
-				cardId: card,
-				ease
-			})) });
-			this.cardIdCache.clear();
-			return Array.isArray(result) ? result.map(Boolean) : ratings.map(() => false);
-		}
 		async getMediaUrl(filename) {
 			const cached = this.mediaUrls.get(filename);
 			if (cached) return cached;
@@ -398,91 +1438,32 @@
 	function getDeckSource(backend) {
 		return backend === "mock" ? mockDeckSource : realDeckSource;
 	}
-	// _fork-build/src/lib/audio.ts
-	let mediaPlayer = null;
-	let mediaUrl = null;
-	/**
-	* Bumped on every new playback and on every stop. Async media resolution
-	* checks it after awaiting so a stale card's audio can never start.
-	*/
-	let playbackGeneration = 0;
-	function getMediaPlayer() {
-		if (typeof Audio === "undefined") return null;
-		if (!mediaPlayer) mediaPlayer = new Audio();
-		return mediaPlayer;
-	}
-	function stopSpeech() {
-		if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
-	}
-	function stopMedia() {
-		if (!mediaPlayer) return;
+	// _fork-build/src/lib/db.ts
+	function readRows(key) {
 		try {
-			mediaPlayer.pause();
-			mediaPlayer.currentTime = 0;
-		} catch {}
-	}
-	/** Immediately cut any card audio: stop media playback, cancel speech, invalidate pending plays. */
-	function stopWordAudio() {
-		playbackGeneration += 1;
-		stopSpeech();
-		stopMedia();
-	}
-	function speakFallback(text, generation) {
-		if (generation !== playbackGeneration) return;
-		if (!text || typeof speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") return;
-		stopSpeech();
-		const utterance = new SpeechSynthesisUtterance(text);
-		utterance.lang = "ja-JP";
-		utterance.rate = 1.05;
-		try {
-			const japanese = (speechSynthesis.getVoices?.() ?? []).find((voice) => voice.lang?.toLowerCase().startsWith("ja"));
-			if (japanese) utterance.voice = japanese;
-		} catch {}
-		speechSynthesis.speak(utterance);
-	}
-	async function playMedia(url, generation) {
-		if (generation !== playbackGeneration) return false;
-		const player = getMediaPlayer();
-		if (!player) return false;
-		try {
-			if (mediaUrl !== url) {
-				player.src = url;
-				mediaUrl = url;
-			} else player.currentTime = 0;
-			await player.play();
-			if (generation !== playbackGeneration) {
-				player.pause();
-				player.currentTime = 0;
-				return false;
-			}
-			return true;
+			const raw = localStorage.getItem(key);
+			if (!raw) return [];
+			const parsed = JSON.parse(raw);
+			return Array.isArray(parsed) ? parsed : [];
 		} catch {
-			return false;
+			return [];
 		}
 	}
+	function writeRows(key, rows) {
+		try {
+			localStorage.setItem(key, JSON.stringify(rows));
+		} catch {}
+	}
+	/** Every locally tracked card for the active profile (all decks). */
+	async function getAllStats() {
+		return readRows(profileStorageKey("stats")).filter((row) => row && Number.isFinite(row.cardId));
+	}
 	/**
-	* Play a word's audio: first try the card's own media file from the active backend,
-	* then fall back to browser speech synthesis for the reading. Any previous card's
-	* audio is cut before the new one starts.
+	* Replace the whole stats table. The board captures its profile ID at mount and passes
+	* it here so a late write can never land in a profile the user switched to afterwards.
 	*/
-	async function playWordAudio(backend, files, fallbackText) {
-		playbackGeneration += 1;
-		const generation = playbackGeneration;
-		stopSpeech();
-		stopMedia();
-		const filename = files?.[0];
-		if (filename) {
-			const source = getDeckSource(backend);
-			let url = null;
-			if (source.getMediaUrl) try {
-				url = await source.getMediaUrl(filename);
-			} catch {
-				url = null;
-			}
-			if (generation !== playbackGeneration) return;
-			if (url && await playMedia(url, generation)) return;
-		}
-		speakFallback(fallbackText, generation);
+	async function replaceAllStats(rows, profileId = activeProfileId()) {
+		writeRows(profileStorageKey("stats", profileId), rows);
 	}
 	// _fork-build/src/lib/grade.ts
 	function localDateKey(timestamp) {
@@ -503,6 +1484,7 @@
 			currentCleanStreak: 0,
 			lastCleanDates: [],
 			audio: [...card.audio ?? []],
+			kind: card.kind ?? "word",
 			lastResult: null,
 			lastAttemptAt: null,
 			lastMissAt: null,
@@ -510,8 +1492,9 @@
 		};
 	}
 	/**
-	* Fold one first-attempt result into a card's local history.
-	* Typos are recorded separately and do not break or build the clean streak.
+	* Fold one attempt result into a card's local history.
+	* A miss adds its weight to the cumulative miss count and resets the clean streak;
+	* a correct clear builds the streak. Cumulative misses never go down.
 	*/
 	function applyAttempt(existing, card, input) {
 		const base = existing ? { ...existing } : blankStat(card, input.now);
@@ -539,7 +1522,8 @@
 			next.lastCleanDates = [...base.lastCleanDates.filter((entry) => entry !== date), date].slice(-6);
 			next.lastResult = "pass";
 		} else {
-			next.misses = base.misses + 1;
+			const weight = Math.max(1, Math.round(input.missWeight ?? 1));
+			next.misses = base.misses + weight;
 			next.currentCleanStreak = 0;
 			next.lastCleanDates = [];
 			next.lastMissAt = input.now;
@@ -547,23 +1531,12 @@
 		}
 		return next;
 	}
-	/** Result of the latest graded first attempt; typos don't change it. */
-	function lastAttemptVerdict(stat) {
-		if (stat.lastResult === "pass" || stat.lastResult === "fail") return stat.lastResult;
-		if (stat.attempts === 0 || stat.lastAttemptAt === null) return null;
-		if (stat.lastMissAt !== null && stat.lastMissAt >= stat.lastAttemptAt) return "fail";
-		return "pass";
-	}
-	/** Mistake-book shortcut: passed words become Good, failed words Again. */
-	function verdictEase(verdict) {
-		return verdict === "pass" ? 3 : 1;
-	}
 	/** Word vs sentence, falling back to punctuation/length for rows saved before `kind` existed. */
 	function statKind(stat) {
 		if (stat.kind === "sentence" || stat.kind === "word") return stat.kind;
 		return /[。！？!?]/.test(stat.prompt) || stat.reading.length > 10 ? "sentence" : "word";
 	}
-	/** Steady = three clean first tries in a row, spread across at least two days. */
+	/** Steady = three clean clears in a row, spread across at least two days. */
 	function isSteady(stat) {
 		return stat.currentCleanStreak >= 3 && new Set(stat.lastCleanDates).size >= 2;
 	}
@@ -577,359 +1550,18 @@
 		const recentBoost = daysSinceMiss <= 14 ? 20 * (1 - daysSinceMiss / 14) : 0;
 		return Math.max(.01, missRate * 80 + Math.min(stat.misses, 5) * 4 + recentBoost - stat.currentCleanStreak * 9);
 	}
-	// _fork-build/src/lib/storage.ts
-	const MAPPINGS_KEY = "kotoba-lab.mappings.v1";
-	const PREFS_KEY = "kotoba-lab.prefs.v1";
-	const PROFILES_KEY = "kotoba-lab.profiles.v1";
-	/** How long missed or hint-used words wait before coming back, in minutes. */
-	const RETRY_DELAY_LIMITS = {
-		min: 1,
-		max: 15,
-		step: 1,
-		default: 5
-	};
-	const GUEST_ID = "guest";
-	const GUEST_NAME = "Guest";
-	const SOURCES$2 = [
-		"whole",
-		"due-today",
-		"due-tomorrow"
-	];
-	const ORDERS$1 = [
-		"weak-first",
-		"shuffle",
-		"deck-order"
-	];
-	const MODES$1 = ["practice", "review"];
-	const CARD_TYPES$2 = ["word", "sentence"];
-	const DIFFICULTIES$1 = [
-		"normal",
-		"expert",
-		"master"
-	];
-	function storageAvailable() {
-		return typeof localStorage !== "undefined";
-	}
-	function readJson(key, fallback) {
-		if (!storageAvailable()) return fallback;
-		try {
-			const raw = localStorage.getItem(key);
-			if (raw === null) return fallback;
-			return JSON.parse(raw);
-		} catch {
-			return fallback;
-		}
-	}
-	function writeJson(key, value) {
-		if (!storageAvailable()) return;
-		try {
-			localStorage.setItem(key, JSON.stringify(value));
-		} catch {}
-	}
-	function isMapping(value) {
-		if (!value || typeof value !== "object") return false;
-		const entry = value;
-		if (typeof entry.expression !== "string" || typeof entry.reading !== "string" || typeof entry.meaning !== "string") return false;
-		for (const optional of [
-			"sentence",
-			"sentenceReading",
-			"sentenceMeaning",
-			"sentenceTarget"
-		]) if (entry[optional] !== void 0 && typeof entry[optional] !== "string") return false;
-		return true;
-	}
-	function loadSavedMappings() {
-		const parsed = readJson(MAPPINGS_KEY, {});
-		if (!parsed || typeof parsed !== "object") return {};
-		const result = {};
-		for (const [key, value] of Object.entries(parsed)) if (isMapping(value)) result[key] = value;
-		return result;
-	}
-	function saveMapping(key, mapping) {
-		if (!storageAvailable()) return;
-		try {
-			const all = loadSavedMappings();
-			all[key] = mapping;
-			localStorage.setItem(MAPPINGS_KEY, JSON.stringify(all));
-		} catch {}
-	}
-	function loadPrefs() {
-		const parsed = readJson(PREFS_KEY, {});
-		if (!parsed || typeof parsed !== "object") return {};
-		const prefs = {};
-		if (parsed.backend === "anki" || parsed.backend === "mock") prefs.backend = parsed.backend;
-		if (typeof parsed.deckName === "string") prefs.deckName = parsed.deckName;
-		if (SOURCES$2.includes(parsed.source)) prefs.source = parsed.source;
-		if (ORDERS$1.includes(parsed.order)) prefs.order = parsed.order;
-		if (typeof parsed.count === "number" && Number.isFinite(parsed.count)) prefs.count = parsed.count;
-		if (MODES$1.includes(parsed.mode)) prefs.mode = parsed.mode;
-		if (CARD_TYPES$2.includes(parsed.cardType)) prefs.cardType = parsed.cardType;
-		if (DIFFICULTIES$1.includes(parsed.difficulty)) prefs.difficulty = parsed.difficulty;
-		const delay = Number(parsed.retryDelayMin);
-		prefs.retryDelayMin = Number.isInteger(delay) && delay >= RETRY_DELAY_LIMITS.min && delay <= RETRY_DELAY_LIMITS.max ? delay : RETRY_DELAY_LIMITS.default;
-		return prefs;
-	}
-	function savePrefs(prefs) {
-		writeJson(PREFS_KEY, prefs);
-	}
-	const DEFAULT_PREFS = {
-		backend: "anki",
-		deckName: "",
-		source: "due-today",
-		order: "weak-first",
-		count: 10,
-		mode: "review",
-		cardType: "word",
-		difficulty: "normal",
-		retryDelayMin: RETRY_DELAY_LIMITS.default
-	};
-	/** All preferences with defaults filled in for first-time users. */
-	function loadFullPrefs() {
-		const saved = loadPrefs();
-		return {
-			backend: saved.backend ?? DEFAULT_PREFS.backend,
-			deckName: saved.deckName ?? DEFAULT_PREFS.deckName,
-			source: saved.source ?? DEFAULT_PREFS.source,
-			order: saved.order ?? DEFAULT_PREFS.order,
-			count: saved.count ?? DEFAULT_PREFS.count,
-			mode: saved.mode ?? DEFAULT_PREFS.mode,
-			cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
-			difficulty: saved.difficulty ?? DEFAULT_PREFS.difficulty,
-			retryDelayMin: saved.retryDelayMin ?? DEFAULT_PREFS.retryDelayMin
-		};
-	}
-	/** Merge a partial change into stored preferences and return the full result. */
-	function updatePrefs(patch) {
-		const next = {
-			...loadFullPrefs(),
-			...patch
-		};
-		savePrefs(next);
-		return next;
-	}
-	const GUEST_PROFILE = {
-		id: GUEST_ID,
-		name: GUEST_NAME,
-		createdAt: 0
-	};
-	let profilesState = null;
-	const profileListeners = /* @__PURE__ */ new Set();
-	function isProfile(value) {
-		if (!value || typeof value !== "object") return false;
-		const entry = value;
-		if (typeof entry.id !== "string" || !entry.id || entry.id === "guest") return false;
-		if (typeof entry.name !== "string" || !entry.name.trim()) return false;
-		if (entry.id.includes("/") || entry.id.includes(".")) return false;
-		return true;
-	}
-	function sanitizeProfileName(raw) {
-		return String(raw || "").replace(/\s+/g, " ").trim().slice(0, 32);
-	}
-	function loadProfilesState() {
-		if (profilesState) return profilesState;
-		const parsed = readJson(PROFILES_KEY, null);
-		const profiles = [];
-		let activeId = GUEST_ID;
-		if (parsed && typeof parsed === "object") {
-			const record = parsed;
-			if (Array.isArray(record.profiles)) {
-				for (const item of record.profiles) if (isProfile(item)) profiles.push({
-					id: item.id,
-					name: sanitizeProfileName(item.name),
-					createdAt: Number(item.createdAt) || Date.now()
-				});
-			}
-			if (typeof record.activeId === "string") activeId = record.activeId;
-		}
-		const all = [GUEST_PROFILE, ...profiles];
-		if (!all.some((profile) => profile.id === activeId)) activeId = GUEST_ID;
-		profilesState = {
-			activeId,
-			profiles: all
-		};
-		return profilesState;
-	}
-	function persistProfiles() {
-		if (!profilesState) return;
-		writeJson(PROFILES_KEY, profilesState);
-	}
-	function notifyProfileChange() {
-		const snapshot = getProfilesState();
-		profileListeners.forEach((listener) => {
-			try {
-				listener(snapshot);
-			} catch (error) {
-				console.error("Profile listener failed", error);
-			}
-		});
-	}
-	function getProfilesState() {
-		const state = loadProfilesState();
-		return {
-			activeId: state.activeId,
-			profiles: state.profiles.map((profile) => ({ ...profile }))
-		};
-	}
-	function getActiveProfile() {
-		const state = loadProfilesState();
-		return { ...state.profiles.find((profile) => profile.id === state.activeId) ?? GUEST_PROFILE };
-	}
-	function activeProfileId() {
-		return loadProfilesState().activeId;
-	}
-	function onProfileChange(listener) {
-		profileListeners.add(listener);
-		return () => profileListeners.delete(listener);
-	}
-	/** Storage key for one profile's data. Guest keeps the original `kotoba-lab.<kind>.v1` keys. */
-	function profileStorageKey(kind, profileId = activeProfileId()) {
-		if (profileId === "guest") return `kotoba-lab.${kind}.v1`;
-		return `kotoba-lab.${profileId}.${kind}.v1`;
-	}
-	function newProfileId() {
-		return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-	}
-	/** Sign in by name: switches to the matching profile or creates a new one. */
-	function signInProfile(rawName) {
-		const name = sanitizeProfileName(rawName);
-		if (!name) throw new Error("Enter a name to sign in.");
-		const state = loadProfilesState();
-		const existing = state.profiles.find((profile) => profile.id !== "guest" && profile.name.toLowerCase() === name.toLowerCase());
-		if (existing) {
-			const changed = state.activeId !== existing.id;
-			state.activeId = existing.id;
-			persistProfiles();
-			if (changed) notifyProfileChange();
-			return {
-				profile: { ...existing },
-				created: false
-			};
-		}
-		const profile = {
-			id: newProfileId(),
-			name,
-			createdAt: Date.now()
-		};
-		state.profiles.push(profile);
-		state.activeId = profile.id;
-		persistProfiles();
-		notifyProfileChange();
-		return {
-			profile: { ...profile },
-			created: true
-		};
-	}
-	function switchProfile(profileId) {
-		const state = loadProfilesState();
-		if (!state.profiles.some((profile) => profile.id === profileId)) return false;
-		if (state.activeId === profileId) return true;
-		state.activeId = profileId;
-		persistProfiles();
-		notifyProfileChange();
-		return true;
-	}
-	function loadDailyLog() {
-		const parsed = readJson(profileStorageKey("daily"), []);
-		if (!Array.isArray(parsed)) return [];
-		const rows = [];
-		for (const item of parsed) {
-			if (!item || typeof item !== "object") continue;
-			const row = item;
-			if (typeof row.at !== "number") continue;
-			rows.push({
-				at: row.at,
-				deckName: typeof row.deckName === "string" ? row.deckName : "",
-				total: Number(row.total) || 0,
-				clean: Number(row.clean) || 0,
-				misses: Number(row.misses) || 0,
-				typos: Number(row.typos) || 0,
-				avgCleanMs: Number(row.avgCleanMs) || 0
-			});
-		}
-		return rows.sort((a, b) => a.at - b.at);
-	}
-	function appendDailyLog(entry) {
-		const cutoff = entry.at - 31968e6;
-		const next = [...loadDailyLog().filter((row) => row.at >= cutoff), entry];
-		writeJson(profileStorageKey("daily"), next);
-		return next;
-	}
-	// _fork-build/src/lib/db.ts
-	function statsKey() {
-		return profileStorageKey("stats");
-	}
-	function archivedKey() {
-		return profileStorageKey("archived");
-	}
-	function readRows(key) {
-		try {
-			const raw = localStorage.getItem(key);
-			if (!raw) return [];
-			const parsed = JSON.parse(raw);
-			return Array.isArray(parsed) ? parsed : [];
-		} catch {
-			return [];
-		}
-	}
-	function writeRows(key, rows) {
-		try {
-			localStorage.setItem(key, JSON.stringify(rows));
-		} catch {}
-	}
-	async function getAllStats() {
-		return readRows(statsKey()).filter((row) => row && Number.isFinite(row.cardId));
-	}
-	async function getAllArchived() {
-		return readRows(archivedKey()).filter((row) => row && Number.isFinite(row.cardId)).sort((a, b) => b.archivedAt - a.archivedAt);
+	/** Cumulative misses at or above the threshold put a card in the Mistake Book. */
+	function isMistake(stat, threshold) {
+		return stat.misses >= Math.max(1, Math.round(threshold));
 	}
 	/**
-	* Move sent stats out of the active mistake book into the archive.
-	* Rows not present in stats are ignored, so a retry can't duplicate a successful archive.
+	* How many misses one wrong key adds:
+	* Normal 1, Expert 2, Master the whole threshold (one wrong key = instant Mistake Book).
 	*/
-	async function archiveAndDeleteStats(entries) {
-		if (entries.length === 0) return 0;
-		const stats = readRows(statsKey());
-		const archived = readRows(archivedKey());
-		const byId = new Map(stats.map((row) => [row.cardId, row]));
-		const archivedById = new Map(archived.map((row) => [row.cardId, row]));
-		const fallbackTime = Date.now();
-		let archivedCount = 0;
-		for (const entry of entries) {
-			const stat = byId.get(entry.cardId);
-			if (!stat) continue;
-			const record = {
-				...stat,
-				verdict: entry.verdict,
-				ease: entry.ease,
-				archivedAt: entry.archivedAt ?? fallbackTime
-			};
-			archivedById.set(entry.cardId, record);
-			byId.delete(entry.cardId);
-			archivedCount += 1;
-		}
-		if (archivedCount > 0) {
-			writeRows(statsKey(), [...byId.values()]);
-			writeRows(archivedKey(), [...archivedById.values()]);
-		}
-		return archivedCount;
-	}
-	/** Same as recordFirstAttempt, also returning the previous row. */
-	async function recordFirstAttemptWithPrevious(card, firstTry, elapsedMs, now = Date.now()) {
-		const stats = readRows(statsKey());
-		const index = stats.findIndex((row) => row.cardId === card.cardId);
-		const previous = index >= 0 ? stats[index] : void 0;
-		const next = applyAttempt(previous, card, {
-			firstTry,
-			elapsedMs,
-			now
-		});
-		if (index >= 0) stats[index] = next;
-		else stats.push(next);
-		writeRows(statsKey(), stats);
-		return {
-			next,
-			previous
-		};
+	function missWeightFor(difficulty, threshold) {
+		if (difficulty === "expert") return 2;
+		if (difficulty === "master") return Math.max(1, Math.round(threshold));
+		return 1;
 	}
 	// node_modules/wanakana/esm/index.js
 	/**
@@ -2498,14 +3130,6 @@
 		const normalized = normalizeSentenceAnswer(text);
 		return /[\u3041-\u3096]/.test(normalized) && KANA_SENTENCE.test(normalized);
 	}
-	/** Romaji spelling for the "how to type" hint. */
-	function sentenceHowToType(reading) {
-		try {
-			return toRomaji(reading);
-		} catch {
-			return reading;
-		}
-	}
 	/** Merge adjacent reading-free segments with the same target flag. */
 	function mergeSegments(segments) {
 		const merged = [];
@@ -3155,6 +3779,12 @@
 	function fillMissingMeanings(cards) {
 		return cards;
 	}
+	function throwIfAborted(signal) {
+		if (!signal?.aborted) return;
+		const error = /* @__PURE__ */ new Error("Session build cancelled");
+		error.name = "AbortError";
+		throw error;
+	}
 	function shuffle(items, rng = Math.random) {
 		const copy = [...items];
 		for (let i = copy.length - 1; i > 0; i -= 1) {
@@ -3194,24 +3824,6 @@
 		weak.sort((a, b) => b.score - a.score || b.lastMissAt - a.lastMissAt || a.id - b.id);
 		return [...weak.map((entry) => entry.id), ...shuffle(rest, rng)];
 	}
-	function compareWeakFirst(a, b, now) {
-		const aWeak = isWeak(a);
-		const bWeak = isWeak(b);
-		if (aWeak !== bWeak) return aWeak ? -1 : 1;
-		if (aWeak && bWeak) return weaknessScore(b, now) - weaknessScore(a, now) || b.misses - a.misses;
-		return b.updatedAt - a.updatedAt;
-	}
-	/** Stats sorted for the mistake book: weak or a chosen pass/fail verdict first, then most recently seen. */
-	function sortStatsForBook(stats, now, sort = "weak-first") {
-		if (sort === "weak-first") return [...stats].sort((a, b) => compareWeakFirst(a, b, now));
-		const preferred = sort === "failed-first" ? "fail" : "pass";
-		const rank = (stat) => {
-			const verdict = lastAttemptVerdict(stat);
-			if (verdict === preferred) return 0;
-			return verdict === null ? 2 : 1;
-		};
-		return [...stats].sort((a, b) => rank(a) - rank(b) || compareWeakFirst(a, b, now));
-	}
 	/**
 	* Keep only card IDs the chosen backend can look up. AnkiConnect rejects non-positive IDs,
 	* which show up when demo-deck rows are still sitting in the mistake book after switching back to Anki.
@@ -3246,862 +3858,150 @@
 		return cardToStudyCard(info, mapping);
 	}
 	/**
-	* Build one session's cards. Only local stats are read here; callers pass them in,
+	* Build one test's cards. Only local stats are read here; callers pass them in,
 	* which keeps this unit testable and keeps deck pools honest (no outside cards pulled in).
-	* When `config.drillCardIds` is set, those exact cards are built for a mistake-book drill.
+	* `config.count <= 0` loads the whole selected pool (Max).
+	* When `config.drillCardIds` is set, those exact cards are built for the Mistake Book.
 	*/
-	async function buildSessionCards(source, config, stats, now = Date.now(), rng = Math.random) {
+	async function buildSessionCards(source, config, stats, now = Date.now(), rng = Math.random, options = {}) {
+		const { onProgress, signal } = options;
 		source.clearCache?.();
 		const resolvedMappings = /* @__PURE__ */ new Map();
-		if (config.drillCardIds && config.drillCardIds.length > 0) {
+		throwIfAborted(signal);
+		if (config.drillCardIds) {
 			const ids = [...new Set(config.drillCardIds)];
-			const infos = await source.cardsInfo(ids);
-			const byId = new Map(infos.map((info) => [info.cardId, info]));
+			const total = ids.length;
+			onProgress?.(0, 0, total);
+			if (total === 0) return [];
+			const byId = /* @__PURE__ */ new Map();
+			const allInfos = [];
 			const seenNotes = /* @__PURE__ */ new Set();
 			const drilled = [];
-			for (const id of ids) {
-				const info = byId.get(id);
-				if (!info) continue;
-				const drillKind = config.drillCardKinds?.[id] ?? config.cardType;
-				const card = await buildCardFromInfo(info, infos, drillKind === config.cardType ? config : {
-					...config,
-					cardType: drillKind
-				}, resolvedMappings, seenNotes);
-				if (card) drilled.push(card);
+			for (let start = 0; start < total; start += 100) {
+				throwIfAborted(signal);
+				const chunk = ids.slice(start, start + 100);
+				const infos = await source.cardsInfo(chunk);
+				throwIfAborted(signal);
+				allInfos.push(...infos);
+				for (const info of allInfos) byId.set(info.cardId, info);
+				for (const id of chunk) {
+					const info = byId.get(id);
+					if (!info) continue;
+					const drillKind = config.drillCardKinds?.[id] ?? config.cardType;
+					const card = await buildCardFromInfo(info, allInfos, drillKind === config.cardType ? config : {
+						...config,
+						cardType: drillKind
+					}, resolvedMappings, seenNotes);
+					if (card) drilled.push(card);
+				}
+				onProgress?.(drilled.length, Math.min(start + chunk.length, total), total);
 			}
 			return fillMissingMeanings(drilled);
 		}
 		const pool = await source.listCards(config.deckName, config.source);
-		if (pool.length === 0) return [];
+		throwIfAborted(signal);
+		if (pool.length === 0) {
+			onProgress?.(0, 0, 0);
+			return [];
+		}
 		const candidates = orderCandidates(pool, config.order, stats, now, rng);
-		const maxExamined = Math.min(candidates.length, Math.max(config.count * 8, 80));
+		const total = candidates.length;
+		const isMax = config.count <= 0;
+		const maxExamined = isMax ? total : Math.min(total, Math.max(config.count * 8, 80));
+		onProgress?.(0, 0, total);
 		const cards = [];
 		const seenNotes = /* @__PURE__ */ new Set();
 		let cursor = 0;
-		while (cards.length < config.count && cursor < maxExamined) {
-			const remaining = config.count - cards.length;
-			const batchSize = Math.min(60, maxExamined - cursor, Math.max(12, remaining * 3));
+		while (isMax ? cursor < maxExamined : cards.length < config.count && cursor < maxExamined) {
+			throwIfAborted(signal);
+			const remaining = isMax ? maxExamined - cursor : config.count - cards.length;
+			const batchSize = isMax ? Math.min(240, maxExamined - cursor) : Math.min(60, maxExamined - cursor, Math.max(12, remaining * 3));
 			const ids = candidates.slice(cursor, cursor + batchSize);
 			cursor += ids.length;
 			const infos = await source.cardsInfo(ids);
+			throwIfAborted(signal);
 			const byId = new Map(infos.map((info) => [info.cardId, info]));
 			for (const id of ids) {
-				if (cards.length >= config.count) break;
+				if (!isMax && cards.length >= config.count) break;
 				const info = byId.get(id);
 				if (!info) continue;
 				const card = await buildCardFromInfo(info, infos, config, resolvedMappings, seenNotes);
 				if (card) cards.push(card);
 			}
+			onProgress?.(cards.length, cursor, total);
 		}
 		return fillMissingMeanings(cards);
 	}
-	// _fork-build/src/fork/helpers.ts
-	function esc(value) {
-		return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-	}
-	function errorMessage(cause, fallback) {
-		return cause instanceof Error && cause.message ? cause.message : fallback;
-	}
-	function clamp(value, min, max) {
-		return Math.min(max, Math.max(min, value));
-	}
-	const ICON_PATHS = {
-		arrowRight: "<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>",
-		bookOpen: "<path d=\"M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z\"/><path d=\"M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z\"/>",
-		loader: "<path d=\"M21 12a9 9 0 1 1-6.219-8.56\"/>",
-		refresh: "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>",
-		sliders: "<line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\"/><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\"/><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\"/><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\"/><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\"/><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\"/><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\"/><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\"/><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\"/>",
-		keyboard: "<rect x=\"1.5\" y=\"5\" width=\"21\" height=\"14\" rx=\"2.5\"/><line x1=\"5.5\" y1=\"9\" x2=\"5.5\" y2=\"9\"/><line x1=\"9\" y1=\"9\" x2=\"9\" y2=\"9\"/><line x1=\"12.5\" y1=\"9\" x2=\"12.5\" y2=\"9\"/><line x1=\"16\" y1=\"9\" x2=\"16\" y2=\"9\"/><line x1=\"19\" y1=\"9\" x2=\"19\" y2=\"9\"/><line x1=\"5.5\" y1=\"12.5\" x2=\"5.5\" y2=\"12.5\"/><line x1=\"9\" y1=\"12.5\" x2=\"9\" y2=\"12.5\"/><line x1=\"12.5\" y1=\"12.5\" x2=\"12.5\" y2=\"12.5\"/><line x1=\"16\" y1=\"12.5\" x2=\"16\" y2=\"12.5\"/><line x1=\"19\" y1=\"12.5\" x2=\"19\" y2=\"12.5\"/><line x1=\"7.5\" y1=\"15.8\" x2=\"16.5\" y2=\"15.8\"/>",
-		layers: "<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z\"/><path d=\"m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65\"/><path d=\"m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65\"/>",
-		archive: "<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>",
-		check: "<path d=\"M20 6 9 17l-5-5\"/>",
-		chevronDown: "<path d=\"m6 9 6 6 6-6\"/>",
-		externalLink: "<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>",
-		play: "<polygon points=\"6 3 20 12 6 21 6 3\"/>",
-		search: "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>",
-		send: "<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/>",
-		rotateCcw: "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>",
-		volume: "<polygon points=\"11 5 6 9 2 9 2 15 6 15 11 19 11 5\"/><path d=\"M15.54 8.46a5 5 0 0 1 0 7.07\"/><path d=\"M19.07 4.93a10 10 0 0 1 0 14.14\"/>",
-		volumeOff: "<path d=\"M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z\"/><line x1=\"22\" x2=\"16\" y1=\"9\" y2=\"15\"/><line x1=\"16\" x2=\"22\" y1=\"9\" y2=\"15\"/>",
-		x: "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"
-	};
-	function icon(name, size = 16, extraClass = "") {
-		return `<svg class="kl-icon${extraClass ? ` ${extraClass}` : ""}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name]}</svg>`;
-	}
-	function spinner(size = 14) {
-		return icon("loader", size, "animate-spin");
-	}
-	function byId(root, id) {
-		const element = root.querySelector(`#${id}`);
-		if (!element) throw new Error(`Missing element #${id}`);
-		return element;
-	}
-	/** render an HTML string into root and return root */
-	function setHTML(root, html) {
-		root.innerHTML = html;
-	}
-	// _fork-build/src/fork/appearance.ts
-	const THEME_IDS = [
-		"dark-slate",
-		"void",
-		"carbon",
-		"cyberpunk",
-		"serika",
-		"dracula",
-		"nord",
-		"tokyo-night",
-		"gruvbox",
-		"rose-pine",
-		"monokai",
-		"one-dark",
-		"everforest",
-		"manga-print",
-		"solarized-light",
-		"github-light"
-	];
-	const FONT_IDS = [
-		"font-modern",
-		"font-noto",
-		"font-serif",
-		"font-hina",
-		"font-brush",
-		"font-yomogi",
-		"font-hachi",
-		"font-mochiy",
-		"font-rounded",
-		"font-pixel",
-		"font-carved",
-		"font-bomb",
-		"font-zoo"
-	];
-	const SOUND_IDS = [
-		"click",
-		"thock",
-		"typewriter",
-		"pop",
-		"beep",
-		"osu",
-		"hitmarker",
-		"sine",
-		"triangle",
-		"square",
-		"sawtooth",
-		"pentatonic",
-		"wholetone"
-	];
-	const THEME_GROUPS = [{
-		label: "Dark Themes",
-		options: [
-			{
-				value: "dark-slate",
-				label: "Dark Slate (Default)"
-			},
-			{
-				value: "void",
-				label: "Void (True Black / OLED)"
-			},
-			{
-				value: "carbon",
-				label: "Carbon (High Contrast)"
-			},
-			{
-				value: "cyberpunk",
-				label: "Cyberpunk Neon"
-			},
-			{
-				value: "serika",
-				label: "Serika Dark"
-			},
-			{
-				value: "dracula",
-				label: "Dracula"
-			},
-			{
-				value: "nord",
-				label: "Nord"
-			},
-			{
-				value: "tokyo-night",
-				label: "Tokyo Night"
-			},
-			{
-				value: "gruvbox",
-				label: "Gruvbox Dark"
-			},
-			{
-				value: "rose-pine",
-				label: "Rosé Pine"
-			},
-			{
-				value: "monokai",
-				label: "Monokai Pro"
-			},
-			{
-				value: "one-dark",
-				label: "One Dark"
-			},
-			{
-				value: "everforest",
-				label: "Everforest"
-			}
-		]
-	}, {
-		label: "Light Themes",
-		options: [
-			{
-				value: "manga-print",
-				label: "Manga Print (Faded)"
-			},
-			{
-				value: "solarized-light",
-				label: "Solarized Light"
-			},
-			{
-				value: "github-light",
-				label: "GitHub Light"
-			}
-		]
-	}];
-	const FONT_GROUPS = [
-		{
-			label: "Standard Styles",
-			options: [
-				{
-					value: "font-modern",
-					label: "Modern Gothic (Default)"
-				},
-				{
-					value: "font-noto",
-					label: "Noto Sans (Ultra Clean)"
-				},
-				{
-					value: "font-serif",
-					label: "Traditional Mincho (Kaisei)"
-				},
-				{
-					value: "font-hina",
-					label: "Delicate Mincho (Hina)"
-				}
-			]
-		},
-		{
-			label: "Handwriting & Pop",
-			options: [
-				{
-					value: "font-brush",
-					label: "Calligraphy Brush (Yuji)"
-				},
-				{
-					value: "font-yomogi",
-					label: "Thin Handwriting (Yomogi)"
-				},
-				{
-					value: "font-hachi",
-					label: "80s Gyaru Pop (Hachi Maru)"
-				},
-				{
-					value: "font-mochiy",
-					label: "Comic Pop Art (Mochiy)"
-				},
-				{
-					value: "font-rounded",
-					label: "Rounded Pop (Zen Maru)"
-				}
-			]
-		},
-		{
-			label: "Experimental & Retro",
-			options: [
-				{
-					value: "font-pixel",
-					label: "Retro 8-Bit (DotGothic)"
-				},
-				{
-					value: "font-carved",
-					label: "Wood Carved (Chokokutai)"
-				},
-				{
-					value: "font-bomb",
-					label: "Bubble Graffiti (Cherry Bomb)"
-				},
-				{
-					value: "font-zoo",
-					label: "Abstract Grill (Zen Tokyo Zoo)"
-				}
-			]
-		}
-	];
-	const SOUND_GROUPS = [
-		{
-			label: "Keyboards",
-			options: [
-				{
-					value: "click",
-					label: "Click"
-				},
-				{
-					value: "thock",
-					label: "Thock (Creams)"
-				},
-				{
-					value: "typewriter",
-					label: "Typewriter"
-				},
-				{
-					value: "pop",
-					label: "Pop"
-				}
-			]
-		},
-		{
-			label: "Game",
-			options: [
-				{
-					value: "beep",
-					label: "Beep"
-				},
-				{
-					value: "osu",
-					label: "Osu"
-				},
-				{
-					value: "hitmarker",
-					label: "Hitmarker"
-				}
-			]
-		},
-		{
-			label: "Tones",
-			options: [
-				{
-					value: "sine",
-					label: "Sine"
-				},
-				{
-					value: "triangle",
-					label: "Triangle"
-				},
-				{
-					value: "square",
-					label: "Square"
-				},
-				{
-					value: "sawtooth",
-					label: "Sawtooth"
-				}
-			]
-		},
-		{
-			label: "Melodic",
-			options: [{
-				value: "pentatonic",
-				label: "Pentatonic"
-			}, {
-				value: "wholetone",
-				label: "Whole Tone"
-			}]
-		}
-	];
-	const THEME_SHORT_NAMES = {
-		"dark-slate": "Dark Slate",
-		void: "Void",
-		carbon: "Carbon",
-		cyberpunk: "Cyberpunk",
-		serika: "Serika",
-		dracula: "Dracula",
-		nord: "Nord",
-		"tokyo-night": "Tokyo Night",
-		gruvbox: "Gruvbox",
-		"rose-pine": "Rosé Pine",
-		monokai: "Monokai",
-		"one-dark": "One Dark",
-		everforest: "Everforest",
-		"manga-print": "Manga Print",
-		"solarized-light": "Solarized Light",
-		"github-light": "GitHub Light"
-	};
-	/** Short display name for a theme id (footer, swatches, search). */
-	function themeName(id) {
-		return THEME_SHORT_NAMES[id] ?? id;
-	}
-	const SIZE_LIMITS = {
-		main: {
-			min: 1.2,
-			max: 4,
-			step: .1,
-			default: 2.2
-		},
-		sub: {
-			min: .6,
-			max: 2,
-			step: .05,
-			default: 1
-		},
-		meaning: {
-			min: .5,
-			max: 2,
-			step: .05,
-			default: .9
-		}
-	};
-	const ROW_LIMITS = {
-		min: 1,
-		max: 5,
-		default: 3
-	};
-	const WORDS_PER_ROW_AUTO = "auto";
-	const APPEARANCE_DEFAULTS = {
-		theme: "dark-slate",
-		font: "font-modern",
-		mainFontSize: SIZE_LIMITS.main.default,
-		subFontSize: SIZE_LIMITS.sub.default,
-		meaningFontSize: SIZE_LIMITS.meaning.default,
-		tightSpacing: false,
-		rowCount: ROW_LIMITS.default,
-		wordsPerRow: WORDS_PER_ROW_AUTO,
-		inputBoxHidden: false,
-		sound: "click",
-		soundOn: false
-	};
-	const KEYS = {
-		mainFontSize: "anki_type_main_font_size",
-		subFontSize: "anki_type_sub_font_size",
-		meaningFontSize: "anki_type_meaning_font_size",
-		tightSpacing: "anki_type_tight_spacing",
-		rowCount: "anki_type_row_count",
-		wordsPerRow: "anki_type_words_per_row",
-		inputBoxHidden: "anki_type_hide_box",
-		theme: "anki_type_theme",
-		font: "anki_type_font",
-		sound: "anki_type_sound",
-		soundOn: "anki_type_sound_on"
-	};
-	function readRaw(key) {
-		try {
-			return localStorage.getItem(key);
-		} catch {
-			return null;
-		}
-	}
-	function writeRaw(key, value) {
-		try {
-			localStorage.setItem(key, value);
-		} catch {}
-	}
-	function removeRaw(key) {
-		try {
-			localStorage.removeItem(key);
-		} catch {}
-	}
-	function readNumber(key, fallback, min, max) {
-		const raw = readRaw(key);
-		if (raw === null || raw === "") return fallback;
-		const parsed = Number(raw);
-		if (!Number.isFinite(parsed)) return fallback;
-		return clamp(parsed, min, max);
-	}
-	function readWordsPerRow() {
-		const raw = readRaw(KEYS.wordsPerRow);
-		if (!raw || raw === "auto") return WORDS_PER_ROW_AUTO;
-		const parsed = parseInt(raw, 10);
-		if (!Number.isFinite(parsed)) return WORDS_PER_ROW_AUTO;
-		return String(clamp(parsed, 1, 10));
-	}
-	function loadAppearance() {
-		const theme = readRaw(KEYS.theme);
-		const font = readRaw(KEYS.font);
-		const sound = readRaw(KEYS.sound);
-		const rowRaw = parseInt(readRaw(KEYS.rowCount) ?? "", 10);
-		return {
-			theme: theme && THEME_IDS.includes(theme) ? theme : APPEARANCE_DEFAULTS.theme,
-			font: font && FONT_IDS.includes(font) ? font : APPEARANCE_DEFAULTS.font,
-			mainFontSize: readNumber(KEYS.mainFontSize, SIZE_LIMITS.main.default, SIZE_LIMITS.main.min, SIZE_LIMITS.main.max),
-			subFontSize: readNumber(KEYS.subFontSize, SIZE_LIMITS.sub.default, SIZE_LIMITS.sub.min, SIZE_LIMITS.sub.max),
-			meaningFontSize: readNumber(KEYS.meaningFontSize, SIZE_LIMITS.meaning.default, SIZE_LIMITS.meaning.min, SIZE_LIMITS.meaning.max),
-			tightSpacing: readRaw(KEYS.tightSpacing) === "true",
-			rowCount: Number.isFinite(rowRaw) ? clamp(rowRaw, ROW_LIMITS.min, ROW_LIMITS.max) : ROW_LIMITS.default,
-			wordsPerRow: readWordsPerRow(),
-			inputBoxHidden: readRaw(KEYS.inputBoxHidden) === "true",
-			sound: sound && SOUND_IDS.includes(sound) ? sound : APPEARANCE_DEFAULTS.sound,
-			soundOn: readRaw(KEYS.soundOn) === "true"
-		};
-	}
-	let current = loadAppearance();
-	const listeners = /* @__PURE__ */ new Set();
-	function getAppearance() {
-		return { ...current };
-	}
-	function onAppearanceChange(listener) {
-		listeners.add(listener);
-		return () => listeners.delete(listener);
-	}
-	function notify() {
-		const snapshot = getAppearance();
-		listeners.forEach((listener) => {
-			try {
-				listener(snapshot);
-			} catch (error) {
-				console.error("Appearance listener failed", error);
-			}
-		});
-	}
-	/** Apply theme, spacing and font size variables to the document. */
-	function applyAppearance(settings = current) {
-		document.documentElement.setAttribute("data-theme", settings.theme);
-		document.body.classList.toggle("tight-spacing", settings.tightSpacing);
-		const root = document.documentElement.style;
-		root.setProperty("--kanji-font-size", `${settings.mainFontSize}rem`);
-		root.setProperty("--sub-font-size", `${settings.subFontSize}rem`);
-		root.setProperty("--meaning-font-size", `${settings.meaningFontSize}rem`);
-	}
-	function validateAppearance(next) {
-		return {
-			theme: THEME_IDS.includes(next.theme) ? next.theme : APPEARANCE_DEFAULTS.theme,
-			font: FONT_IDS.includes(next.font) ? next.font : APPEARANCE_DEFAULTS.font,
-			mainFontSize: clamp(next.mainFontSize, SIZE_LIMITS.main.min, SIZE_LIMITS.main.max),
-			subFontSize: clamp(next.subFontSize, SIZE_LIMITS.sub.min, SIZE_LIMITS.sub.max),
-			meaningFontSize: clamp(next.meaningFontSize, SIZE_LIMITS.meaning.min, SIZE_LIMITS.meaning.max),
-			tightSpacing: Boolean(next.tightSpacing),
-			rowCount: clamp(Math.round(next.rowCount), ROW_LIMITS.min, ROW_LIMITS.max),
-			wordsPerRow: next.wordsPerRow === "auto" || !next.wordsPerRow ? WORDS_PER_ROW_AUTO : String(clamp(parseInt(next.wordsPerRow, 10) || 1, 1, 10)),
-			inputBoxHidden: Boolean(next.inputBoxHidden),
-			sound: SOUND_IDS.includes(next.sound) ? next.sound : APPEARANCE_DEFAULTS.sound,
-			soundOn: Boolean(next.soundOn)
-		};
-	}
-	function persistAppearance(settings) {
-		writeRaw(KEYS.theme, settings.theme);
-		writeRaw(KEYS.font, settings.font);
-		writeRaw(KEYS.mainFontSize, String(settings.mainFontSize));
-		writeRaw(KEYS.subFontSize, String(settings.subFontSize));
-		writeRaw(KEYS.meaningFontSize, String(settings.meaningFontSize));
-		writeRaw(KEYS.tightSpacing, String(settings.tightSpacing));
-		writeRaw(KEYS.rowCount, String(settings.rowCount));
-		writeRaw(KEYS.wordsPerRow, settings.wordsPerRow);
-		writeRaw(KEYS.inputBoxHidden, String(settings.inputBoxHidden));
-		writeRaw(KEYS.sound, settings.sound);
-		writeRaw(KEYS.soundOn, String(settings.soundOn));
-	}
-	function updateAppearance(patch) {
-		const next = validateAppearance({
-			...current,
-			...patch
-		});
-		current = next;
-		persistAppearance(next);
-		applyAppearance(next);
-		notify();
-		return getAppearance();
-	}
-	function resetAppearance() {
-		Object.values(KEYS).forEach(removeRaw);
-		current = { ...APPEARANCE_DEFAULTS };
-		persistAppearance(current);
-		applyAppearance(current);
-		notify();
-		return getAppearance();
-	}
-	function formatRem(value, kind) {
-		if (kind === "main") return `${value.toFixed(1)}rem`;
-		return `${Number.isInteger(value) ? value.toFixed(1) : String(Number(value.toFixed(2)))}rem`;
-	}
-	function wordsPerRowLabel(value) {
-		return value === "auto" ? "fits" : value;
-	}
-	let audioCtx = null;
-	let soundBus = null;
-	let noiseBuffer = null;
-	let scaleStep = 0;
-	function ensureAudio() {
-		if (audioCtx) {
-			if (audioCtx.state === "suspended") audioCtx.resume();
-			return audioCtx;
-		}
-		const Ctor = window.AudioContext || window.webkitAudioContext;
-		if (!Ctor) return null;
-		audioCtx = new Ctor();
-		soundBus = audioCtx.createGain();
-		soundBus.gain.value = .55;
-		soundBus.connect(audioCtx.destination);
-		const frames = Math.floor(audioCtx.sampleRate * .3);
-		noiseBuffer = audioCtx.createBuffer(1, frames, audioCtx.sampleRate);
-		const channel = noiseBuffer.getChannelData(0);
-		for (let i = 0; i < frames; i += 1) channel[i] = Math.random() * 2 - 1;
-		return audioCtx;
-	}
-	function playTone({ type = "sine", freq = 440, glideTo = null, peak = .2, attack = .001, decay = .05, delay = 0 } = {}) {
-		if (!audioCtx || !soundBus) return;
-		const at = audioCtx.currentTime + delay;
-		const osc = audioCtx.createOscillator();
-		const gain = audioCtx.createGain();
-		osc.type = type;
-		osc.frequency.setValueAtTime(freq, at);
-		if (glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, at + decay);
-		gain.gain.setValueAtTime(1e-4, at);
-		gain.gain.exponentialRampToValueAtTime(peak, at + attack);
-		gain.gain.exponentialRampToValueAtTime(1e-4, at + attack + decay);
-		osc.connect(gain).connect(soundBus);
-		osc.start(at);
-		osc.stop(at + attack + decay + .02);
-	}
-	function playNoise({ type = "bandpass", freq = 2e3, q = 1, peak = .2, decay = .03, delay = 0 } = {}) {
-		if (!audioCtx || !soundBus || !noiseBuffer) return;
-		const at = audioCtx.currentTime + delay;
-		const src = audioCtx.createBufferSource();
-		const filter = audioCtx.createBiquadFilter();
-		const gain = audioCtx.createGain();
-		src.buffer = noiseBuffer;
-		const offset = Math.random() * Math.max(0, noiseBuffer.duration - decay - .01);
-		filter.type = type;
-		filter.frequency.value = freq;
-		filter.Q.value = q;
-		gain.gain.setValueAtTime(peak, at);
-		gain.gain.exponentialRampToValueAtTime(1e-4, at + decay);
-		src.connect(filter).connect(gain).connect(soundBus);
-		src.start(at, Math.max(0, offset));
-		src.stop(at + decay + .02);
-	}
-	function playScaleNote(steps, type, decay) {
-		const note = steps[scaleStep % steps.length];
-		const octave = Math.floor(scaleStep / steps.length) % 2;
-		scaleStep = (scaleStep + 1) % (steps.length * 2);
-		playTone({
-			type,
-			freq: 261.63 * Math.pow(2, (note + octave * 12) / 12),
-			peak: .16,
-			decay
-		});
-	}
-	const KEY_SOUNDS = {
-		click: () => {
-			playNoise({
-				freq: 2600,
-				q: .7,
-				peak: .3,
-				decay: .016
-			});
-			playTone({
-				type: "triangle",
-				freq: 340,
-				glideTo: 170,
-				peak: .1,
-				decay: .03
-			});
-		},
-		thock: () => {
-			playNoise({
-				type: "lowpass",
-				freq: 900,
-				q: .9,
-				peak: .34,
-				decay: .05
-			});
-			playTone({
-				type: "sine",
-				freq: 165,
-				glideTo: 90,
-				peak: .22,
-				decay: .07
-			});
-		},
-		typewriter: () => {
-			playNoise({
-				freq: 3200,
-				q: .9,
-				peak: .26,
-				decay: .014
-			});
-			playTone({
-				type: "square",
-				freq: 220,
-				glideTo: 120,
-				peak: .09,
-				decay: .04
-			});
-			playNoise({
-				type: "lowpass",
-				freq: 700,
-				peak: .14,
-				decay: .03,
-				delay: .055
-			});
-		},
-		pop: () => {
-			playTone({
-				type: "sine",
-				freq: 720,
-				glideTo: 190,
-				peak: .26,
-				decay: .07
-			});
-		},
-		beep: () => {
-			playTone({
-				type: "square",
-				freq: 920,
-				peak: .1,
-				decay: .045
-			});
-		},
-		osu: () => {
-			playTone({
-				type: "sine",
-				freq: 540,
-				glideTo: 430,
-				peak: .24,
-				decay: .06
-			});
-			playTone({
-				type: "sine",
-				freq: 1080,
-				peak: .07,
-				decay: .035
-			});
-		},
-		hitmarker: () => {
-			playNoise({
-				type: "highpass",
-				freq: 3400,
-				peak: .24,
-				decay: .012
-			});
-			playNoise({
-				type: "highpass",
-				freq: 4200,
-				peak: .14,
-				decay: .01,
-				delay: .045
-			});
-		},
-		sine: () => playTone({
-			type: "sine",
-			freq: 520,
-			peak: .22,
-			decay: .045
-		}),
-		triangle: () => playTone({
-			type: "triangle",
-			freq: 520,
-			peak: .18,
-			decay: .045
-		}),
-		square: () => playTone({
-			type: "square",
-			freq: 520,
-			peak: .09,
-			decay: .04
-		}),
-		sawtooth: () => playTone({
-			type: "sawtooth",
-			freq: 520,
-			peak: .09,
-			decay: .04
-		}),
-		pentatonic: () => playScaleNote([
-			0,
-			2,
-			4,
-			7,
-			9
-		], "sine", .16),
-		wholetone: () => playScaleNote([
-			0,
-			2,
-			4,
-			6,
-			8,
-			10
-		], "triangle", .14)
-	};
-	/** Play the selected keystroke sound when sound is switched on. */
-	function playKeySound() {
-		if (!current.soundOn) return;
-		const voice = KEY_SOUNDS[current.sound] || KEY_SOUNDS.click;
-		try {
-			if (!ensureAudio()) {
-				current = {
-					...current,
-					soundOn: false
-				};
-				writeRaw(KEYS.soundOn, "false");
-				notify();
-				return;
-			}
-			voice();
-		} catch (error) {
-			console.warn("Keystroke sound unavailable:", error);
-			current = {
-				...current,
-				soundOn: false
-			};
-			writeRaw(KEYS.soundOn, "false");
-			notify();
-		}
-	}
 	// _fork-build/src/lib/typingQueue.ts
-	function createTypingQueue(cards) {
-		return {
-			fresh: [...cards],
-			retries: [],
-			nextSeq: 1
-		};
-	}
-	/** Queue a card to come back at `dueAt` (ms timestamp). Re-scheduling replaces its pending retry. */
-	function scheduleRetry(queue, card, dueAt) {
-		return {
-			fresh: queue.fresh,
-			retries: [...queue.retries.filter((entry) => entry.card.cardId !== card.cardId), {
-				card,
-				dueAt,
-				seq: queue.nextSeq
-			}],
-			nextSeq: queue.nextSeq + 1
-		};
-	}
 	/**
-	* Take the next card. Fresh cards are served first. Once none are left, the retry
-	* that is due earliest comes next; if it is not due yet it is pulled forward early
-	* so the session keeps moving instead of stalling on the clock.
+	* Endless review cycles over a fixed list of loaded cards.
+	*
+	* The cursor points at the active card. Clearing a card correctly marks it done for this
+	* cycle; once every card has been cleared once the cycle is complete, the marks reset and
+	* the next cycle begins. A wrong key never clears a card: the cursor simply moves on, so
+	* the missed card stays in the cycle and comes back after the remaining cards.
 	*/
-	function pullNextCard(queue, now) {
-		if (queue.fresh.length > 0) {
-			const [card, ...rest] = queue.fresh;
-			return {
-				queue: {
-					...queue,
-					fresh: rest
-				},
-				next: {
-					card,
-					fromRetry: false,
-					early: false
-				}
-			};
+	var CycleQueue = class {
+		items;
+		cursor = 0;
+		cleared = /* @__PURE__ */ new Set();
+		cycleCount = 0;
+		constructor(items) {
+			this.items = items;
 		}
-		if (queue.retries.length === 0) return {
-			queue,
-			next: null
-		};
-		let bestIndex = 0;
-		for (let index = 1; index < queue.retries.length; index += 1) {
-			const candidate = queue.retries[index];
-			const best = queue.retries[bestIndex];
-			if (candidate.dueAt < best.dueAt || candidate.dueAt === best.dueAt && candidate.seq < best.seq) bestIndex = index;
+		get size() {
+			return this.items.length;
 		}
-		const best = queue.retries[bestIndex];
-		const retries = queue.retries.filter((_, index) => index !== bestIndex);
-		return {
-			queue: {
-				...queue,
-				retries
-			},
-			next: {
-				card: best.card,
-				fromRetry: true,
-				early: best.dueAt > now
+		/** Completed full passes through the loaded cards. */
+		get cycle() {
+			return this.cycleCount;
+		}
+		get clearedCount() {
+			return this.cleared.size;
+		}
+		get remaining() {
+			return Math.max(0, this.items.length - this.cleared.size);
+		}
+		currentIndex() {
+			return this.items.length === 0 ? -1 : this.cursor;
+		}
+		current() {
+			return this.items.length === 0 ? null : this.items[this.cursor];
+		}
+		/** Index of the card `offset` places after the active one, wrapping around. */
+		indexAtOffset(offset) {
+			const size = this.items.length;
+			if (size === 0) return -1;
+			return ((this.cursor + offset) % size + size) % size;
+		}
+		cardAtOffset(offset) {
+			const index = this.indexAtOffset(offset);
+			return index < 0 ? null : this.items[index];
+		}
+		/** True when the card at `index` has already been cleared in the current cycle. */
+		isCleared(index) {
+			return this.cleared.has(index);
+		}
+		/** Move to the next card. The active card goes to the back of the queue. */
+		advance() {
+			if (this.items.length === 0) return;
+			this.cursor = (this.cursor + 1) % this.items.length;
+		}
+		/**
+		* Mark the card at `index` as cleared this cycle. Returns true when that was the last
+		* uncleared card: the cycle count goes up and the marks reset for the next cycle.
+		*/
+		clearAt(index) {
+			if (this.items.length === 0) return false;
+			this.cleared.add(index);
+			if (this.cleared.size >= this.items.length) {
+				this.cleared.clear();
+				this.cycleCount += 1;
+				return true;
 			}
-		};
-	}
+			return false;
+		}
+	};
 	// _fork-build/src/fork/smart.ts
 	const wordObjCache = /* @__PURE__ */ new WeakMap();
 	function normalizeRomaji(text) {
@@ -4453,40 +4353,18 @@
 		}
 	};
 	// _fork-build/src/fork/typing.ts
-	const DIFFICULTY_LABEL = {
-		normal: "Normal",
-		expert: "Expert",
-		master: "Master"
-	};
-	/** Auto-advance delays after each answer state (ms). Enter/Space skips the wait. */
-	const FEEDBACK_MS = {
-		wrong: 1600,
-		hinted: 900,
-		correct: 320
-	};
-	const DEFAULT_RETRY_DELAY_MS = 3e5;
-	const WORDS_ROW_GAP = 8;
-	function isSentenceCard(card) {
-		return card.kind === "sentence" && Boolean(card.sentence);
-	}
-	function formatRetryDelay(ms) {
-		const minutes = ms / 6e4;
-		if (minutes >= 1) return `${Number(minutes.toFixed(1))} min`;
-		return `${Math.max(1, Math.round(ms / 1e3))} sec`;
-	}
-	function shortPrompt(card) {
-		if (card.kind === "sentence" && card.sentence) {
-			const target = card.target?.trim();
-			if (target) return target;
-			return card.sentence.text.length > 8 ? `${card.sentence.text.slice(0, 8)}…` : card.sentence.text;
-		}
-		return card.prompt;
-	}
+	/** How long a wrong key flashes red on the active tile before the next card comes up. */
+	const WRONG_FLASH_MS = 140;
+	const TOAST_MS = 1600;
+	const NARROW_BREAKPOINT = 680;
 	function sentenceSegmentsHTML(segments) {
 		return segments.map((segment) => {
 			const content = segment.reading && segment.reading !== segment.text ? `<ruby>${esc(segment.text)}<rt>${esc(segment.reading)}</rt></ruby>` : esc(segment.text);
 			return segment.target ? `<mark class="kl-target">${content}</mark>` : content;
 		}).join("");
+	}
+	function isSentenceCard(card) {
+		return card.kind === "sentence" && Boolean(card.sentence);
 	}
 	function isTouchPointer() {
 		try {
@@ -4498,876 +4376,577 @@
 	function normalizeWhitespaceFree(text) {
 		return text.replace(/\s+/g, "");
 	}
-	function mountTyping(root, ctx) {
-		const { cards, config } = ctx;
-		const retryDelayMs = config.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
-		const retryLabel = formatRetryDelay(retryDelayMs);
-		const difficulty = config.difficulty ?? "normal";
-		root.innerHTML = `
-    <div class="kl-shell kl-typing-shell">
-      <div class="kl-typing-inner" id="typing-inner" data-feedback="typing">
-        <div class="kl-session-bar">
-          <div class="kl-session-meta">
-            <span class="kl-session-deck">${esc(config.deckName || "Typing session")}</span>
-            <span class="kl-session-dot" aria-hidden="true">·</span>
-            <span class="kl-session-mode">${config.mode === "review" ? "Review" : "Practice"} · ${DIFFICULTY_LABEL[difficulty]}</span>
-            <span class="kl-session-status" id="typing-status" role="status">Type the reading in romaji or kana</span>
-          </div>
-          <div class="kl-session-actions">
-            <button type="button" class="kl-btn kl-btn-ghost kl-session-btn" id="typing-play-btn" title="Play audio (Alt+P)" aria-label="Play audio for this card">${icon("volume", 14)}</button>
-            <button type="button" class="kl-btn kl-btn-ghost kl-session-btn" id="typing-exit-btn" title="Exit (Esc)">${icon("x", 14)}<span>Exit</span></button>
-          </div>
-        </div>
-
-        <div class="kl-progress-row">
-          <span class="kl-progress-label">
-            <span id="typing-done-label">0 of ${cards.length} done</span>
-            <span id="typing-review-label" class="kl-progress-review" hidden></span>
-          </span>
-          <span class="kl-progress-pct" id="typing-progress-pct">0%</span>
-        </div>
-        <div class="kl-progress" id="typing-progress" role="progressbar" aria-label="Session progress" aria-valuemin="0" aria-valuemax="${cards.length}" aria-valuenow="0">
-          <div class="kl-progress-bar" id="typing-progress-bar" style="width: 0%"></div>
-        </div>
-
-        <p class="kl-typing-eyebrow" id="typing-eyebrow" hidden></p>
-
-        <div class="words-wrapper" id="words-wrapper">
-          <div class="words-container" id="words-container" aria-label="Cards in this session"></div>
-        </div>
-
-        <div class="typing-controls-hint" id="typing-controls-hint">
-          <span class="kl-kbd">Tab</span> reading · <span class="kl-kbd">Shift</span> alone meaning ·
-          <span class="kl-kbd">Enter</span> / <span class="kl-kbd">Space</span> continue after an answer ·
-          <span class="kl-kbd">Esc</span> exit
-        </div>
-
-        <div class="live-input-container">
-          <div class="live-input-box-wrapper">
-            <div class="live-input-box" id="live-input-box">
-              <span class="placeholder-text" id="input-placeholder">Type the reading</span>
-              <span id="live-input-text"></span>
-            </div>
-            <input class="mobile-typing-input" id="mobile-typing-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" tabindex="-1" aria-label="Type the answer" />
-          </div>
-        </div>
-
-        <div id="typing-answer" class="kl-typing-answer" aria-live="polite"></div>
-        <div id="typing-feedback" class="kl-typing-feedback" role="status" aria-live="polite"></div>
-        <div id="typing-hints" class="kl-typing-hints"></div>
-      </div>
-    </div>`;
-		const typingInner = root.querySelector("#typing-inner");
-		const statusEl = root.querySelector("#typing-status");
-		const playBtn = root.querySelector("#typing-play-btn");
-		const exitBtn = root.querySelector("#typing-exit-btn");
-		const doneLabel = root.querySelector("#typing-done-label");
-		const reviewLabel = root.querySelector("#typing-review-label");
-		const progressPct = root.querySelector("#typing-progress-pct");
-		const progressEl = root.querySelector("#typing-progress");
-		const progressBar = root.querySelector("#typing-progress-bar");
-		const eyebrowEl = root.querySelector("#typing-eyebrow");
-		const wordsWrapper = root.querySelector("#words-wrapper");
-		const wordsContainer = root.querySelector("#words-container");
-		const liveInputBox = root.querySelector("#live-input-box");
-		const liveInputText = root.querySelector("#live-input-text");
-		const inputPlaceholder = root.querySelector("#input-placeholder");
-		const mobileInput = root.querySelector("#mobile-typing-input");
-		const answerEl = root.querySelector("#typing-answer");
-		const feedbackEl = root.querySelector("#typing-feedback");
-		const hintsEl = root.querySelector("#typing-hints");
-		const appearance = getAppearance();
-		liveInputBox.classList.toggle("hidden", appearance.inputBoxHidden);
-		const tileEls = /* @__PURE__ */ new Map();
-		const fontClass = appearance.font;
-		function buildTileHTML(card) {
-			const sentence = isSentenceCard(card) ? card.sentence : null;
-			const isSentence = Boolean(sentence);
-			let kanjiHTML = "";
-			let romajiHTML = "";
-			if (isSentence && sentence) {
-				const inner = sentence.segments.length ? sentenceSegmentsHTML(sentence.segments) : esc(sentence.text);
-				kanjiHTML = `<div class="kanji-text ${fontClass}">${inner}</div>`;
-				romajiHTML = esc(sentence.reading || "");
-			} else {
-				const word = wordForCard(card);
-				kanjiHTML = `<div class="kanji-text ${fontClass}">${esc(displayTextFor(word))}</div>`;
-				romajiHTML = [...typedRomajiFor(word)].map((ch) => `<span class="char">${esc(ch)}</span>`).join("");
-			}
-			return `<div class="word-item${isSentence ? " kl-sentence-tile" : ""}" data-card-id="${card.cardId}">
-      <div class="kanji-wrapper">${kanjiHTML}</div>
-      <div class="romaji-text hidden">${romajiHTML}</div>
-      <div class="meaning-text hidden">${esc(card.meaning || "")}</div>
-      <span class="kl-tile-mark" aria-hidden="true"></span>
-    </div>`;
+	function commonPrefixLength(a, b) {
+		const left = [...a.toLowerCase()];
+		const right = [...b.toLowerCase()];
+		let index = 0;
+		while (index < left.length && index < right.length && left[index] === right[index]) index += 1;
+		return index;
+	}
+	function sentenceIsPending(raw, normalized, accepted) {
+		const rawLower = normalizeWhitespaceFree(raw.normalize("NFKC").toLowerCase());
+		let typedRomaji = "";
+		try {
+			typedRomaji = normalizeWhitespaceFree(toRomaji(normalized).toLowerCase());
+		} catch {
+			typedRomaji = "";
 		}
-		wordsContainer.innerHTML = cards.map(buildTileHTML).join("");
-		Array.from(wordsContainer.children).forEach((node) => {
-			const el = node;
-			const id = Number(el.dataset.cardId);
-			if (Number.isFinite(id)) tileEls.set(id, el);
-		});
-		function measureRowMetrics() {
-			const items = wordsContainer.querySelectorAll(".word-item");
-			if (!items.length) return null;
-			const heightByTop = /* @__PURE__ */ new Map();
-			items.forEach((el) => {
-				const top = el.offsetTop;
-				heightByTop.set(top, Math.max(heightByTop.get(top) || 0, el.offsetHeight));
-			});
-			const tops = [...heightByTop.keys()].sort((a, b) => a - b);
-			if (!heightByTop.get(tops[0])) return null;
-			return {
-				tops,
-				heightAt: (top) => heightByTop.get(top) || 0
-			};
-		}
-		function applyRowCount() {
-			const rows = getAppearance().rowCount;
-			const metrics = measureRowMetrics();
-			let height;
-			if (metrics && metrics.tops.length >= rows) {
-				const top = metrics.tops[rows - 1];
-				height = top + metrics.heightAt(top);
-			} else if (metrics) {
-				const lastTop = metrics.tops[metrics.tops.length - 1];
-				const pitch = metrics.tops.length > 1 ? lastTop / (metrics.tops.length - 1) : metrics.heightAt(lastTop) + WORDS_ROW_GAP;
-				height = lastTop + metrics.heightAt(lastTop) + (rows - metrics.tops.length) * pitch;
-			} else height = 90 * (parseFloat(String(getAppearance().mainFontSize)) / 2.8) * rows;
-			wordsWrapper.style.height = `${Math.ceil(height)}px`;
-		}
-		function naturalWordsPerRow() {
-			const items = wordsContainer.querySelectorAll(".word-item");
-			if (!items.length) return 1;
-			const hadFixed = wordsContainer.classList.contains("fixed-columns");
-			if (hadFixed) wordsContainer.classList.remove("fixed-columns");
-			const perRow = /* @__PURE__ */ new Map();
-			items.forEach((el) => perRow.set(el.offsetTop, (perRow.get(el.offsetTop) || 0) + 1));
-			if (hadFixed) wordsContainer.classList.add("fixed-columns");
-			return Math.max(1, ...perRow.values());
-		}
-		function applyWordsPerRow() {
-			const natural = naturalWordsPerRow();
-			const setting = getAppearance().wordsPerRow || "auto";
-			const count = setting === "auto" ? natural : Math.min(Math.max(parseInt(setting, 10) || 1, 1), natural);
-			const atTop = count >= natural;
-			const hasSentence = Boolean(wordsContainer.querySelector(".kl-sentence-tile"));
-			wordsContainer.classList.toggle("fixed-columns", !atTop && !hasSentence);
-			wordsContainer.style.setProperty("--words-per-row", String(count));
-			applyRowCount();
-		}
-		function relayout() {
-			applyWordsPerRow();
-			updateDisplay();
-		}
-		let queue = createTypingQueue(cards);
-		let seqRef = 1;
-		let attempt = null;
-		let feedback = null;
-		let phase = "typing";
-		let hints = {
-			reading: false,
-			meaning: false
-		};
-		let tileReview = /* @__PURE__ */ new Set();
-		let resolvedIds = /* @__PURE__ */ new Set();
-		const outcomes = /* @__PURE__ */ new Map();
-		const logged = /* @__PURE__ */ new Set();
-		let hintUsed = false;
-		let startTime = performance.now();
-		let advanceTimer = null;
-		let shift = {
-			down: false,
-			used: false
-		};
-		let finished = false;
-		let destroyed = false;
-		let sentenceRaw = "";
-		let sentenceWrong = "";
-		let attemptMissed = false;
-		let mobileInputLast = "";
-		let session = null;
-		function clearAdvanceTimer() {
-			if (advanceTimer !== null) {
-				window.clearTimeout(advanceTimer);
-				advanceTimer = null;
-			}
-		}
-		function markTileReview(cardId) {
-			if (tileReview.has(cardId)) return;
-			const next = new Set(tileReview);
-			next.add(cardId);
-			tileReview = next;
-		}
-		function markTileResolved(cardId) {
-			if (resolvedIds.has(cardId)) return;
-			const next = new Set(resolvedIds);
-			next.add(cardId);
-			resolvedIds = next;
-		}
-		async function playCardAudio(card) {
-			if (!ctx.playAudio) return;
-			stopWordAudio();
+		return accepted.some((reading) => {
+			if (reading.startsWith(normalized)) return true;
+			let readingRomaji = "";
 			try {
-				const fallback = isSentenceCard(card) ? card.sentence?.text ?? card.prompt : card.accepted[0] ?? card.prompt;
-				await ctx.playAudio(card.audio, fallback);
-			} catch (error) {
-				console.error("Could not play audio", error);
+				readingRomaji = normalizeWhitespaceFree(toRomaji(reading).toLowerCase());
+			} catch {
+				readingRomaji = "";
 			}
+			if (!readingRomaji) return false;
+			return readingRomaji.startsWith(rawLower) || typedRomaji !== "" && readingRomaji.startsWith(typedRomaji);
+		});
+	}
+	/**
+	* The live TangoType-style typing board.
+	*
+	* Loaded cards sit in an endless cycle: the active word is the top-left tile, upcoming
+	* words follow after it. A clean clear marks the tile done and moves it behind the rest;
+	* a wrong key flashes the tile red and moves on without clearing, so the word comes back
+	* later in the cycle. Clearing every card once completes a cycle and starts the next.
+	*/
+	function mountBoard(stage, props) {
+		const { cards, config } = props;
+		const profileId = activeProfileId();
+		const queue = new CycleQueue(cards);
+		const hasSentenceCards = cards.some(isSentenceCard);
+		let difficulty = config.difficulty;
+		let threshold = Math.max(1, Math.round(config.mistakeThreshold));
+		let appearance = getAppearance();
+		let fontClass = appearance.font;
+		let currentCols = 6;
+		let romajiOn = true;
+		const stats = /* @__PURE__ */ new Map();
+		for (const row of props.initialStats) stats.set(row.cardId, row);
+		let dirty = false;
+		let lastMistakeCount = -1;
+		function countMistakes() {
+			let count = 0;
+			for (const stat of stats.values()) if (isMistake(stat, threshold)) count += 1;
+			return count;
 		}
-		function playCurrentAudio() {
-			if (attempt) playCardAudio(attempt.card);
+		function notifyMistakeCount(force = false) {
+			const count = countMistakes();
+			if (!force && count === lastMistakeCount) return;
+			lastMistakeCount = count;
+			props.onMistakeCount(count);
 		}
-		function finish() {
-			if (finished) return;
-			finished = true;
-			clearAdvanceTimer();
-			const ordered = cards.map((card) => outcomes.get(card.cardId)).filter((outcome) => Boolean(outcome));
-			ctx.onComplete(ordered);
-		}
-		function rescheduleCard(card) {
-			queue = scheduleRetry(queue, card, Date.now() + retryDelayMs);
-		}
-		function ensureFirstAttemptMiss(active, hinted, typed, elapsedMs) {
-			if (active.fromRetry) return;
-			if (outcomes.has(active.card.cardId)) return;
-			const outcome = {
-				card: active.card,
-				firstTry: "miss",
-				typed,
-				elapsedMs,
-				...hinted ? { hinted: true } : {}
-			};
-			outcomes.set(active.card.cardId, outcome);
-			if (logged.has(active.card.cardId)) return;
-			logged.add(active.card.cardId);
-			recordFirstAttemptWithPrevious(active.card, "miss", elapsedMs).catch((error) => {
-				console.error("Could not save attempt", error);
+		function flushStats() {
+			if (!dirty) return;
+			dirty = false;
+			replaceAllStats([...stats.values()], profileId).catch((error) => {
+				console.error("Could not save typing stats", error);
 			});
 		}
-		function tileState(cardId, activeId) {
-			const active = activeId === cardId;
-			const inReview = tileReview.has(cardId);
-			const resolved = resolvedIds.has(cardId);
-			if (active) return inReview ? "active-review" : "active";
-			if (inReview) return resolved ? "review-cleared" : "review";
-			if (resolved) return "correct";
-			return "pending";
+		const boardEl = document.createElement("div");
+		boardEl.className = "tt-board";
+		boardEl.innerHTML = `
+    <div class="tt-hint-row" aria-hidden="true">
+      <span class="tt-hint"><kbd class="tt-key">TAB</kbd> TOGGLE ROMAJI READINGS</span>
+      <span class="tt-hint-dot">•</span>
+      <span class="tt-hint"><kbd class="tt-key">CLICK WORD</kbd> SHOW MEANING</span>
+    </div>
+    <div class="tt-grid" id="tt-grid"></div>
+    <div class="tt-input-wrap">
+      <div class="tt-input-box" id="tt-input-box">
+        <span class="tt-input-placeholder">Type active word…</span>
+        <span class="tt-input-text" id="tt-input-text"></span>
+        <span class="tt-caret" aria-hidden="true"></span>
+      </div>
+    </div>
+    <input class="tt-mobile-input" id="tt-mobile-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" tabindex="-1" aria-label="Type the active word" />
+    <div class="tt-footer" aria-live="off">
+      <span class="tt-foot"><span class="tt-foot-label">WORDS TYPED</span> <span class="tt-foot-num" id="tt-words-typed">0</span></span>
+      <span class="tt-foot-sep" aria-hidden="true">/</span>
+      <span class="tt-foot"><span class="tt-foot-label">LOADED</span> <span class="tt-foot-num">${cards.length}w</span></span>
+      <span class="tt-foot-sep" aria-hidden="true">/</span>
+      <span class="tt-foot"><span class="tt-foot-label">CYCLE</span> <span class="tt-foot-num" id="tt-cycle">1</span></span>
+      <span class="tt-foot-sep" aria-hidden="true">/</span>
+      <span class="tt-foot tt-foot-end">CTRL + ENTER TO END TEST</span>
+    </div>
+    <div class="tt-toast" id="tt-toast" role="status" aria-live="polite"></div>`;
+		stage.appendChild(boardEl);
+		const gridEl = boardEl.querySelector("#tt-grid");
+		const inputBoxEl = boardEl.querySelector("#tt-input-box");
+		const inputTextEl = boardEl.querySelector("#tt-input-text");
+		const mobileInput = boardEl.querySelector("#tt-mobile-input");
+		const wordsTypedEl = boardEl.querySelector("#tt-words-typed");
+		const cycleEl = boardEl.querySelector("#tt-cycle");
+		const toastEl = boardEl.querySelector("#tt-toast");
+		let destroyed = false;
+		let finished = false;
+		let locked = false;
+		let attemptToken = 0;
+		let wrongTimer = null;
+		let toastTimer = null;
+		let session = null;
+		let sentenceRaw = "";
+		let cardStartedAt = performance.now();
+		const startedAt = performance.now();
+		let mobileInputLast = "";
+		let flash = null;
+		let typedTotal = 0;
+		let missesTotal = 0;
+		const touches = /* @__PURE__ */ new Map();
+		const meaningOpen = /* @__PURE__ */ new Set();
+		function touch(cardId) {
+			let entry = touches.get(cardId);
+			if (!entry) {
+				entry = {
+					misses: 0,
+					firstKind: null,
+					firstMs: 0
+				};
+				touches.set(cardId, entry);
+			}
+			return entry;
 		}
-		function tileMark(state) {
-			if (state === "correct" || state === "review-cleared") return "✓";
-			if (state === "review" || state === "active-review") return "↻";
-			return "";
+		function computeColumns(settings) {
+			const narrow = window.innerWidth <= NARROW_BREAKPOINT;
+			const setting = settings.wordsPerRow;
+			if (setting === "auto") {
+				if (hasSentenceCards) return narrow ? 1 : 3;
+				return narrow ? 3 : 6;
+			}
+			const requested = clamp(parseInt(setting, 10) || 6, 1, 10);
+			if (hasSentenceCards) return narrow ? 1 : Math.min(requested, 3);
+			return narrow ? Math.min(requested, 3) : requested;
 		}
-		function syncChrome() {
-			const feedbackKind = feedback?.kind ?? null;
-			statusEl.textContent = phase === "typing" ? "Type the reading in romaji or kana" : "Answer shown";
-			typingInner.dataset.feedback = feedbackKind ?? "typing";
-			const total = cards.length;
-			const resolvedCount = resolvedIds.size;
-			const reviewCount = tileReview.size;
-			const pct = total > 0 ? Math.round(resolvedCount / total * 100) : 0;
-			doneLabel.textContent = `${resolvedCount} of ${total} done`;
-			if (reviewCount > 0) {
-				reviewLabel.textContent = ` · ${reviewCount} need review`;
-				reviewLabel.hidden = false;
-				reviewLabel.classList.remove("hidden");
-			} else {
-				reviewLabel.textContent = "";
-				reviewLabel.hidden = true;
-				reviewLabel.classList.add("hidden");
-			}
-			progressPct.textContent = `${pct}%`;
-			progressEl.setAttribute("aria-valuemax", String(total));
-			progressEl.setAttribute("aria-valuenow", String(resolvedCount));
-			progressBar.style.width = `${pct}%`;
-			if (attempt && (attempt.fromRetry || attempt.early)) {
-				eyebrowEl.textContent = attempt.early ? "Review · no new cards left" : "Review";
-				eyebrowEl.hidden = false;
-				eyebrowEl.classList.remove("hidden");
-			} else {
-				eyebrowEl.textContent = "";
-				eyebrowEl.hidden = true;
-				eyebrowEl.classList.add("hidden");
-			}
+		function applyAppearanceToBoard() {
+			fontClass = appearance.font;
+			currentCols = computeColumns(appearance);
+			boardEl.classList.toggle("tt-no-input", appearance.inputBoxHidden);
+			boardEl.classList.toggle("tt-hide-romaji", !romajiOn);
 		}
-		function syncTiles() {
-			const activeId = attempt?.card.cardId ?? null;
-			const feedbackKind = feedback?.kind ?? null;
-			const revealReading = hints.reading || feedbackKind !== null;
-			const revealMeaning = hints.meaning || feedbackKind !== null;
-			for (const card of cards) {
-				const tile = tileEls.get(card.cardId);
-				if (!tile) continue;
-				const active = activeId === card.cardId;
-				const inReview = tileReview.has(card.cardId);
-				const resolved = resolvedIds.has(card.cardId);
-				const state = tileState(card.cardId, activeId);
-				tile.classList.toggle("active", active);
-				tile.classList.toggle("completed", resolved);
-				tile.classList.toggle("kl-review", inReview);
-				tile.dataset.state = state;
-				const text = shortPrompt(card);
-				const label = state === "correct" ? `${text} — first-try correct` : state === "pending" ? `${text} — waiting` : state === "active" ? `${text} — typing now` : `${text} — need to review`;
-				tile.setAttribute("aria-label", label);
-				tile.title = label;
-				if (active) tile.setAttribute("aria-current", "true");
-				else tile.removeAttribute("aria-current");
-				const mark = tile.querySelector(".kl-tile-mark");
-				if (mark) mark.textContent = tileMark(state);
-				const romajiNode = tile.querySelector(".romaji-text");
-				const meaningNode = tile.querySelector(".meaning-text");
-				romajiNode?.classList.toggle("hidden", !(active && revealReading));
-				meaningNode?.classList.toggle("hidden", !(active && revealMeaning));
-			}
-		}
-		function renderAnswer() {
-			const active = attempt;
-			if (!active) {
-				answerEl.innerHTML = "";
-				return;
-			}
-			const feedbackKind = feedback?.kind ?? null;
-			const showReading = hints.reading || feedbackKind !== null;
-			const showMeaning = hints.meaning || feedbackKind !== null;
-			if (!showReading && !showMeaning) {
-				answerEl.innerHTML = "";
-				return;
-			}
-			const card = active.card;
-			const isSentence = isSentenceCard(card);
-			const readingKey = card.accepted[0] ?? "";
-			const readingText = isSentence ? card.sentence?.reading || "Reading not available" : readingKey || "—";
-			const meaningText = card.meaning || "No definition saved for this card.";
-			const howToType = readingKey ? sentenceHowToType(readingKey) : "";
+		function renderGrid() {
+			const rows = clamp(Math.round(appearance.rowCount), ROW_LIMITS.min, ROW_LIMITS.max);
+			const windowSize = Math.min(rows * currentCols, cards.length);
+			gridEl.style.setProperty("--tt-cols", String(currentCols));
 			let html = "";
-			if (showReading) html += `<p class="kl-typing-reading font-jp-sans ${feedbackKind === "wrong" ? "is-bad" : "is-good"}">${esc(readingText)}</p>`;
-			if (showMeaning) html += `<p class="kl-meaning">${esc(meaningText)}</p>`;
-			if (showReading && howToType) html += `<p class="kl-howto-line">How to type <span class="kl-howto">${esc(howToType)}</span></p>`;
-			answerEl.innerHTML = html;
-		}
-		function renderFeedback() {
-			if (!feedback) {
-				feedbackEl.innerHTML = "";
-				return;
-			}
-			if (feedback.kind === "wrong") {
-				const typedHTML = feedback.typed ? `You typed <span class="kl-feedback-typed font-jp-sans">${esc(feedback.typed)}</span>. ` : "";
-				feedbackEl.innerHTML = `
-        <div class="kl-feedback-box kl-feedback-wrong animate-in">
-          <p class="kl-feedback-title">Not quite — marked “Need to review”</p>
-          <p class="kl-feedback-body">${typedHTML}Comes back in ${esc(retryLabel)} (sooner when no new cards are left). Skipping…</p>
-        </div>`;
-				return;
-			}
-			if (feedback.kind === "hinted") {
-				const title = feedback.reason === "miss" ? "Correct after a mistake — marked “Need to review”" : "Correct with a hint — marked “Need to review”";
-				feedbackEl.innerHTML = `
-        <div class="kl-feedback-box kl-feedback-hinted animate-in">
-          <p class="kl-feedback-title">${title}</p>
-          <p class="kl-feedback-body">Back in ${esc(retryLabel)} (sooner when no new cards are left). Next word in a moment…</p>
-        </div>`;
-				return;
-			}
-			const text = attempt?.fromRetry ? "Correct — review cleared" : "Correct — first try";
-			feedbackEl.innerHTML = `<p class="kl-feedback-correct animate-in">${esc(text)}</p>`;
-		}
-		function renderHints() {
-			if (phase !== "typing") {
-				hintsEl.innerHTML = "";
-				return;
-			}
-			hintsEl.innerHTML = `
-      <div class="kl-typing-hint-row">
-        <span class="kl-typing-hint"><span class="kl-kbd">Tab</span> reading</span>
-        <span class="kl-typing-hint"><span class="kl-kbd">Shift</span> meaning</span>
-        <span class="kl-typing-hint kl-typing-hint-note">Either hint marks “Need to review”</span>
-      </div>`;
-		}
-		function renderLiveInput() {
-			liveInputText.innerHTML = "";
-			let chunks = [];
-			let wrong = 0;
-			if (phase === "typing" && attempt) {
-				if (isSentenceCard(attempt.card)) {
-					chunks = [...normalizeSentenceAnswer(sentenceRaw), ...sentenceWrong.split("")];
-					wrong = sentenceWrong.length;
-				} else if (session) {
-					const state = session.getState();
-					chunks = state.typed;
-					wrong = state.wrong;
+			for (let offset = 0; offset < windowSize; offset += 1) {
+				const index = queue.indexAtOffset(offset);
+				const card = cards[index];
+				if (!card) continue;
+				const sentence = isSentenceCard(card);
+				let wordHTML = "";
+				let romajiHTML = "";
+				if (sentence && card.sentence) {
+					wordHTML = card.sentence.segments.length ? sentenceSegmentsHTML(card.sentence.segments) : esc(card.sentence.text);
+					romajiHTML = esc(card.sentence.reading || "");
+				} else {
+					const word = wordForCard(card);
+					wordHTML = esc(displayTextFor(word));
+					romajiHTML = [...typedRomajiFor(word)].map((ch) => `<span class="ch">${esc(ch)}</span>`).join("");
 				}
-			} else if (feedback && feedback.typed) chunks = [...feedback.typed];
-			if (chunks.length === 0) {
-				inputPlaceholder.style.display = "inline";
-				return;
+				const classes = ["tt-tile"];
+				if (offset === 0) classes.push("tt-active");
+				if (queue.isCleared(index)) classes.push("is-cleared");
+				if (meaningOpen.has(index)) classes.push("is-meaning");
+				if (sentence) classes.push("is-sentence");
+				if (offset === 0 && locked) classes.push("tt-wrong");
+				html += `<div class="${classes.join(" ")}" data-index="${index}" data-offset="${offset}">
+        <span class="tt-tile-mark" aria-hidden="true">✓</span>
+        <div class="tt-word ${fontClass}">${wordHTML}</div>
+        <div class="tt-romaji">${romajiHTML}</div>
+        <div class="tt-meaning">${esc(card.meaning || "")}</div>
+      </div>`;
 			}
-			inputPlaceholder.style.display = "none";
-			const validCount = Math.max(0, chunks.length - wrong);
-			chunks.forEach((char, index) => {
+			gridEl.innerHTML = html;
+		}
+		function updateActiveDisplay() {
+			if (destroyed) return;
+			const tile = gridEl.querySelector(".tt-tile.tt-active");
+			if (!tile) return;
+			const card = queue.current();
+			if (!card || isSentenceCard(card) || !session) return;
+			const state = session.getState();
+			const validCount = Math.max(0, state.typed.length - state.wrong);
+			const showCaret = !locked && state.wrong === 0;
+			tile.querySelectorAll(".tt-romaji .ch").forEach((span, index) => {
+				span.classList.toggle("done", index < validCount);
+				span.classList.toggle("cur", showCaret && index === validCount);
+			});
+		}
+		function renderInputBox() {
+			inputTextEl.innerHTML = "";
+			let chars = [];
+			let wrong = 0;
+			if (locked && flash) {
+				chars = [...flash.text];
+				wrong = Math.min(flash.wrong, chars.length);
+			} else {
+				const card = queue.current();
+				if (card) {
+					if (isSentenceCard(card)) chars = [...normalizeSentenceAnswer(sentenceRaw)];
+					else if (session) {
+						const state = session.getState();
+						chars = state.typed;
+						wrong = state.wrong;
+					}
+				}
+			}
+			const validCount = Math.max(0, chars.length - wrong);
+			inputBoxEl.classList.toggle("is-filled", chars.length > 0);
+			inputBoxEl.classList.toggle("is-wrong", wrong > 0);
+			chars.forEach((char, index) => {
 				const span = document.createElement("span");
 				span.textContent = char;
-				span.className = index >= validCount ? "typed-char-wrong" : "typed-char-neutral";
-				liveInputText.appendChild(span);
+				span.className = index >= validCount ? "tt-ch-wrong" : "tt-ch-ok";
+				inputTextEl.appendChild(span);
 			});
 		}
-		function clearAllCharStates() {
-			wordsContainer.querySelectorAll(".char").forEach((span) => {
-				span.classList.remove("current", "neutral-typed");
-			});
+		function updateFooter() {
+			wordsTypedEl.textContent = String(typedTotal);
+			cycleEl.textContent = String(queue.cycle + 1);
 		}
-		function updateDisplay() {
-			const active = attempt;
-			if (!active) return;
-			const activeTile = tileEls.get(active.card.cardId);
-			if (!activeTile) return;
-			if (phase === "typing") {
-				let typed = [];
-				let wrong = 0;
-				if (isSentenceCard(active.card)) {
-					typed = [...normalizeSentenceAnswer(sentenceRaw), ...sentenceWrong.split("")];
-					wrong = sentenceWrong.length;
-				} else if (session) {
-					const state = session.getState();
-					typed = state.typed;
-					wrong = state.wrong;
-				}
-				const validCount = Math.max(0, typed.length - wrong);
-				const spans = activeTile.querySelectorAll(".romaji-text .char");
-				const started = typed.length > 0;
-				spans.forEach((span, idx) => {
-					span.classList.remove("current", "neutral-typed");
-					if (idx < validCount) span.classList.add("neutral-typed");
-					else if (started && wrong === 0 && idx === validCount) span.classList.add("current");
-				});
-			} else wordsContainer.querySelectorAll(".char.current, .char.neutral-typed").forEach((span) => {
-				span.classList.remove("current", "neutral-typed");
-			});
-			renderLiveInput();
-			const firstTile = wordsContainer.children[0];
-			const firstTop = firstTile ? firstTile.offsetTop : 0;
-			const offset = activeTile.offsetTop - firstTop;
-			wordsContainer.style.transform = offset > 0 ? `translateY(-${offset}px)` : "translateY(0px)";
+		function showToast(text) {
+			toastEl.textContent = text;
+			toastEl.classList.add("is-visible");
+			if (toastTimer !== null) clearTimeout(toastTimer);
+			toastTimer = window.setTimeout(() => {
+				toastTimer = null;
+				toastEl.classList.remove("is-visible");
+			}, TOAST_MS);
 		}
-		function renderAll() {
-			syncChrome();
-			syncTiles();
-			renderAnswer();
-			renderFeedback();
-			renderHints();
-			relayout();
-		}
-		function startAttempt(next) {
-			clearAdvanceTimer();
-			attempt = next;
-			phase = "typing";
-			feedback = null;
-			hintUsed = false;
-			hints = {
-				reading: false,
-				meaning: false
-			};
+		function startActive() {
+			if (destroyed || finished) return;
+			const card = queue.current();
+			if (!card) return;
+			attemptToken += 1;
+			const token = attemptToken;
+			cardStartedAt = performance.now();
 			sentenceRaw = "";
-			sentenceWrong = "";
-			attemptMissed = false;
-			shift = {
-				down: false,
-				used: false
-			};
-			startTime = performance.now();
 			mobileInputLast = "";
 			mobileInput.value = "";
-			stopWordAudio();
-			const card = next.card;
-			if (isSentenceCard(card)) {
-				session = null;
-				inputPlaceholder.textContent = "Type the sentence reading";
-			} else {
-				session = new WordTypingSession(wordForCard(card), {
-					keepMistakes: difficulty === "normal",
+			if (isSentenceCard(card)) session = null;
+			else {
+				const word = wordForCard(card);
+				const canonical = typedRomajiFor(word);
+				session = new WordTypingSession(word, {
+					keepMistakes: false,
 					onKeySound: () => playKeySound(),
-					onUserActive: () => void 0,
 					onDisplayChange: () => {
-						if (phase === "typing" && attempt === next) updateDisplay();
+						if (token !== attemptToken || locked || finished || destroyed) return;
+						updateActiveDisplay();
+						renderInputBox();
 					},
 					onMistake: (typed) => {
-						if (phase !== "typing" || attempt !== next) return;
-						handleWrongKey(next, typed);
+						if (token !== attemptToken || locked || finished || destroyed) return;
+						const valid = commonPrefixLength(typed, canonical);
+						handleWrong(card, typed, Math.max(1, typed.length - valid));
 					},
-					onComplete: (canonical) => {
-						if (phase !== "typing" || attempt !== next) return;
-						handleCorrect(next, canonical);
+					onComplete: () => {
+						if (token !== attemptToken || locked || finished || destroyed) return;
+						handleCorrect(card);
 					}
 				});
-				inputPlaceholder.textContent = "Type the reading";
 			}
-			clearAllCharStates();
-			renderAll();
+			renderGrid();
+			updateActiveDisplay();
+			renderInputBox();
+			updateFooter();
 		}
-		function beginNextCard() {
-			if (destroyed || finished) return;
-			clearAdvanceTimer();
-			const pulled = pullNextCard(queue, Date.now());
-			queue = pulled.queue;
-			if (!pulled.next) {
-				finish();
-				return;
+		function handleWrong(card, typed, wrongCount) {
+			if (locked || finished || destroyed) return;
+			attemptToken += 1;
+			locked = true;
+			const elapsedMs = Math.max(0, Math.round(performance.now() - cardStartedAt));
+			missesTotal += 1;
+			const entry = touch(card.cardId);
+			entry.misses += 1;
+			if (entry.firstKind === null) {
+				entry.firstKind = "miss";
+				entry.firstMs = elapsedMs;
 			}
-			const nextInfo = pulled.next;
-			const next = {
-				card: nextInfo.card,
-				fromRetry: nextInfo.fromRetry,
-				early: nextInfo.early,
-				seq: seqRef
+			const now = Date.now();
+			stats.set(card.cardId, applyAttempt(stats.get(card.cardId), card, {
+				firstTry: "miss",
+				elapsedMs,
+				now,
+				missWeight: missWeightFor(difficulty, threshold)
+			}));
+			dirty = true;
+			notifyMistakeCount();
+			session = null;
+			flash = {
+				text: typed,
+				wrong: Math.max(1, wrongCount)
 			};
-			seqRef += 1;
-			startAttempt(next);
-		}
-		function advance() {
-			if (phase === "typing") return;
-			beginNextCard();
-		}
-		function showFeedback(kind, data) {
-			clearAdvanceTimer();
-			phase = kind;
-			feedback = data;
-			mobileInputLast = "";
 			mobileInput.value = "";
-			renderAll();
-			advanceTimer = window.setTimeout(() => {
-				advanceTimer = null;
-				beginNextCard();
-			}, FEEDBACK_MS[kind]);
+			mobileInputLast = "";
+			gridEl.querySelector(".tt-tile.tt-active")?.classList.add("tt-wrong");
+			renderInputBox();
+			if (wrongTimer !== null) clearTimeout(wrongTimer);
+			wrongTimer = window.setTimeout(() => {
+				wrongTimer = null;
+				if (destroyed || finished) return;
+				locked = false;
+				flash = null;
+				queue.advance();
+				startActive();
+			}, WRONG_FLASH_MS);
 		}
-		function revealHint(kind) {
-			const active = attempt;
-			if (!active || phase !== "typing") return;
-			const alreadyShown = hints[kind];
-			markTileReview(active.card.cardId);
-			if (hintUsed) {
-				if (!alreadyShown) {
-					hints = {
-						...hints,
-						[kind]: true
-					};
-					renderAll();
-				}
-				return;
-			}
-			hintUsed = true;
-			if (!alreadyShown) hints = {
-				...hints,
-				[kind]: true
-			};
-			if (!active.fromRetry) ensureFirstAttemptMiss(active, true, "", Math.max(0, Math.round(performance.now() - startTime)));
-			renderAll();
-		}
-		function handleCorrect(active, normalized) {
-			const card = active.card;
-			const elapsedMs = Math.max(0, Math.round(performance.now() - startTime));
-			const usedHint = hintUsed;
-			const missed = attemptMissed;
-			const reason = missed ? "miss" : "hint";
-			if (active.fromRetry) {
-				if (usedHint || missed) {
-					rescheduleCard(card);
-					showFeedback("hinted", {
-						kind: "hinted",
-						typed: normalized,
-						elapsedMs,
-						reason
-					});
-					return;
-				}
-				const existing = outcomes.get(card.cardId);
-				if (existing) outcomes.set(card.cardId, {
-					...existing,
-					retry: "correct"
-				});
-				markTileResolved(card.cardId);
-				showFeedback("correct", {
-					kind: "correct",
-					typed: normalized,
-					elapsedMs
-				});
-				return;
-			}
-			if (usedHint || missed) {
-				ensureFirstAttemptMiss(active, usedHint, normalized, elapsedMs);
-				rescheduleCard(card);
-				showFeedback("hinted", {
-					kind: "hinted",
-					typed: normalized,
-					elapsedMs,
-					reason
-				});
-				return;
-			}
-			const outcome = {
-				card,
+		function handleCorrect(card) {
+			if (locked || finished || destroyed) return;
+			attemptToken += 1;
+			const elapsedMs = Math.max(0, Math.round(performance.now() - cardStartedAt));
+			stats.set(card.cardId, applyAttempt(stats.get(card.cardId), card, {
 				firstTry: "correct",
-				typed: normalized,
-				elapsedMs
-			};
-			outcomes.set(card.cardId, outcome);
-			if (!logged.has(card.cardId)) {
-				logged.add(card.cardId);
-				recordFirstAttemptWithPrevious(card, "correct", elapsedMs).catch((error) => {
-					console.error("Could not save attempt", error);
-				});
+				elapsedMs,
+				now: Date.now()
+			}));
+			dirty = true;
+			const entry = touch(card.cardId);
+			if (entry.firstKind === null) {
+				entry.firstKind = "correct";
+				entry.firstMs = elapsedMs;
 			}
-			markTileResolved(card.cardId);
-			showFeedback("correct", {
-				kind: "correct",
-				typed: normalized,
-				elapsedMs
-			});
-		}
-		function handleWrongKey(active, normalized) {
-			const card = active.card;
-			const elapsedMs = Math.max(0, Math.round(performance.now() - startTime));
-			ensureFirstAttemptMiss(active, hintUsed, normalized, elapsedMs);
-			markTileReview(card.cardId);
-			rescheduleCard(card);
-			if (difficulty === "master") {
-				showFeedback("wrong", {
-					kind: "wrong",
-					typed: normalized,
-					elapsedMs
-				});
-				return;
-			}
-			attemptMissed = true;
-			syncChrome();
-			syncTiles();
-			updateDisplay();
-		}
-		function sentenceIsPending(raw, normalized, accepted) {
-			const rawLower = normalizeWhitespaceFree(raw.normalize("NFKC").toLowerCase());
-			let typedRomaji = "";
-			try {
-				typedRomaji = normalizeWhitespaceFree(toRomaji(normalized).toLowerCase());
-			} catch {
-				typedRomaji = "";
-			}
-			return accepted.some((reading) => {
-				if (reading.startsWith(normalized)) return true;
-				let readingRomaji = "";
-				try {
-					readingRomaji = normalizeWhitespaceFree(toRomaji(reading).toLowerCase());
-				} catch {
-					readingRomaji = "";
-				}
-				if (!readingRomaji) return false;
-				return readingRomaji.startsWith(rawLower) || typedRomaji !== "" && readingRomaji.startsWith(typedRomaji);
-			});
-		}
-		function processSentenceRaw() {
-			const active = attempt;
-			if (!active || phase !== "typing") return;
-			const raw = sentenceRaw;
-			const normalized = normalizeSentenceAnswer(raw);
-			if (!normalized) {
-				updateDisplay();
-				return;
-			}
-			const accepted = active.card.accepted;
-			if (accepted.includes(normalized)) {
-				handleCorrect(active, normalized);
-				return;
-			}
-			if (sentenceIsPending(raw, normalized, accepted)) {
-				updateDisplay();
-				return;
-			}
-			if (difficulty === "master") {
-				sentenceRaw = "";
-				sentenceWrong = "";
-				handleWrongKey(active, normalized);
-				return;
-			}
-			const chars = [...raw];
-			const offending = chars.pop() ?? "";
-			if (difficulty === "normal") {
-				sentenceRaw = chars.join("");
-				sentenceWrong += offending.normalize("NFKC").toLowerCase();
-			} else {
-				sentenceRaw = "";
-				sentenceWrong = "";
-			}
-			handleWrongKey(active, normalized);
+			typedTotal += 1;
+			const cycleDone = queue.clearAt(queue.currentIndex());
+			queue.advance();
+			if (cycleDone) showToast(`CYCLE ${queue.cycle} COMPLETE`);
+			startActive();
 		}
 		function handleAnswerKey(key) {
-			const active = attempt;
-			if (!active || phase !== "typing") return;
-			if (isSentenceCard(active.card)) {
+			if (locked || finished || destroyed) return;
+			const card = queue.current();
+			if (!card) return;
+			if (isSentenceCard(card)) {
 				if (key === "Backspace") {
 					playKeySound();
-					if (sentenceWrong) {
-						sentenceWrong = [...sentenceWrong].slice(0, -1).join("");
-						updateDisplay();
-						return;
-					}
 					if (!sentenceRaw) return;
 					sentenceRaw = [...sentenceRaw].slice(0, -1).join("");
-					updateDisplay();
+					renderInputBox();
 					return;
 				}
 				if (key.length !== 1) return;
 				playKeySound();
-				if (sentenceWrong) {
-					sentenceWrong += key.normalize("NFKC").toLowerCase();
-					handleWrongKey(active, normalizeSentenceAnswer(sentenceRaw + sentenceWrong));
-					return;
-				}
 				sentenceRaw += key;
-				processSentenceRaw();
+				processSentenceRaw(card);
 				return;
 			}
 			if (key !== "Backspace" && key.length !== 1) return;
 			session?.handleKey(key);
 		}
+		function processSentenceRaw(card) {
+			if (locked || finished || destroyed) return;
+			const raw = sentenceRaw;
+			const normalized = normalizeSentenceAnswer(raw);
+			if (!normalized) {
+				renderInputBox();
+				return;
+			}
+			const accepted = card.accepted;
+			if (accepted.includes(normalized)) {
+				handleCorrect(card);
+				return;
+			}
+			if (sentenceIsPending(raw, normalized, accepted)) {
+				renderInputBox();
+				return;
+			}
+			sentenceRaw = "";
+			handleWrong(card, normalized, 1);
+		}
 		function readMobileInput() {
+			if (locked || finished || destroyed) {
+				mobileInput.value = "";
+				mobileInputLast = "";
+				return;
+			}
 			const now = mobileInput.value;
 			const before = mobileInputLast;
 			mobileInputLast = now;
-			if (phase !== "typing") return;
+			const token = attemptToken;
 			let shared = 0;
 			while (shared < now.length && shared < before.length && now[shared] === before[shared]) shared += 1;
-			for (let i = before.length - shared; i > 0; i -= 1) handleAnswerKey("Backspace");
-			for (const ch of now.slice(shared)) handleAnswerKey(ch);
+			for (let i = before.length - shared; i > 0; i -= 1) {
+				handleAnswerKey("Backspace");
+				if (token !== attemptToken) return;
+			}
+			for (const ch of now.slice(shared)) {
+				handleAnswerKey(ch);
+				if (token !== attemptToken) return;
+			}
 			if (now.length > 64) {
 				mobileInput.value = "";
 				mobileInputLast = "";
 			}
 		}
-		function handleExit() {
-			if (window.confirm("Leave this session? Attempts already logged stay in your local history.")) {
-				stopWordAudio();
-				ctx.onExit();
+		function finish() {
+			if (finished || destroyed) return;
+			finished = true;
+			attemptToken += 1;
+			if (wrongTimer !== null) {
+				clearTimeout(wrongTimer);
+				wrongTimer = null;
 			}
-		}
-		function resetShift() {
-			shift = {
-				down: false,
-				used: false
+			locked = false;
+			flash = null;
+			const outcomes = [];
+			for (const card of cards) {
+				const entry = touches.get(card.cardId);
+				if (!entry || entry.firstKind === null) continue;
+				outcomes.push({
+					card,
+					firstTry: entry.firstKind,
+					elapsedMs: Math.max(0, Math.round(entry.firstMs)),
+					misses: entry.misses
+				});
+			}
+			const clean = outcomes.filter((outcome) => outcome.firstTry === "correct").length;
+			const summary = {
+				wordsTyped: typedTotal,
+				misses: missesTotal,
+				clean,
+				unique: outcomes.length,
+				loaded: cards.length,
+				cycles: queue.cycle,
+				elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
+				outcomes
 			};
+			flushStats();
+			props.onFinish(summary);
+		}
+		function toggleRomaji() {
+			romajiOn = !romajiOn;
+			boardEl.classList.toggle("tt-hide-romaji", !romajiOn);
+		}
+		function overlaysOpen() {
+			const palette = document.getElementById("palette-overlay");
+			if (palette && !palette.hidden) return true;
+			const modal = document.getElementById("profile-modal");
+			if (modal && !modal.hidden) return true;
+			return false;
 		}
 		function onKeyDown(event) {
+			if (destroyed || finished || event.isComposing) return;
 			const target = event.target;
-			if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA")) return;
-			if (finished || destroyed) return;
-			if (event.key === "Escape") {
+			if (target) {
+				const tag = target.tagName;
+				if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || target.isContentEditable) return;
+			}
+			if (overlaysOpen()) return;
+			const mod = event.ctrlKey || event.metaKey;
+			if (mod && event.key === "Enter") {
 				event.preventDefault();
-				handleExit();
+				finish();
 				return;
 			}
 			if (event.key === "Tab") {
+				if (event.ctrlKey || event.metaKey || event.altKey) return;
 				event.preventDefault();
-				shift.used = true;
-				if (phase === "typing") revealHint("reading");
+				toggleRomaji();
 				return;
 			}
-			if (event.key === "Shift") {
-				if (!shift.down) shift = {
-					down: true,
-					used: false
-				};
+			if (mod || event.altKey) return;
+			if (locked) {
+				if (event.key.length === 1 || event.key === "Backspace") event.preventDefault();
 				return;
 			}
-			if (shift.down) shift.used = true;
-			if (event.altKey && event.code === "KeyP") {
-				event.preventDefault();
-				playCurrentAudio();
-				return;
-			}
-			if (phase !== "typing" && (event.key === "Enter" || event.key === " ")) {
-				event.preventDefault();
-				advance();
-				return;
-			}
-			if (phase !== "typing") return;
-			if (event.ctrlKey || event.metaKey || event.altKey) return;
 			if (event.key === "Backspace") {
 				event.preventDefault();
 				handleAnswerKey("Backspace");
 				return;
 			}
-			if (event.key.length !== 1) return;
-			event.preventDefault();
-			handleAnswerKey(event.key);
-		}
-		function onKeyUp(event) {
-			if (event.key !== "Shift") return;
-			const state = shift;
-			shift = {
-				down: false,
-				used: state.used
-			};
-			if (state.down && !state.used && phase === "typing") {
+			if (event.key.length === 1) {
 				event.preventDefault();
-				revealHint("meaning");
+				handleAnswerKey(event.key);
 			}
 		}
-		function onRootClick(event) {
-			if (event.target?.closest("button, a, input, select, textarea")) return;
+		function onBoardClick(event) {
+			const target = event.target;
+			if (!target) return;
+			const tile = target.closest(".tt-tile");
+			if (tile && gridEl.contains(tile)) {
+				const index = Number(tile.dataset.index);
+				if (Number.isFinite(index)) {
+					if (meaningOpen.has(index)) {
+						meaningOpen.delete(index);
+						tile.classList.remove("is-meaning");
+					} else {
+						meaningOpen.add(index);
+						tile.classList.add("is-meaning");
+					}
+				}
+			} else if (target.closest("button, a, input, select, textarea")) return;
 			if (isTouchPointer()) {
-				if (phase === "typing") mobileInput.focus({ preventScroll: true });
+				mobileInput.focus({ preventScroll: true });
 				return;
 			}
 			if (document.activeElement instanceof HTMLElement && document.activeElement !== mobileInput) document.activeElement.blur();
 		}
 		function onResize() {
-			if (!destroyed) relayout();
+			if (destroyed) return;
+			const next = computeColumns(appearance);
+			if (next === currentCols) return;
+			currentCols = next;
+			renderGrid();
+			if (locked) gridEl.querySelector(".tt-tile.tt-active")?.classList.add("tt-wrong");
+			updateActiveDisplay();
 		}
-		function onPlayClick() {
-			playCurrentAudio();
-			playBtn.blur();
-		}
-		function onExitClick() {
-			handleExit();
-			exitBtn.blur();
-		}
-		playBtn.addEventListener("click", onPlayClick);
-		exitBtn.addEventListener("click", onExitClick);
-		mobileInput.addEventListener("input", readMobileInput);
-		root.addEventListener("click", onRootClick);
+		const unsubscribeAppearance = onAppearanceChange((settings) => {
+			if (destroyed) return;
+			appearance = settings;
+			applyAppearanceToBoard();
+			renderGrid();
+			if (locked) gridEl.querySelector(".tt-tile.tt-active")?.classList.add("tt-wrong");
+			updateActiveDisplay();
+		});
 		window.addEventListener("keydown", onKeyDown);
-		window.addEventListener("keyup", onKeyUp);
-		window.addEventListener("blur", resetShift);
-		window.addEventListener("mousedown", resetShift);
-		window.addEventListener("touchstart", resetShift);
 		window.addEventListener("resize", onResize);
+		mobileInput.addEventListener("input", readMobileInput);
+		boardEl.addEventListener("click", onBoardClick);
+		applyAppearanceToBoard();
 		loadKanjiYomi();
-		const pulled = pullNextCard(queue, Date.now());
-		queue = pulled.queue;
-		if (pulled.next) startAttempt({
-			card: pulled.next.card,
-			fromRetry: pulled.next.fromRetry,
-			early: pulled.next.early,
-			seq: 0
-		});
-		else queueMicrotask(() => {
-			if (!destroyed) finish();
-		});
-		if (document.fonts && typeof document.fonts.ready?.then === "function") document.fonts.ready.then(() => {
-			if (!destroyed) relayout();
-		}).catch(() => void 0);
-		return { destroy() {
-			destroyed = true;
-			clearAdvanceTimer();
-			stopWordAudio();
-			playBtn.removeEventListener("click", onPlayClick);
-			exitBtn.removeEventListener("click", onExitClick);
-			root.removeEventListener("click", onRootClick);
-			mobileInput.removeEventListener("input", readMobileInput);
-			window.removeEventListener("keydown", onKeyDown);
-			window.removeEventListener("keyup", onKeyUp);
-			window.removeEventListener("blur", resetShift);
-			window.removeEventListener("mousedown", resetShift);
-			window.removeEventListener("touchstart", resetShift);
-			window.removeEventListener("resize", onResize);
-		} };
+		notifyMistakeCount(true);
+		startActive();
+		return {
+			destroy() {
+				if (destroyed) return;
+				destroyed = true;
+				attemptToken += 1;
+				if (wrongTimer !== null) {
+					clearTimeout(wrongTimer);
+					wrongTimer = null;
+				}
+				if (toastTimer !== null) {
+					clearTimeout(toastTimer);
+					toastTimer = null;
+				}
+				flushStats();
+				unsubscribeAppearance();
+				window.removeEventListener("keydown", onKeyDown);
+				window.removeEventListener("resize", onResize);
+				mobileInput.removeEventListener("input", readMobileInput);
+				boardEl.removeEventListener("click", onBoardClick);
+				boardEl.remove();
+			},
+			setDifficulty(next) {
+				difficulty = next;
+			},
+			setThreshold(next) {
+				const value = Math.max(1, Math.round(next));
+				if (value === threshold) return;
+				threshold = value;
+				notifyMistakeCount();
+			},
+			focus() {
+				if (destroyed) return;
+				if (isTouchPointer()) {
+					mobileInput.focus({ preventScroll: true });
+					return;
+				}
+				const active = document.activeElement;
+				if (active instanceof HTMLElement && active !== document.body && active !== mobileInput) active.blur();
+			}
+		};
 	}
 	// _fork-build/src/fork/anki.ts
 	/** Last seen state per backend so the ANKI tab paints instantly when reopened. */
@@ -5393,7 +4972,7 @@
 		value: "sentence",
 		label: "Sentence"
 	}];
-	const CARD_TYPE_HINTS$1 = {
+	const CARD_TYPE_HINTS = {
 		word: "Type the reading of each vocabulary word on its own.",
 		sentence: "Type the reading of the whole sentence. The word you are learning stays highlighted; furigana comes from the deck or is derived automatically."
 	};
@@ -5882,7 +5461,7 @@
         <span id="card-type-label" class="kl-label kl-config-label">Card type</span>
         <div class="kl-config-field">
           <div class="kl-seg kl-anki-seg" role="group" aria-labelledby="card-type-label">${cardTypeButtons}</div>
-          <p class="kl-hint">${esc(CARD_TYPE_HINTS$1[cardType])}</p>
+          <p class="kl-hint">${esc(CARD_TYPE_HINTS[cardType])}</p>
         </div>`;
 			}
 			const emptyPool = !ankiOffline && ready && counts && counts[source] === 0 ? "<p class=\"kl-type-empty kl-anki-empty\">Nothing in this pool right now. Pick another pool or deck.</p>" : "";
@@ -5935,7 +5514,7 @@
 
             <section class="kl-panel kl-config-panel" aria-label="Typing settings">
               <h2 class="kl-config-panel-title">Next step</h2>
-              <p class="kl-hint kl-desk-note">Card text sizes, retry delay, font, theme and sounds live in the CONFIG tab. Pick your session pool, order and card count in the TYPE tab.</p>
+              <p class="kl-hint kl-desk-note">Card text sizes, Mistake Book threshold, font, theme and sounds live in the CONFIG tab. Pick your session pool, order and card count in the TYPE tab.</p>
             </section>
           </aside>
         </div>
@@ -6012,14 +5591,14 @@
 			key: "sub",
 			id: "size-sub",
 			label: "Reading & input",
-			hint: "The revealed reading, the typing input, and the sentence reading line.",
+			hint: "The romaji reading under each word, the typing input, and the sentence reading line.",
 			limits: SIZE_LIMITS.sub
 		},
 		{
 			key: "meaning",
 			id: "size-meaning",
 			label: "Definition",
-			hint: "The meaning line shown after a hint, miss, or correct answer.",
+			hint: "The meaning shown on a word tile when you click the word.",
 			limits: SIZE_LIMITS.meaning
 		}
 	];
@@ -6029,6 +5608,11 @@
 	function percent(value, min, max) {
 		const ratio = max > min ? (value - min) / (max - min) * 100 : 0;
 		return `${Math.round(ratio * 10) / 10}%`;
+	}
+	function thresholdWeightText(difficulty, threshold) {
+		if (difficulty === "expert") return "2 misses per wrong key (Expert)";
+		if (difficulty === "master") return `${threshold} miss${threshold === 1 ? "" : "es"} per wrong key (Master — one wrong key adds the whole threshold)`;
+		return "1 miss per wrong key (Normal)";
 	}
 	function mountConfig(root) {
 		let destroyed = false;
@@ -6058,8 +5642,9 @@
         </div>
       </div>`;
 			}).join("");
-			const retry = prefs.retryDelayMin;
-			const retryText = `${retry} min`;
+			const threshold = prefs.mistakeThreshold;
+			const thresholdText = `${threshold} miss${threshold === 1 ? "" : "es"}`;
+			const weightText = thresholdWeightText(prefs.difficulty, threshold);
 			const rows = appearance.rowCount;
 			const rowsText = String(rows);
 			const wordSpacingButtons = `<button type="button" class="kl-seg-btn${!appearance.tightSpacing ? " is-active" : ""}" data-action="spacing-normal" aria-pressed="${!appearance.tightSpacing}">Normal</button>
@@ -6073,7 +5658,7 @@
         <header class="kl-view-header kl-config-header">
           <p class="kl-view-eyebrow">Config</p>
           <h1 class="kl-view-title">Typing settings</h1>
-          <p class="kl-view-lead">Saved in this browser and applied to every session.</p>
+          <p class="kl-view-lead">Saved in this browser and applied to the live typing board.</p>
         </header>
 
         <div class="kl-config-grid">
@@ -6093,13 +5678,13 @@
               <h2 class="kl-config-panel-title">Session &amp; appearance</h2>
               <div class="kl-config-rows">
                 <div class="kl-row">
-                  <label for="retry-delay" class="kl-row-label">Retry delay</label>
+                  <label for="mistake-threshold" class="kl-row-label">Mistake Book threshold</label>
                   <div class="kl-row-body">
                     <div class="kl-slider-line">
-                      <input id="retry-delay" type="range" class="kl-slider kl-config-slider" data-slider="retry" min="${RETRY_DELAY_LIMITS.min}" max="${RETRY_DELAY_LIMITS.max}" step="${RETRY_DELAY_LIMITS.step}" value="${retry}" style="--pct: ${percent(retry, RETRY_DELAY_LIMITS.min, RETRY_DELAY_LIMITS.max)}" aria-valuetext="${esc(retryText)}" />
-                      <output for="retry-delay" class="kl-slider-value kl-tabular" data-slider-output="retry" aria-live="polite">${esc(retryText)}</output>
+                      <input id="mistake-threshold" type="range" class="kl-slider kl-config-slider" data-slider="threshold" min="${MISTAKE_THRESHOLD_LIMITS.min}" max="${MISTAKE_THRESHOLD_LIMITS.max}" step="${MISTAKE_THRESHOLD_LIMITS.step}" value="${threshold}" style="--pct: ${percent(threshold, MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max)}" aria-valuetext="${esc(thresholdText)}" />
+                      <output for="mistake-threshold" class="kl-slider-value kl-tabular" data-slider-output="threshold" aria-live="polite">${esc(thresholdText)}</output>
                     </div>
-                    <p class="kl-hint">Words you miss or use a hint on come back after this delay and repeat until typed correctly. Once new cards run out, pending retries return early so the session never stalls.</p>
+                    <p class="kl-hint">Cumulative misses needed to put a word in the Mistake Book (1–10). Misses come from wrong keys: <span data-threshold-weight>${esc(weightText)}</span>. Misses never reset.</p>
                   </div>
                 </div>
 
@@ -6199,7 +5784,7 @@
 					ignoreNotify = true;
 					resetAppearance();
 					ignoreNotify = false;
-					prefs = updatePrefs({ retryDelayMin: RETRY_DELAY_LIMITS.default });
+					prefs = updatePrefs({ mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default });
 					appearance = getAppearance();
 					render();
 					break;
@@ -6265,10 +5850,13 @@
 				ignoreNotify = false;
 				const text = formatRem(next, key);
 				updateSliderUI(slider, text, next, limits.min, limits.max, text);
-			} else if (kind === "retry") {
-				const next = clamp(Math.round(value), RETRY_DELAY_LIMITS.min, RETRY_DELAY_LIMITS.max);
-				prefs = updatePrefs({ retryDelayMin: next });
-				updateSliderUI(slider, `${next} min`, next, RETRY_DELAY_LIMITS.min, RETRY_DELAY_LIMITS.max, `${next} minutes`);
+			} else if (kind === "threshold") {
+				const next = clamp(Math.round(value), MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max);
+				prefs = updatePrefs({ mistakeThreshold: next });
+				const label = `${next} miss${next === 1 ? "" : "es"}`;
+				updateSliderUI(slider, label, next, MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max, label);
+				const weight = root.querySelector("[data-threshold-weight]");
+				if (weight) weight.textContent = thresholdWeightText(prefs.difficulty, next);
 			} else if (kind === "rows") {
 				const next = clamp(Math.round(value), ROW_LIMITS.min, ROW_LIMITS.max);
 				ignoreNotify = true;
@@ -6284,26 +5872,914 @@
 			root.innerHTML = "";
 		} };
 	}
+	// _fork-build/src/lib/audio.ts
+	let mediaPlayer = null;
+	let mediaUrl = null;
+	/**
+	* Bumped on every new playback and on every stop. Async media resolution
+	* checks it after awaiting so a stale card's audio can never start.
+	*/
+	let playbackGeneration = 0;
+	function getMediaPlayer() {
+		if (typeof Audio === "undefined") return null;
+		if (!mediaPlayer) mediaPlayer = new Audio();
+		return mediaPlayer;
+	}
+	function stopSpeech() {
+		if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+	}
+	function stopMedia() {
+		if (!mediaPlayer) return;
+		try {
+			mediaPlayer.pause();
+			mediaPlayer.currentTime = 0;
+		} catch {}
+	}
+	/** Immediately cut any card audio: stop media playback, cancel speech, invalidate pending plays. */
+	function stopWordAudio() {
+		playbackGeneration += 1;
+		stopSpeech();
+		stopMedia();
+	}
+	function speakFallback(text, generation) {
+		if (generation !== playbackGeneration) return;
+		if (!text || typeof speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") return;
+		stopSpeech();
+		const utterance = new SpeechSynthesisUtterance(text);
+		utterance.lang = "ja-JP";
+		utterance.rate = 1.05;
+		try {
+			const japanese = (speechSynthesis.getVoices?.() ?? []).find((voice) => voice.lang?.toLowerCase().startsWith("ja"));
+			if (japanese) utterance.voice = japanese;
+		} catch {}
+		speechSynthesis.speak(utterance);
+	}
+	async function playMedia(url, generation) {
+		if (generation !== playbackGeneration) return false;
+		const player = getMediaPlayer();
+		if (!player) return false;
+		try {
+			if (mediaUrl !== url) {
+				player.src = url;
+				mediaUrl = url;
+			} else player.currentTime = 0;
+			await player.play();
+			if (generation !== playbackGeneration) {
+				player.pause();
+				player.currentTime = 0;
+				return false;
+			}
+			return true;
+		} catch {
+			return false;
+		}
+	}
+	/**
+	* Play a word's audio: first try the card's own media file from the active backend,
+	* then fall back to browser speech synthesis for the reading. Any previous card's
+	* audio is cut before the new one starts.
+	*/
+	async function playWordAudio(backend, files, fallbackText) {
+		playbackGeneration += 1;
+		const generation = playbackGeneration;
+		stopSpeech();
+		stopMedia();
+		const filename = files?.[0];
+		if (filename) {
+			const source = getDeckSource(backend);
+			let url = null;
+			if (source.getMediaUrl) try {
+				url = await source.getMediaUrl(filename);
+			} catch {
+				url = null;
+			}
+			if (generation !== playbackGeneration) return;
+			if (url && await playMedia(url, generation)) return;
+		}
+		speakFallback(fallbackText, generation);
+	}
 	// _fork-build/src/lib/jisho.ts
 	/** Jisho search URL for a word or sentence, opened in a new tab. */
 	function jishoUrl(text) {
 		return `https://jisho.org/search/${encodeURIComponent(text)}`;
 	}
-	// _fork-build/src/fork/mistakes.ts
-	const SORTS = [
+	// _fork-build/src/fork/type.ts
+	const SOURCES = [
 		{
-			value: "weak-first",
-			label: "Needs work first"
+			value: "whole",
+			label: "Whole deck"
 		},
 		{
-			value: "failed-first",
-			label: "Failed first"
+			value: "due-today",
+			label: "Due today"
 		},
 		{
-			value: "passed-first",
-			label: "Passed first"
+			value: "due-tomorrow",
+			label: "Due tomorrow"
 		}
 	];
+	const ORDERS = [
+		{
+			value: "weak-first",
+			label: "Weak first"
+		},
+		{
+			value: "shuffle",
+			label: "Shuffle"
+		},
+		{
+			value: "deck-order",
+			label: "Deck order"
+		}
+	];
+	const MISTAKE_ORDERS = [
+		{
+			value: "weak-first",
+			label: "Weak first"
+		},
+		{
+			value: "shuffle",
+			label: "Shuffle"
+		},
+		{
+			value: "deck-order",
+			label: "Most misses"
+		}
+	];
+	const DIFFICULTIES = [
+		{
+			value: "normal",
+			label: "Normal"
+		},
+		{
+			value: "expert",
+			label: "Expert"
+		},
+		{
+			value: "master",
+			label: "Master"
+		}
+	];
+	const CARD_TYPES = [{
+		value: "word",
+		label: "Word"
+	}, {
+		value: "sentence",
+		label: "Sentence"
+	}];
+	const MISTAKE_KINDS = [
+		{
+			value: "all",
+			label: "All"
+		},
+		{
+			value: "word",
+			label: "Word"
+		},
+		{
+			value: "sentence",
+			label: "Sentence"
+		}
+	];
+	const DIFFICULTY_HINT = "Normal 1 miss · Expert 2 · Master threshold = instant Mistake Book";
+	/** Set by the Mistake Book view so the next mount of TYPE starts in the mistake pool. */
+	let pendingMistakePool = false;
+	function requestMistakePool() {
+		pendingMistakePool = true;
+	}
+	function effectiveDeck(prefs) {
+		return prefs.backend === "mock" ? MOCK_DECK_NAME : prefs.deckName;
+	}
+	function formatCount$1(value) {
+		try {
+			return new Intl.NumberFormat("en-US").format(value);
+		} catch {
+			return String(value);
+		}
+	}
+	function isAbort(cause) {
+		if (!cause || typeof cause !== "object") return false;
+		return cause.name === "AbortError";
+	}
+	function sortMistakeRows(rows, order, now) {
+		if (order === "shuffle") return shuffle(rows, Math.random);
+		const sorted = [...rows];
+		if (order === "weak-first") sorted.sort((a, b) => weaknessScore(b, now) - weaknessScore(a, now) || b.misses - a.misses || (b.lastMissAt ?? 0) - (a.lastMissAt ?? 0) || a.prompt.localeCompare(b.prompt));
+		else sorted.sort((a, b) => b.misses - a.misses || (b.lastMissAt ?? 0) - (a.lastMissAt ?? 0) || a.prompt.localeCompare(b.prompt));
+		return sorted;
+	}
+	function alertButton(item) {
+		const cls = item.primary ? "kl-btn kl-btn-primary tt-alert-btn" : "kl-btn tt-alert-btn";
+		const valueAttr = item.value !== void 0 ? ` data-value="${esc(item.value)}"` : "";
+		return `<button type="button" class="${cls}" data-action="${esc(item.action)}"${valueAttr}>${esc(item.label)}</button>`;
+	}
+	function mountType(root, ctx) {
+		let destroyed = false;
+		let prefs = loadFullPrefs();
+		let poolMode = pendingMistakePool ? "mistakes" : "anki";
+		pendingMistakePool = false;
+		let mistakeKind = "all";
+		let mistakeCount = 0;
+		let board = null;
+		let controller = null;
+		let loadSeq = 0;
+		let countsSeq = 0;
+		let counts = null;
+		let countsKey = "";
+		let offlineError = null;
+		let statusText = "";
+		let stageState = {
+			kind: "loading",
+			message: "Loading…"
+		};
+		root.innerHTML = `<div class="tt-page">
+    <div class="tt-shell">
+      <header class="tt-head">
+        <div class="tt-head-row">
+          <div class="tt-tabs" role="group" aria-label="Card pool">
+            <button type="button" class="tt-tab" data-action="mode" data-value="anki">Anki</button>
+            <button type="button" class="tt-tab" data-action="mode" data-value="mistakes">Mistake Book <span class="tt-tab-count" data-mistake-count>0</span></button>
+          </div>
+          <div class="tt-head-tools">
+            <button type="button" class="tt-tool" data-action="reload" title="Reload cards" aria-label="Reload cards">${icon("refresh", 15)}</button>
+            <button type="button" class="tt-tool" data-action="open-anki" title="Deck and field mapping" aria-label="Deck and field mapping">${icon("layers", 15)}</button>
+            <button type="button" class="tt-tool" data-action="open-config" title="Typing settings (Ctrl K)" aria-label="Open typing settings">${icon("sliders", 15)}</button>
+          </div>
+        </div>
+        <div class="tt-head-meta">
+          <span class="tt-deck-kind"></span>
+          <span class="tt-deck-name"></span>
+          <span class="tt-status" role="status" aria-live="polite"></span>
+        </div>
+      </header>
+      <div class="tt-chips" data-chips></div>
+      <p class="tt-book-note" data-book-note hidden></p>
+      <div class="tt-stage" id="tt-stage"></div>
+    </div>
+  </div>`;
+		const stageEl = root.querySelector("#tt-stage");
+		const chipsEl = root.querySelector("[data-chips]");
+		const bookNoteEl = root.querySelector("[data-book-note]");
+		const kindEl = root.querySelector(".tt-deck-kind");
+		const nameEl = root.querySelector(".tt-deck-name");
+		const statusEl = root.querySelector(".tt-status");
+		const tabAnki = root.querySelector(".tt-tab[data-value=\"anki\"]");
+		const tabMistakes = root.querySelector(".tt-tab[data-value=\"mistakes\"]");
+		function chip(action, value, label, active, extra = "") {
+			return `<button type="button" class="tt-chip${active ? " is-active" : ""}" data-action="${esc(action)}" data-value="${esc(value)}" aria-pressed="${active}">${esc(label)}${extra}</button>`;
+		}
+		function group(label, inner, hint = "") {
+			return `<div class="tt-chip-group"><span class="tt-chip-label">${esc(label)}</span><div class="tt-chip-row" role="group" aria-label="${esc(label)}">${inner}</div>${hint}</div>`;
+		}
+		function countChip(value, label, active) {
+			return chip("count", String(value), label, active);
+		}
+		function chipsHTML() {
+			const parts = [];
+			if (poolMode === "anki") {
+				const poolChips = SOURCES.map((source) => {
+					const count = counts?.[source.value];
+					const suffix = `<span class="tt-chip-count">${count === void 0 ? "…" : esc(formatCount$1(count))}</span>`;
+					return chip("source", source.value, source.label, prefs.source === source.value, suffix);
+				}).join("");
+				parts.push(group("Pool", poolChips));
+				const choices = COUNT_CHOICES;
+				const countChips = [];
+				if (prefs.count > 0 && !choices.includes(prefs.count)) countChips.push(countChip(prefs.count, String(prefs.count), true));
+				for (const n of choices) countChips.push(countChip(n, String(n), prefs.count === n));
+				countChips.push(countChip(0, "Max", prefs.count === 0));
+				parts.push(group("How many", countChips.join("")));
+				parts.push(group("Order", ORDERS.map((order) => chip("order", order.value, order.label, prefs.order === order.value)).join("")));
+				parts.push(group("Type", CARD_TYPES.map((type) => chip("cardType", type.value, type.label, prefs.cardType === type.value)).join("")));
+			} else {
+				parts.push(group("Order", MISTAKE_ORDERS.map((order) => chip("order", order.value, order.label, prefs.order === order.value)).join("")));
+				parts.push(group("Type", MISTAKE_KINDS.map((kind) => chip("mistake-kind", kind.value, kind.label, mistakeKind === kind.value)).join("")));
+			}
+			parts.push(group("Level", DIFFICULTIES.map((level) => chip("difficulty", level.value, level.label, prefs.difficulty === level.value)).join(""), `<span class="tt-chip-hint">${esc(DIFFICULTY_HINT)}</span>`));
+			return parts.join("");
+		}
+		function updateBookNote() {
+			if (poolMode !== "mistakes") {
+				bookNoteEl.hidden = true;
+				bookNoteEl.innerHTML = "";
+				return;
+			}
+			const threshold = prefs.mistakeThreshold;
+			bookNoteEl.hidden = false;
+			bookNoteEl.innerHTML = `<span class="tt-book-note-text">Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? "" : "es"}. Each wrong key adds 1 miss on Normal, 2 on Expert, and ${threshold} on Master.</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
+		}
+		function syncShell() {
+			if (destroyed) return;
+			tabAnki.classList.toggle("is-active", poolMode === "anki");
+			tabAnki.setAttribute("aria-pressed", String(poolMode === "anki"));
+			tabMistakes.classList.toggle("is-active", poolMode === "mistakes");
+			tabMistakes.setAttribute("aria-pressed", String(poolMode === "mistakes"));
+			const countEl = tabMistakes.querySelector("[data-mistake-count]");
+			if (countEl) countEl.textContent = String(mistakeCount);
+			kindEl.textContent = poolMode === "anki" ? prefs.backend === "mock" ? "Demo deck" : "Anki deck" : "Mistake Book";
+			nameEl.textContent = poolMode === "anki" ? effectiveDeck(prefs) || "No deck selected" : "Review pool";
+			const showOffline = Boolean(offlineError) && stageState.kind !== "loading";
+			statusEl.textContent = showOffline ? "Anki offline" : statusText;
+			chipsEl.innerHTML = chipsHTML();
+			updateBookNote();
+		}
+		function setMistakeCount(count) {
+			mistakeCount = Math.max(0, count);
+			const countEl = tabMistakes.querySelector("[data-mistake-count]");
+			if (countEl) countEl.textContent = String(mistakeCount);
+		}
+		function setStatus(text) {
+			statusText = text;
+			const showOffline = Boolean(offlineError) && stageState.kind !== "loading";
+			statusEl.textContent = showOffline ? "Anki offline" : statusText;
+		}
+		function renderStage() {
+			if (destroyed) return;
+			if (stageState.kind === "loading") {
+				stageEl.innerHTML = `<div class="tt-state tt-loading" role="status">${spinner(18)}<span>${esc(stageState.message)}</span></div>`;
+				return;
+			}
+			if (stageState.kind === "alert") {
+				const alert = stageState.alert;
+				stageEl.innerHTML = `<div class="tt-state tt-alert tt-alert-${alert.tone}" role="alert">
+        <h2 class="tt-alert-title">${esc(alert.title)}</h2>
+        <p class="tt-alert-body">${esc(alert.body)}</p>
+        ${alert.detail ? `<p class="tt-alert-detail">${esc(alert.detail)}</p>` : ""}
+        <div class="tt-alert-actions">${alert.actions.map(alertButton).join("")}</div>
+      </div>`;
+			}
+		}
+		function destroyBoard() {
+			if (board) {
+				try {
+					board.destroy();
+				} catch (error) {
+					console.error("Board cleanup failed", error);
+				}
+				board = null;
+			}
+			stageEl.innerHTML = "";
+		}
+		function isCurrent(seq) {
+			return !destroyed && seq === loadSeq;
+		}
+		async function loadCounts() {
+			const seq = ++countsSeq;
+			const backend = prefs.backend;
+			const deck = effectiveDeck(prefs);
+			const key = `${backend}|${deck}`;
+			if (!deck) {
+				counts = null;
+				countsKey = "";
+				return;
+			}
+			if (countsKey !== key) {
+				counts = null;
+				countsKey = key;
+			}
+			const source = getDeckSource(backend);
+			source.clearCache?.();
+			try {
+				const results = await Promise.all(SOURCES.map((entry) => source.listCards(deck, entry.value)));
+				if (destroyed || seq !== countsSeq) return;
+				const next = {};
+				SOURCES.forEach((entry, index) => {
+					next[entry.value] = results[index]?.length ?? 0;
+				});
+				counts = next;
+				countsKey = key;
+				if (offlineError) offlineError = null;
+				if (poolMode === "anki") syncShell();
+			} catch (cause) {
+				if (destroyed || seq !== countsSeq) return;
+				offlineError = errorMessage(cause, "Anki is not answering.");
+				if (poolMode === "anki") setStatus(statusText);
+			}
+		}
+		function offlineAlert(cause) {
+			return {
+				tone: "offline",
+				title: "Anki is not answering",
+				body: errorMessage(cause, "Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry."),
+				actions: [
+					{
+						action: "retry",
+						label: "Retry connection",
+						primary: true
+					},
+					{
+						action: "try-demo",
+						label: "Try demo deck"
+					},
+					{
+						action: "open-anki",
+						label: "Open ANKI"
+					}
+				]
+			};
+		}
+		function genericErrorAlert(cause) {
+			return {
+				tone: "error",
+				title: "Could not load these cards",
+				body: "Something went wrong while building the typing board.",
+				detail: errorMessage(cause, "Unknown error"),
+				actions: [
+					{
+						action: "retry",
+						label: "Retry",
+						primary: true
+					},
+					{
+						action: "open-anki",
+						label: "Open ANKI"
+					},
+					{
+						action: "try-demo",
+						label: "Try demo deck"
+					}
+				]
+			};
+		}
+		function emptyPoolAlert(cardType, source) {
+			const actions = [];
+			if (source !== "whole") actions.push({
+				action: "try-whole",
+				label: "Load whole deck",
+				primary: true
+			});
+			actions.push({
+				action: "open-anki",
+				label: "Open ANKI",
+				primary: actions.length === 0
+			});
+			return {
+				tone: "empty",
+				title: "No typable cards in this pool",
+				body: cardType === "sentence" ? "No typable sentences in this pool. Check the sentence field in Field mapping, try another pool, or load the whole deck." : "No typable kanji cards in this pool. A card needs a kanji prompt and a reading or furigana field that parses as kana. Try another pool, check the field mapping, or load the whole deck.",
+				actions
+			};
+		}
+		function mountStage(cards, config, allStats) {
+			stageEl.innerHTML = "";
+			stageState = { kind: "ready" };
+			statusText = `${cards.length} card${cards.length === 1 ? "" : "s"} loaded · endless cycles`;
+			board = mountBoard(stageEl, {
+				cards,
+				config,
+				initialStats: allStats,
+				onFinish: (summary) => {
+					if (destroyed) return;
+					ctx.finishSession(summary, config);
+				},
+				onMistakeCount: (count) => {
+					if (destroyed) return;
+					if (count !== mistakeCount) updateMistakeCount(count);
+				}
+			});
+			syncShell();
+			board.focus();
+		}
+		function updateMistakeCount(count) {
+			setMistakeCount(count);
+		}
+		function progressMessage(loaded, total, count) {
+			if (total <= 0) return "Loading…";
+			const target = count <= 0 ? total : Math.min(total, count);
+			if (target <= 0) return "Loading…";
+			return `Loading… ${Math.min(loaded, target)} / ${target}`;
+		}
+		async function loadAnkiBoard(signal, seq) {
+			const backend = prefs.backend;
+			const deck = effectiveDeck(prefs);
+			if (backend === "anki" && !deck) {
+				stageState = {
+					kind: "alert",
+					alert: {
+						tone: "error",
+						title: "No deck selected",
+						body: "Pick an Anki deck on the ANKI page first, or try the demo deck to start typing right away.",
+						actions: [{
+							action: "open-anki",
+							label: "Open ANKI",
+							primary: true
+						}, {
+							action: "try-demo",
+							label: "Try demo deck"
+						}]
+					}
+				};
+				statusText = "No deck selected";
+				syncShell();
+				renderStage();
+				return;
+			}
+			let allStats = [];
+			try {
+				allStats = await getAllStats();
+			} catch {
+				allStats = [];
+			}
+			if (!isCurrent(seq)) return;
+			setMistakeCount(allStats.filter((stat) => isMistake(stat, prefs.mistakeThreshold)).length);
+			const config = {
+				backend,
+				deckName: deck,
+				source: prefs.source,
+				order: prefs.order,
+				count: prefs.count,
+				difficulty: prefs.difficulty,
+				cardType: prefs.cardType,
+				mistakeThreshold: prefs.mistakeThreshold,
+				mappings: loadSavedMappings()
+			};
+			let cards = [];
+			try {
+				cards = await buildSessionCards(getDeckSource(backend), config, allStats, Date.now(), Math.random, {
+					signal,
+					onProgress: (loaded, _examined, total) => {
+						if (!isCurrent(seq)) return;
+						const message = progressMessage(loaded, total, config.count);
+						stageState = {
+							kind: "loading",
+							message
+						};
+						setStatus(message);
+						renderStage();
+					}
+				});
+			} catch (cause) {
+				if (!isCurrent(seq) || isAbort(cause)) return;
+				console.error("Could not build the typing board", cause);
+				if (cause instanceof AnkiUnavailableError) {
+					offlineError = errorMessage(cause, "Anki is not answering.");
+					statusText = "Anki offline";
+					stageState = {
+						kind: "alert",
+						alert: offlineAlert(cause)
+					};
+				} else {
+					statusText = "Could not load cards";
+					stageState = {
+						kind: "alert",
+						alert: genericErrorAlert(cause)
+					};
+				}
+				syncShell();
+				renderStage();
+				return;
+			}
+			if (!isCurrent(seq)) return;
+			if (cards.length === 0) {
+				statusText = "No cards loaded";
+				stageState = {
+					kind: "alert",
+					alert: emptyPoolAlert(config.cardType, config.source)
+				};
+				syncShell();
+				renderStage();
+				return;
+			}
+			mountStage(cards, config, allStats);
+		}
+		async function loadMistakeBoard(signal, seq) {
+			let allStats = [];
+			try {
+				allStats = await getAllStats();
+			} catch (cause) {
+				if (!isCurrent(seq)) return;
+				statusText = "Could not read local history";
+				stageState = {
+					kind: "alert",
+					alert: {
+						tone: "error",
+						title: "Could not read local history",
+						body: "The Mistake Book is stored in this browser and could not be read.",
+						detail: errorMessage(cause, "Unknown error"),
+						actions: [{
+							action: "retry",
+							label: "Retry",
+							primary: true
+						}]
+					}
+				};
+				syncShell();
+				renderStage();
+				return;
+			}
+			if (!isCurrent(seq)) return;
+			const backend = prefs.backend;
+			const threshold = prefs.mistakeThreshold;
+			const rowsAll = allStats.filter((stat) => isMistake(stat, threshold));
+			setMistakeCount(rowsAll.length);
+			if (rowsAll.length === 0) {
+				statusText = "No Mistake Book words yet";
+				stageState = {
+					kind: "alert",
+					alert: {
+						tone: "empty",
+						title: "No Mistake Book words yet",
+						body: `Words join the Mistake Book once their cumulative misses reach ${threshold}. A wrong key adds 1 miss on Normal, 2 on Expert, and ${threshold} (instant) on Master.`,
+						actions: [{
+							action: "mode",
+							value: "anki",
+							label: "Back to deck pool",
+							primary: true
+						}, {
+							action: "open-config",
+							label: "Open Config"
+						}]
+					}
+				};
+				syncShell();
+				renderStage();
+				return;
+			}
+			const rowsKind = mistakeKind === "all" ? rowsAll : rowsAll.filter((stat) => statKind(stat) === mistakeKind);
+			if (rowsKind.length === 0) {
+				statusText = "No matching Mistake Book words";
+				stageState = {
+					kind: "alert",
+					alert: {
+						tone: "empty",
+						title: "No matching Mistake Book words",
+						body: `The Mistake Book has ${rowsAll.length} word${rowsAll.length === 1 ? "" : "s"}, but none of type ${mistakeKind === "word" ? "Word" : "Sentence"}. Switch Type to All, or head back to the deck pool.`,
+						actions: [{
+							action: "mode",
+							value: "anki",
+							label: "Back to deck pool",
+							primary: true
+						}, {
+							action: "open-config",
+							label: "Open Config"
+						}]
+					}
+				};
+				syncShell();
+				renderStage();
+				return;
+			}
+			const usable = filterDrillCardsForBackend(backend, sortMistakeRows(rowsKind, prefs.order, Date.now()));
+			if (usable.length === 0) {
+				statusText = "No usable Mistake Book cards";
+				stageState = {
+					kind: "alert",
+					alert: {
+						tone: "empty",
+						title: "Only demo-deck rows here",
+						body: "These Mistake Book rows come from the demo deck, so Anki cannot load them. Switch to the demo deck to review them.",
+						actions: [
+							{
+								action: "try-demo",
+								label: "Try demo deck",
+								primary: true
+							},
+							{
+								action: "mode",
+								value: "anki",
+								label: "Back to deck pool"
+							},
+							{
+								action: "open-anki",
+								label: "Open ANKI"
+							}
+						]
+					}
+				};
+				syncShell();
+				renderStage();
+				return;
+			}
+			const drillCardKinds = {};
+			for (const row of usable) drillCardKinds[row.cardId] = statKind(row);
+			const config = {
+				backend,
+				deckName: backend === "mock" ? MOCK_DECK_NAME : prefs.deckName,
+				source: prefs.source,
+				order: prefs.order,
+				count: usable.length,
+				difficulty: prefs.difficulty,
+				cardType: statKind(usable[0]),
+				mistakeThreshold: threshold,
+				mistakeBook: true,
+				drillCardIds: usable.map((row) => row.cardId),
+				drillCardKinds,
+				mappings: loadSavedMappings()
+			};
+			let cards = [];
+			try {
+				cards = await buildSessionCards(getDeckSource(backend), config, allStats, Date.now(), Math.random, {
+					signal,
+					onProgress: (loaded, _examined, total) => {
+						if (!isCurrent(seq)) return;
+						const message = progressMessage(loaded, total, usable.length);
+						stageState = {
+							kind: "loading",
+							message
+						};
+						setStatus(message);
+						renderStage();
+					}
+				});
+			} catch (cause) {
+				if (!isCurrent(seq) || isAbort(cause)) return;
+				console.error("Could not build the typing board", cause);
+				if (cause instanceof AnkiUnavailableError) {
+					offlineError = errorMessage(cause, "Anki is not answering.");
+					statusText = "Anki offline";
+					stageState = {
+						kind: "alert",
+						alert: offlineAlert(cause)
+					};
+				} else {
+					statusText = "Could not load Mistake Book cards";
+					stageState = {
+						kind: "alert",
+						alert: genericErrorAlert(cause)
+					};
+				}
+				syncShell();
+				renderStage();
+				return;
+			}
+			if (!isCurrent(seq)) return;
+			if (cards.length === 0) {
+				statusText = "Could not load Mistake Book cards";
+				stageState = {
+					kind: "alert",
+					alert: {
+						tone: "empty",
+						title: "Could not load Mistake Book cards",
+						body: "Anki returned no usable cards for these rows. Refresh the book, or review from the deck pool instead.",
+						actions: [
+							{
+								action: "retry",
+								label: "Refresh",
+								primary: true
+							},
+							{
+								action: "open-anki",
+								label: "Open ANKI"
+							},
+							{
+								action: "mode",
+								value: "anki",
+								label: "Back to deck pool"
+							}
+						]
+					}
+				};
+				syncShell();
+				renderStage();
+				return;
+			}
+			mountStage(cards, config, allStats);
+		}
+		async function loadBoard() {
+			if (destroyed) return;
+			controller?.abort();
+			const ac = new AbortController();
+			controller = ac;
+			const seq = ++loadSeq;
+			destroyBoard();
+			offlineError = null;
+			const message = poolMode === "anki" && prefs.backend === "anki" ? "Checking Anki…" : "Loading…";
+			stageState = {
+				kind: "loading",
+				message
+			};
+			statusText = message;
+			syncShell();
+			renderStage();
+			if (poolMode === "anki") await loadAnkiBoard(ac.signal, seq);
+			else await loadMistakeBoard(ac.signal, seq);
+		}
+		function blurActive() {
+			const active = document.activeElement;
+			if (active instanceof HTMLElement && active !== document.body && active.id !== "tt-mobile-input" && root.contains(active)) active.blur();
+		}
+		function handleAction(action, value) {
+			switch (action) {
+				case "mode":
+					if (value !== "anki" && value !== "mistakes") return;
+					poolMode = value;
+					offlineError = null;
+					statusText = "";
+					if (poolMode === "anki" && !counts) loadCounts();
+					syncShell();
+					loadBoard();
+					break;
+				case "source":
+					if (value !== "whole" && value !== "due-today" && value !== "due-tomorrow") return;
+					if (prefs.source === value) return;
+					updatePrefs({ source: value });
+					break;
+				case "order":
+					if (value !== "weak-first" && value !== "shuffle" && value !== "deck-order") return;
+					if (prefs.order === value) return;
+					updatePrefs({ order: value });
+					break;
+				case "count": {
+					const count = Number(value);
+					if (!Number.isInteger(count) || count < 0) return;
+					if (prefs.count === count) return;
+					updatePrefs({ count });
+					break;
+				}
+				case "difficulty":
+					if (value !== "normal" && value !== "expert" && value !== "master") return;
+					if (prefs.difficulty === value) return;
+					updatePrefs({ difficulty: value });
+					break;
+				case "cardType":
+					if (value !== "word" && value !== "sentence") return;
+					if (prefs.cardType === value) return;
+					updatePrefs({ cardType: value });
+					break;
+				case "mistake-kind":
+					if (value !== "all" && value !== "word" && value !== "sentence") return;
+					if (mistakeKind === value) return;
+					mistakeKind = value;
+					syncShell();
+					loadBoard();
+					break;
+				case "reload":
+					getDeckSource(prefs.backend).clearCache?.();
+					counts = null;
+					countsKey = "";
+					offlineError = null;
+					if (poolMode === "anki") loadCounts();
+					loadBoard();
+					break;
+				case "retry":
+					counts = null;
+					countsKey = "";
+					offlineError = null;
+					if (poolMode === "anki") loadCounts();
+					loadBoard();
+					break;
+				case "try-demo":
+					if (prefs.backend === "mock") return;
+					updatePrefs({ backend: "mock" });
+					break;
+				case "try-whole":
+					if (prefs.source === "whole") return;
+					updatePrefs({ source: "whole" });
+					break;
+				case "open-anki":
+					ctx.go("anki");
+					break;
+				case "open-config": ctx.go("config");
+			}
+		}
+		function onRootClick(event) {
+			if (destroyed) return;
+			const target = event.target?.closest("[data-action]");
+			if (!target || !root.contains(target)) return;
+			if (target instanceof HTMLButtonElement && target.disabled) return;
+			handleAction(target.dataset.action || "", target.dataset.value || "");
+			blurActive();
+		}
+		function handlePrefsChange(next) {
+			if (destroyed) return;
+			const prev = prefs;
+			prefs = next;
+			const deckChanged = effectiveDeck(prev) !== effectiveDeck(next) || prev.backend !== next.backend;
+			const backendChanged = prev.backend !== next.backend;
+			if (deckChanged) {
+				counts = null;
+				countsKey = "";
+				offlineError = null;
+			}
+			if (prev.difficulty !== next.difficulty) board?.setDifficulty(next.difficulty);
+			if (poolMode === "anki" && deckChanged) loadCounts();
+			let reload = false;
+			if (poolMode === "anki") reload = deckChanged || prev.source !== next.source || prev.count !== next.count || prev.cardType !== next.cardType || prev.order !== next.order || prev.mistakeThreshold !== next.mistakeThreshold;
+			else reload = backendChanged || prev.mistakeThreshold !== next.mistakeThreshold || prev.order !== next.order;
+			if (reload) offlineError = null;
+			syncShell();
+			if (reload) loadBoard();
+		}
+		const unsubscribePrefs = onPrefsChange(handlePrefsChange);
+		root.addEventListener("click", onRootClick);
+		syncShell();
+		renderStage();
+		if (poolMode === "anki" && effectiveDeck(prefs)) loadCounts();
+		loadBoard();
+		return { destroy() {
+			if (destroyed) return;
+			destroyed = true;
+			loadSeq += 1;
+			countsSeq += 1;
+			controller?.abort();
+			controller = null;
+			unsubscribePrefs();
+			root.removeEventListener("click", onRootClick);
+			destroyBoard();
+			root.innerHTML = "";
+		} };
+	}
+	// _fork-build/src/fork/mistakes.ts
 	const KIND_FILTERS = [
 		{
 			value: "all",
@@ -6329,60 +6805,36 @@
 		if (days === 1) return "yesterday";
 		return `${days} days ago`;
 	}
-	function verdictLabel(verdict) {
-		if (verdict === "pass") return "Passed";
-		if (verdict === "fail") return "Failed";
-		return "Not rated";
-	}
-	function easeMetaLabel(ease) {
-		return ease === 3 ? "Good" : ease === 1 ? "Again" : ease === 2 ? "Hard" : "Easy";
-	}
-	function archivedVerdictLabel(row) {
-		const verdict = row.verdict === "pass" ? "Good" : "Again";
-		const ease = easeMetaLabel(row.ease);
-		return ease === verdict ? verdict : `${verdict} (${ease})`;
+	function missLabel(count) {
+		return `${count} miss${count === 1 ? "" : "es"}`;
 	}
 	function mountMistakes(root, ctx) {
 		let destroyed = false;
 		let stats = [];
-		let archived = [];
-		let showArchive = false;
+		let mistakeRows = [];
 		let loading = true;
 		let error = null;
-		let notice = null;
-		let drillError = null;
-		let drilling = false;
 		let query = "";
-		let sort = "weak-first";
 		let kind = "all";
 		let now = Date.now();
-		const checked = /* @__PURE__ */ new Set();
-		let rating = {
-			enabled: false,
-			sending: false,
-			verdicts: {},
-			error: null
-		};
-		let modalActive = false;
-		let modalWasOpen = false;
-		let previousOverflow = "";
-		function sortedStats() {
-			return sortStatsForBook(stats, now, sort);
+		let threshold = loadFullPrefs().mistakeThreshold;
+		function sortRows(rows) {
+			return [...rows].sort((a, b) => b.misses - a.misses || weaknessScore(b, now) - weaknessScore(a, now) || (b.lastMissAt ?? 0) - (a.lastMissAt ?? 0) || a.prompt.localeCompare(b.prompt));
 		}
 		function kindCounts() {
 			let word = 0;
 			let sentence = 0;
-			for (const stat of stats) if (statKind(stat) === "sentence") sentence += 1;
+			for (const stat of mistakeRows) if (statKind(stat) === "sentence") sentence += 1;
 			else word += 1;
 			return {
-				all: stats.length,
+				all: mistakeRows.length,
 				word,
 				sentence
 			};
 		}
-		function filteredStats(list = sortedStats()) {
+		function visibleRows() {
 			const needle = query.trim().toLowerCase();
-			return list.filter((stat) => {
+			return mistakeRows.filter((stat) => {
 				if (kind !== "all" && statKind(stat) !== kind) return false;
 				if (!needle) return true;
 				return [
@@ -6393,51 +6845,17 @@
 				].some((value) => String(value ?? "").toLowerCase().includes(needle));
 			});
 		}
-		function defaultVerdict(stat) {
-			return lastAttemptVerdict(stat) ?? (isWeak(stat) ? "fail" : "pass");
-		}
-		function selectedEntries() {
-			return Object.entries(rating.verdicts);
-		}
-		function onWindowKeyDown(event) {
-			if (event.key !== "Escape" || rating.sending) return;
-			event.preventDefault();
-			closeModal();
-		}
-		function syncModal() {
-			if (rating.enabled) {
-				if (!modalActive) {
-					modalActive = true;
-					previousOverflow = document.body.style.overflow;
-					document.body.style.overflow = "hidden";
-					window.addEventListener("keydown", onWindowKeyDown);
-				}
-				if (!modalWasOpen) {
-					const closeButton = root.querySelector("#mistakes-close-btn");
-					if (closeButton) closeButton.focus();
-				}
-				modalWasOpen = true;
-			} else {
-				if (modalActive) {
-					modalActive = false;
-					document.body.style.overflow = previousOverflow;
-					window.removeEventListener("keydown", onWindowKeyDown);
-				}
-				modalWasOpen = false;
-			}
-		}
 		async function load() {
 			loading = true;
 			error = null;
-			render();
+			if (stats.length === 0) render();
 			try {
-				const [rows, archivedRows] = await Promise.all([getAllStats(), getAllArchived()]);
+				const rows = await getAllStats();
 				if (destroyed) return;
 				stats = rows;
-				archived = archivedRows;
+				threshold = loadFullPrefs().mistakeThreshold;
 				now = Date.now();
-				const liveIds = new Set(rows.map((row) => row.cardId));
-				for (const id of [...checked]) if (!liveIds.has(id)) checked.delete(id);
+				mistakeRows = sortRows(rows.filter((stat) => isMistake(stat, threshold)));
 			} catch (cause) {
 				if (!destroyed) error = errorMessage(cause, "Could not read local history.");
 			} finally {
@@ -6447,279 +6865,130 @@
 				}
 			}
 		}
-		function toggleCheck(cardId) {
-			if (checked.has(cardId)) checked.delete(cardId);
-			else checked.add(cardId);
-		}
-		function toggleAllFiltered() {
-			const filtered = filteredStats();
-			const checkedFiltered = filtered.filter((stat) => checked.has(stat.cardId));
-			if (filtered.length > 0 && checkedFiltered.length === filtered.length) for (const stat of filtered) checked.delete(stat.cardId);
-			else for (const stat of filtered) checked.add(stat.cardId);
-		}
-		function toggleRating(cardId, verdict) {
-			const removing = rating.verdicts[cardId] === verdict;
-			if (removing) delete rating.verdicts[cardId];
-			else rating.verdicts[cardId] = verdict;
-			if (!removing) rating.enabled = true;
-			rating.error = null;
-			render();
-		}
-		function selectByVerdict(verdict) {
-			const filtered = filteredStats();
-			const next = { ...rating.verdicts };
-			for (const stat of filtered) if (defaultVerdict(stat) === verdict) next[stat.cardId] = verdict;
-			rating = {
-				...rating,
-				verdicts: next
-			};
-			render();
-		}
-		function checkedFilteredStats() {
-			return filteredStats().filter((stat) => checked.has(stat.cardId));
-		}
-		function bulkSetVerdict(verdict) {
-			const list = checkedFilteredStats();
-			if (list.length === 0) return;
-			notice = null;
-			const next = { ...rating.verdicts };
-			for (const stat of list) next[stat.cardId] = verdict;
-			rating = {
-				...rating,
-				verdicts: next,
-				enabled: true,
-				error: null
-			};
-			render();
-		}
-		function bulkReview() {
-			const list = checkedFilteredStats();
-			if (list.length === 0) return;
-			notice = null;
-			const next = { ...rating.verdicts };
-			for (const stat of list) if (!next[stat.cardId]) next[stat.cardId] = defaultVerdict(stat);
-			rating = {
-				...rating,
-				verdicts: next,
-				enabled: true,
-				error: null
-			};
-			render();
-		}
-		function clearChecked() {
-			checked.clear();
-			renderResults();
-		}
-		async function gradeFiltered() {
-			const filtered = filteredStats();
-			if (filtered.length === 0 || drilling) return;
-			drilling = true;
-			drillError = null;
-			render();
-			try {
-				const result = await ctx.startDrill(filtered.map((stat) => ({
-					cardId: stat.cardId,
-					kind: statKind(stat)
-				})));
-				if (destroyed) return;
-				if (result) {
-					drillError = result;
-					render();
-				}
-			} catch (cause) {
-				if (destroyed) return;
-				drillError = errorMessage(cause, "Could not start the review session.");
-				render();
-			} finally {
-				if (!destroyed) {
-					drilling = false;
-					render();
-				}
-			}
-		}
-		function closeModal() {
-			if (rating.sending) return;
-			stopWordAudio();
-			rating = {
-				...rating,
-				enabled: false,
-				error: null
-			};
-			render();
-		}
 		async function handlePlayAudio(stat) {
 			stopWordAudio();
-			const backend = loadPrefs().backend ?? "anki";
+			const backend = loadFullPrefs().backend;
 			try {
 				await playWordAudio(backend, stat.audio, stat.reading || stat.prompt);
 			} catch (cause) {
 				console.error("Could not play audio", cause);
 			}
 		}
-		async function sendMistakeRatings(entries) {
-			const backend = loadPrefs().backend ?? "anki";
-			rating = {
-				...rating,
-				sending: true,
-				error: null
-			};
-			notice = null;
-			render();
-			const usableEntries = backend === "anki" ? entries.filter((entry) => Number.isSafeInteger(entry.card) && entry.card > 0) : entries;
-			const skippedEntries = entries.filter((entry) => !usableEntries.includes(entry));
-			if (usableEntries.length === 0) {
-				rating = {
-					...rating,
-					sending: false,
-					error: "These cards are from the demo deck, so Anki cannot rate them. Switch the backend to Demo deck to send them."
-				};
-				render();
-				return;
-			}
-			try {
-				const results = await getDeckSource(backend).answerCards(usableEntries.map(({ card, ease }) => ({
-					card,
-					ease
-				})));
-				if (destroyed) return;
-				const succeeded = usableEntries.filter((_, index) => results[index] === true);
-				const failed = [...usableEntries.filter((_, index) => results[index] !== true), ...skippedEntries];
-				if (succeeded.length > 0) await archiveAndDeleteStats(succeeded.map((entry) => ({
-					cardId: entry.card,
-					verdict: entry.verdict,
-					ease: entry.ease
-				})));
-				if (destroyed) return;
-				const succeededIds = new Set(succeeded.map((entry) => entry.card));
-				if (succeededIds.size > 0) for (const id of succeededIds) checked.delete(id);
-				if (succeeded.length > 0) {
-					const count = succeeded.length;
-					const ratings = `rating${count === 1 ? "" : "s"}`;
-					const cards = `card${count === 1 ? "" : "s"}`;
-					notice = backend === "mock" ? `Saved ${count} ${ratings} to the demo deck and archived ${count} ${cards} out of the mistake book.` : `Sent ${count} ${ratings} to Anki and archived ${count} ${cards} out of the mistake book.`;
-				}
-				if (failed.length === 0) rating = {
-					enabled: false,
-					sending: false,
-					verdicts: {},
-					error: null
-				};
-				else {
-					const failedVerdicts = {};
-					for (const entry of failed) failedVerdicts[entry.card] = entry.verdict;
-					const skippedNote = skippedEntries.length > 0 ? ` ${skippedEntries.length} demo-deck card${skippedEntries.length === 1 ? "" : "s"} stayed (Anki can't rate demo cards).` : ` ${failed.length} stayed in the mistake book — retry when Anki is ready.`;
-					rating = {
-						enabled: true,
-						sending: false,
-						verdicts: failedVerdicts,
-						error: `Sent ${succeeded.length} of ${entries.length} ratings.${skippedNote}`
-					};
-				}
-				await load();
-			} catch (cause) {
-				if (destroyed) return;
-				rating = {
-					...rating,
-					sending: false,
-					error: errorMessage(cause, backend === "mock" ? "Could not save ratings to the demo deck." : "Could not send ratings to Anki.")
-				};
-				render();
-			}
+		function headerHTML() {
+			const usableCount = filterDrillCardsForBackend(loadFullPrefs().backend, mistakeRows).length;
+			return `<div class="kl-mistakes-header">
+      <div class="kl-mistakes-heading">
+        <h1 class="kl-view-title">Mistake book</h1>
+        <p class="kl-mistakes-lead">Words join the Book once their cumulative misses reach <strong class="kl-strong">${threshold}</strong>. Nothing here writes to Anki — review book words in the live typing board instead.</p>
+        <p class="kl-mistakes-legend">Wrong keys add misses: Normal +1 · Expert +2 · Master +${threshold} (instant). Misses are cumulative, so the Book keeps what needs work. Change the threshold in Config — currently ${missLabel(threshold)}.</p>
+      </div>
+      <div class="kl-mistakes-summary">
+        <span>${stats.length} tracked</span>
+        <span class="kl-mistakes-dot" aria-hidden="true">·</span>
+        <span>${mistakeRows.length} in the Book</span>
+        <span class="kl-mistakes-dot" aria-hidden="true">·</span>
+        <span>${usableCount} usable</span>
+        <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn kl-mistakes-refresh" data-action="refresh" aria-label="Refresh history" title="Refresh history">${icon("refresh", 14, loading ? "animate-spin" : "")}</button>
+      </div>
+    </div>`;
 		}
-		function rowHTML(stat, currentNow) {
-			const steady = isSteady(stat);
-			const weak = isWeak(stat);
-			const accuracy = stat.attempts > 0 ? Math.round((stat.attempts - stat.misses) / stat.attempts * 100) : 0;
-			const score = weak ? Math.round(weaknessScore(stat, currentNow)) : 0;
-			const lastVerdict = lastAttemptVerdict(stat);
-			const selected = rating.verdicts[stat.cardId];
-			const isChecked = checked.has(stat.cardId);
-			const rowClass = selected ? " kl-mistake-selected" : isChecked ? " kl-mistake-checked" : "";
-			const statusClass = weak ? " kl-tone-bad" : steady ? " kl-tone-good" : " kl-tone-faint";
-			const statusLabel = weak ? "Needs work" : steady ? "Steady" : "Watching";
-			const statusTitle = weak ? "Missed at least once and not yet steady: 3 clean first tries across 2 days clears it." : steady ? "Steady: 3+ clean first tries in a row across at least 2 different days." : "No misses yet; not enough clean history to call it steady.";
-			const meaning = stat.meaning ? `<p class="kl-mistake-meaning">${esc(stat.meaning)}</p>` : "";
-			const last = lastVerdict ? `<span class="kl-mistake-verdict ${lastVerdict === "pass" ? "kl-tone-good" : "kl-tone-bad"}" title="Result of the most recent first attempt">Last: ${esc(verdictLabel(lastVerdict))}</span>` : "";
-			const typoNote = stat.typoCount > 0 ? ` · ${stat.typoCount} typo${stat.typoCount === 1 ? "" : "s"}` : "";
+		function controlsHTML() {
+			const counts = kindCounts();
+			const kindButtons = KIND_FILTERS.map((entry) => `<button type="button" class="kl-seg-btn${kind === entry.value ? " is-active" : ""}" data-action="kind" data-value="${esc(entry.value)}" aria-pressed="${kind === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${counts[entry.value]}</span></button>`).join("");
+			return `<div class="kl-mistakes-controls">
+      <div class="kl-mistakes-search-wrap">
+        ${icon("search", 15, "kl-mistakes-search-icon")}
+        <input type="search" class="kl-search kl-mistakes-search" data-search value="${esc(query)}" placeholder="Search Mistake Book word, reading, meaning or deck" aria-label="Search Mistake Book" autocomplete="off" />
+      </div>
+      <div class="kl-mistakes-filters">
+        <span class="kl-mistakes-filter-label">Type</span>
+        <div class="kl-seg kl-mistakes-seg" role="group" aria-label="Filter Mistake Book by card type">${kindButtons}</div>
+      </div>
+    </div>`;
+		}
+		function rowHTML(stat) {
+			const sentence = statKind(stat) === "sentence";
 			const jisho = jishoUrl(stat.prompt);
-			return `<li class="kl-mistake-row${rowClass}">
+			const lastMiss = stat.lastMissAt ? relativeDay(stat.lastMissAt, now) : "—";
+			const meaning = stat.meaning ? `<p class="kl-mistake-meaning">${esc(stat.meaning)}</p>` : "";
+			return `<li class="kl-mistake-row">
       <div class="kl-mistake-main">
-        <label class="kl-mistake-check-wrap">
-          <input type="checkbox" class="kl-check" data-check="row" data-id="${stat.cardId}" data-focus-key="check-${stat.cardId}" ${isChecked ? "checked" : ""} aria-label="Select ${esc(stat.prompt)}" />
-        </label>
         <div class="kl-mistake-content">
           <div class="kl-mistake-title-line">
-            <a href="${esc(jisho)}" target="_blank" rel="noopener noreferrer" class="kl-jisho-link font-jp kl-mistake-prompt" title="Open ${esc(stat.prompt)} on Jisho in a new tab">${esc(stat.prompt)}${icon("externalLink", 12, "kl-jisho-icon")}</a>
+            <a href="${esc(jisho)}" target="_blank" rel="noopener noreferrer" class="kl-jisho-link font-jp kl-mistake-prompt${sentence ? " is-sentence" : ""}" title="Open ${esc(stat.prompt)} on Jisho in a new tab">${esc(stat.prompt)}${icon("externalLink", 12, "kl-jisho-icon")}</a>
             <span class="font-jp-sans kl-mistake-reading">${esc(stat.reading)}</span>
             <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn kl-audio-btn" data-action="play-audio" data-id="${stat.cardId}" aria-label="Play audio for ${esc(stat.prompt)}" title="Play word audio">${icon("play", 13)}</button>
-            <span class="kl-mistake-status${statusClass}" title="${esc(statusTitle)}">${statusLabel}</span>
-            ${last}
+            <span class="kl-mistake-status kl-tone-bad" title="Cumulative misses; at or above the ${threshold}-miss threshold">${esc(missLabel(stat.misses))}</span>
           </div>
           ${meaning}
-          <p class="kl-mistake-meta">${esc(stat.deckName)} · last attempt ${esc(relativeDay(stat.lastAttemptAt, currentNow))}${esc(typoNote)}</p>
+          <p class="kl-mistake-meta">${esc(stat.deckName)} · last miss ${esc(lastMiss)}${stat.lastAttemptAt ? ` · last attempt ${esc(relativeDay(stat.lastAttemptAt, now))}` : ""}</p>
         </div>
         <dl class="kl-mistake-stats">
           <div class="kl-mistake-stat"><dt>Misses</dt><dd class="kl-tabular">${stat.misses}</dd></div>
-          <div class="kl-mistake-stat"><dt>Hits</dt><dd class="kl-tabular">${accuracy}%</dd></div>
+          <div class="kl-mistake-stat"><dt>Attempts</dt><dd class="kl-tabular">${stat.attempts}</dd></div>
           <div class="kl-mistake-stat"><dt>Streak</dt><dd class="kl-tabular">${stat.currentCleanStreak}</dd></div>
-          <div class="kl-mistake-stat"><dt>Weight</dt><dd class="kl-tabular">${weak ? score : "—"}</dd></div>
+          <div class="kl-mistake-stat"><dt>Last miss</dt><dd>${esc(lastMiss)}</dd></div>
         </dl>
-      </div>
-      <div class="kl-mistake-actions">
-        <button type="button" class="kl-btn kl-btn-good kl-btn-xs" data-action="rate" data-id="${stat.cardId}" data-verdict="pass" aria-pressed="${selected === "pass"}" title="Mark this card passed → Good when sent to Anki">${icon("check", 14)} ${selected === "pass" ? "Good ✓" : "Good"}</button>
-        <button type="button" class="kl-btn kl-btn-again kl-btn-xs" data-action="rate" data-id="${stat.cardId}" data-verdict="fail" aria-pressed="${selected === "fail"}" title="Mark this card failed → Again when sent to Anki">${icon("x", 14)} ${selected === "fail" ? "Again ✓" : "Again"}</button>
       </div>
     </li>`;
 		}
 		function resultsHTML() {
-			const filtered = filteredStats(sortedStats());
-			const checkedFiltered = filtered.filter((stat) => checked.has(stat.cardId));
-			const allFilteredChecked = filtered.length > 0 && checkedFiltered.length === filtered.length;
-			const someFilteredChecked = checkedFiltered.length > 0 && !allFilteredChecked;
-			const passCount = filtered.filter((stat) => defaultVerdict(stat) === "pass").length;
-			const failCount = filtered.length - passCount;
-			const entries = selectedEntries();
-			const gradeBar = `<div class="kl-mistakes-gradebar">
-      <button type="button" class="kl-btn kl-btn-primary" data-action="grade-filtered" ${filtered.length === 0 || drilling ? "disabled" : ""} title="Start a review session for the cards in the current filter and search">${icon("play", 15)} ${drilling ? "Building review…" : `Grade cards (${filtered.length})`}</button>
-      <span class="kl-mistakes-grade-note">Starts a review session for the current filtered section.</span>
+			const backend = loadFullPrefs().backend;
+			const usableCount = filterDrillCardsForBackend(backend, mistakeRows).length;
+			const skippedDemo = mistakeRows.length - usableCount;
+			const filtered = visibleRows();
+			let reviewNote = "";
+			if (usableCount === 0) reviewNote = `<p class="kl-notice kl-mistakes-review-note">${esc(backend === "anki" ? "Only demo-deck rows are in the Book right now. Switch the backend to Demo deck on the ANKI page to review them." : "No usable rows in the Book right now.")}</p>`;
+			else if (skippedDemo > 0) reviewNote = `<p class="kl-mistakes-review-skip">${esc(`${skippedDemo} demo-deck row${skippedDemo === 1 ? "" : "s"} skipped while Anki is the backend. `)}</p>`;
+			const reviewBar = `<div class="kl-mistakes-reviewbar">
+      <button type="button" class="kl-btn kl-btn-primary" data-action="review" ${usableCount === 0 ? "disabled" : ""} title="Load the Mistake Book words into the live typing board">${icon("arrowRight", 15)} Review Mistake Book in typing board (${usableCount})</button>
+      <div class="kl-mistakes-review-copy">${reviewNote || "Loads every usable Book word into the live typing board in endless cycles."}</div>
     </div>`;
-			if (filtered.length === 0) return `${gradeBar}<p class="kl-mistakes-empty-filter">${esc(query.trim() ? `No tracked ${kind === "all" ? "cards" : kind === "word" ? "words" : "sentences"} match “${query.trim()}”.` : `No tracked ${kind === "word" ? "words" : "sentences"} yet.`)}</p>`;
-			const bulkBar = checkedFiltered.length > 0 ? `<div class="kl-bulk-bar kl-mistakes-bulk">
-            <span class="kl-bulk-count">${checkedFiltered.length} checked</span>
-            <button type="button" class="kl-btn kl-btn-good kl-btn-xs" data-action="bulk-good" title="Mark checked cards passed → Good in the review panel">${icon("check", 14)} Mark Good</button>
-            <button type="button" class="kl-btn kl-btn-again kl-btn-xs" data-action="bulk-again" title="Mark checked cards failed → Again in the review panel">${icon("x", 14)} Mark Again</button>
-            <button type="button" class="kl-btn kl-btn-xs" data-action="bulk-review" title="Open the review panel for checked cards using their default verdicts">Review checked (${checkedFiltered.length})</button>
-            <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="clear-checked">Clear checked</button>
-          </div>` : "";
-			const rows = filtered.map((stat) => rowHTML(stat, now)).join("");
-			return `${gradeBar}
-      <div class="kl-mistakes-selectbar">
-        <label class="kl-mistakes-selectall">
-          <input id="mistakes-select-all" type="checkbox" class="kl-check" data-check="all" data-focus-key="select-all" ${allFilteredChecked ? "checked" : ""} aria-label="Select all filtered cards" />
-          Select all filtered (${filtered.length})
-        </label>
-        ${bulkBar}
-      </div>
-      <ul class="kl-panel kl-mistakes-list">${rows}</ul>
-      <div class="kl-mistakes-bottom">
-        <button type="button" class="kl-btn" data-action="review-selected" ${rating.sending || entries.length === 0 ? "disabled" : ""}>Review ${entries.length} selected</button>
-        <button type="button" class="kl-btn kl-btn-again" data-action="select-fail" ${failCount === 0 ? "disabled" : ""}>Select Again (${failCount})</button>
-        <button type="button" class="kl-btn kl-btn-good" data-action="select-pass" ${passCount === 0 ? "disabled" : ""}>Select Good (${passCount})</button>
-        ${entries.length > 0 ? `<button type="button" class="kl-btn kl-btn-ghost" data-action="clear-verdicts">Clear</button>` : ""}
-        <span class="kl-mistakes-bottom-count">${entries.length} selected</span>
-        <button type="button" class="kl-btn kl-btn-primary" data-action="start">Start a session</button>
-      </div>
-      <span class="hidden" data-some-checked="${someFilteredChecked}"></span>`;
+			if (filtered.length === 0) return `${reviewBar}<div class="kl-mistakes-empty-filter">
+        <p>${esc(query.trim() ? `No Mistake Book words match “${query.trim()}”${kind === "all" ? "" : kind === "word" ? " in Words" : " in Sentences"}.` : `No Mistake Book ${kind === "word" ? "words" : "sentences"} yet.`)}</p>
+        <button type="button" class="kl-btn kl-btn-xs" data-action="clear-filters">Clear filters</button>
+      </div>`;
+			return `${reviewBar}
+      <p class="kl-mistakes-count">Showing ${filtered.length} of ${mistakeRows.length} Book word${mistakeRows.length === 1 ? "" : "s"} · sorted by misses</p>
+      <ul class="kl-panel kl-mistakes-list">${filtered.map(rowHTML).join("")}</ul>`;
 		}
-		function updateSelectAll() {
-			const selectAll = root.querySelector("#mistakes-select-all");
-			if (!selectAll) return;
-			const filtered = filteredStats();
-			const checkedFiltered = filtered.filter((stat) => checked.has(stat.cardId));
-			const allChecked = filtered.length > 0 && checkedFiltered.length === filtered.length;
-			selectAll.indeterminate = checkedFiltered.length > 0 && !allChecked;
+		function bodyHTML() {
+			if (error && stats.length === 0) return `<p class="kl-alert kl-mistakes-message" role="alert">${esc(error)}</p>
+        <div class="kl-mistakes-empty-actions"><button type="button" class="kl-btn kl-btn-primary" data-action="refresh">${icon("rotateCcw", 14)} Retry</button></div>`;
+			if (loading && stats.length === 0) return `<p class="kl-mistakes-loading">${spinner(16)} Reading local history…</p>`;
+			if (stats.length === 0) return `<div class="kl-panel kl-mistakes-empty">
+        <h2 class="kl-mistakes-empty-title">No tracked cards yet</h2>
+        <p class="kl-mistakes-empty-copy">Every attempt from the live typing board is tracked locally in this browser. Wrong keys add misses to each word; once a word reaches ${threshold} cumulative ${threshold === 1 ? "miss" : "misses"}, it joins the Mistake Book.</p>
+        <div class="kl-mistakes-empty-actions">
+          <button type="button" class="kl-btn kl-btn-primary" data-action="start">${icon("keyboard", 15)} Go to typing board</button>
+          <button type="button" class="kl-btn" data-action="open-config">${icon("sliders", 14)} Open Config</button>
+        </div>
+      </div>`;
+			if (mistakeRows.length === 0) {
+				const closest = [...stats].sort((a, b) => b.misses - a.misses)[0];
+				const closestCopy = closest && closest.misses > 0 ? `Closest right now: <span class="font-jp">${esc(closest.prompt)}</span> at ${missLabel(closest.misses)} — ${threshold - closest.misses} more to enter the Book.` : "No wrong keys recorded yet. Miss a word a few times and it will show up here.";
+				return `<div class="kl-panel kl-mistakes-empty">
+        <h2 class="kl-mistakes-empty-title">No words at ${missLabel(threshold)} yet</h2>
+        <p class="kl-mistakes-empty-copy">A word joins the Mistake Book once its cumulative misses reach ${threshold}. ${closestCopy} The threshold is set in Config.</p>
+        <div class="kl-mistakes-empty-actions">
+          <button type="button" class="kl-btn kl-btn-primary" data-action="start">${icon("keyboard", 15)} Go to typing board</button>
+          <button type="button" class="kl-btn" data-action="open-config">${icon("sliders", 14)} Open Config</button>
+        </div>
+      </div>`;
+			}
+			return `${error ? `<p class="kl-alert kl-mistakes-message" role="alert">${esc(error)}</p>` : ""}${controlsHTML()}<div id="mistakes-results" class="kl-mistakes-results">${resultsHTML()}</div>`;
 		}
-		/** Partial refresh used by search typing and checkbox changes so the search box keeps focus. */
+		function render() {
+			if (destroyed) return;
+			root.innerHTML = `<div class="kl-view kl-mistakes-view">
+      <div class="kl-shell kl-view-shell">
+        <div class="kl-mistakes-inner">
+          ${headerHTML()}
+          <div class="kl-mistakes-body">${bodyHTML()}</div>
+        </div>
+      </div>
+    </div>`;
+		}
 		function renderResults() {
 			if (destroyed) return;
 			const container = root.querySelector("#mistakes-results");
@@ -6727,135 +6996,18 @@
 				render();
 				return;
 			}
-			const active = document.activeElement;
-			const focusKey = active && root.contains(active) ? active.dataset.focusKey : void 0;
 			container.innerHTML = resultsHTML();
-			updateSelectAll();
-			if (focusKey) {
-				const target = [...root.querySelectorAll("[data-focus-key]")].find((element) => element.dataset.focusKey === focusKey);
-				if (target) target.focus();
-			}
 		}
-		function controlsHTML() {
-			const counts = kindCounts();
-			const kindButtons = KIND_FILTERS.map((entry) => `<button type="button" class="kl-seg-btn${kind === entry.value ? " is-active" : ""}" data-action="kind" data-value="${esc(entry.value)}" aria-pressed="${kind === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${counts[entry.value]}</span></button>`).join("");
-			const sortButtons = SORTS.map((entry) => `<button type="button" class="kl-seg-btn${sort === entry.value ? " is-active" : ""}" data-action="sort" data-value="${esc(entry.value)}" aria-pressed="${sort === entry.value}">${esc(entry.label)}</button>`).join("");
-			return `<div class="kl-mistakes-search-wrap">
-        ${icon("search", 15, "kl-mistakes-search-icon")}
-        <input type="search" class="kl-search kl-mistakes-search" data-search value="${esc(query)}" placeholder="Search word, reading, meaning or deck" aria-label="Search tracked cards" autocomplete="off" />
-      </div>
-      <div class="kl-mistakes-filters">
-        <span class="kl-mistakes-filter-label">Show</span>
-        <div class="kl-seg kl-mistakes-seg" role="group" aria-label="Filter by card type">${kindButtons}</div>
-        <span class="kl-mistakes-filter-label kl-mistakes-filter-gap">Sort by</span>
-        <div class="kl-seg kl-mistakes-seg" role="group" aria-label="Sort mistake book">${sortButtons}</div>
-      </div>`;
-		}
-		function bodyHTML() {
-			if (loading && stats.length === 0) return "<p class=\"kl-mistakes-loading\">Reading local history…</p>";
-			if (stats.length === 0) return `<div class="kl-panel kl-mistakes-empty">
-        <h2 class="kl-mistakes-empty-title">No tracked cards yet</h2>
-        <p class="kl-mistakes-empty-copy">Every first attempt from a typing session lands here. Words you miss will show up first in weak-first sessions.</p>
-        <button type="button" class="kl-btn kl-btn-primary kl-mistakes-empty-btn" data-action="start">Start a session</button>
-      </div>`;
-			return `${controlsHTML()}<div id="mistakes-results" class="kl-mistakes-results">${resultsHTML()}</div>`;
-		}
-		function archiveHTML() {
-			if (archived.length === 0) return "";
-			const rows = showArchive ? `<ul class="kl-panel kl-archive-list">${archived.map((row) => {
-				const jisho = jishoUrl(row.prompt);
-				const verdictText = archivedVerdictLabel(row);
-				return `<li class="kl-archive-row">
-              <div class="kl-archive-main">
-                <div class="kl-archive-title-line">
-                  <a href="${esc(jisho)}" target="_blank" rel="noopener noreferrer" class="kl-jisho-link font-jp kl-archive-prompt" title="Open ${esc(row.prompt)} on Jisho in a new tab">${esc(row.prompt)}${icon("externalLink", 11, "kl-jisho-icon")}</a>
-                  <span class="font-jp-sans kl-archive-reading">${esc(row.reading)}</span>
-                </div>
-                <p class="kl-archive-meta">${esc(row.deckName)} · archived ${esc(relativeDay(row.archivedAt, now))}</p>
-              </div>
-              <div class="kl-archive-side">
-                <span class="kl-archive-verdict ${row.verdict === "pass" ? "kl-tone-good" : "kl-tone-bad"}">${esc(verdictText)}</span>
-                <span class="kl-archive-counts">${row.attempts} attempt${row.attempts === 1 ? "" : "s"} · ${row.misses} miss${row.misses === 1 ? "" : "es"}</span>
-              </div>
-            </li>`;
-			}).join("")}</ul>` : "";
-			return `<section class="kl-archive-section" aria-label="Archived cards">
-      <button type="button" class="kl-btn kl-btn-ghost kl-archive-toggle" data-action="archive-toggle" aria-expanded="${showArchive}">${icon("archive", 15)} Archived cards (${archived.length}) ${icon("chevronDown", 15, `kl-archive-chevron${showArchive ? " rotated" : ""}`)}</button>
-      ${rows}
-    </section>`;
-		}
-		function modalHTML() {
-			if (!rating.enabled) return "";
-			const isDemo = (loadPrefs().backend ?? "anki") === "mock";
-			const entries = selectedEntries();
-			const listHTML = entries.length === 0 ? "<p class=\"kl-modal-empty\">No cards selected. Close this window and pick Good or Again.</p>" : `<ul class="kl-rate-list">${entries.map(([cardIdStr, verdict]) => {
-				const cardId = Number(cardIdStr);
-				const stat = stats.find((item) => item.cardId === cardId);
-				if (!stat) return "";
-				return `<li class="kl-rate-item">
-                <div class="kl-rate-item-main">
-                  <a href="${esc(jishoUrl(stat.prompt))}" target="_blank" rel="noopener noreferrer" class="kl-jisho-link font-jp kl-rate-prompt" title="Open ${esc(stat.prompt)} on Jisho in a new tab"><span class="kl-rate-prompt-text">${esc(stat.prompt)}</span>${icon("externalLink", 11, "kl-jisho-icon")}</a>
-                  <p class="kl-rate-verdict">${verdict === "pass" ? "Good" : "Again"}</p>
-                </div>
-                <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="switch-verdict" data-card="${cardId}" data-current="${verdict ?? ""}" ${rating.sending ? "disabled" : ""}>Switch to ${verdict === "pass" ? "Again" : "Good"}</button>
-              </li>`;
-			}).join("")}</ul>`;
-			return `<div class="kl-modal-backdrop" data-modal-backdrop role="presentation">
-      <div class="kl-modal kl-rate-modal" role="dialog" aria-modal="true" aria-labelledby="mistake-rating-title">
-        <div class="kl-modal-head">
-          <div class="kl-modal-head-copy">
-            <h2 id="mistake-rating-title" class="kl-modal-title">Rate selected cards</h2>
-            <p class="kl-modal-lead">Good for passed cards, Again for failed cards. Sent cards leave the mistake book and move to the archive. ${isDemo ? "This is the demo deck, so nothing leaves your browser." : "Nothing changes in Anki until you confirm."}</p>
-          </div>
-          <button type="button" id="mistakes-close-btn" class="kl-btn kl-btn-ghost kl-icon-btn kl-modal-close" data-action="close-modal" ${rating.sending ? "disabled" : ""} aria-label="Close rating window" title="Close (Esc)">${icon("x", 16)}</button>
-        </div>
-        <div class="kl-modal-body">${listHTML}</div>
-        ${rating.error ? `<p class="kl-alert kl-modal-error" role="alert">${esc(rating.error)}</p>` : ""}
-        <div class="kl-modal-footer">
-          <button type="button" class="kl-btn kl-btn-ghost" data-action="close-modal" ${rating.sending ? "disabled" : ""}>Cancel</button>
-          <button type="button" class="kl-btn kl-btn-primary kl-btn-lg" data-action="send-ratings" ${rating.sending || entries.length === 0 ? "disabled" : ""}>${rating.sending ? "Sending…" : `<span class="kl-inline-status">${icon("send", 15)} ${isDemo ? "Save to demo deck" : "Send to Anki"}</span>`}</button>
-        </div>
-      </div>
-    </div>`;
-		}
-		function render() {
-			if (destroyed) return;
-			const weakCount = sortedStats().filter((stat) => isWeak(stat)).length;
-			const selectedCount = selectedEntries().length;
-			const summary = `<div class="kl-mistakes-summary">
-      <span>${stats.length} tracked</span>
-      <span class="kl-mistakes-dot" aria-hidden="true">·</span>
-      <span>${weakCount} need work</span>
-      ${selectedCount > 0 ? `<span class="kl-mistakes-dot" aria-hidden="true">·</span><span class="kl-mistakes-selected-count">${selectedCount} selected</span>` : ""}
-      <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn kl-mistakes-refresh" data-action="refresh" aria-label="Refresh history" title="Refresh history">${icon("refresh", 14, loading ? "animate-spin" : "")}</button>
-    </div>`;
-			const messages = `${error ? `<p class="kl-alert kl-mistakes-message" role="alert">${esc(error)}</p>` : ""}${notice ? `<p class="kl-notice kl-mistakes-message" role="status">${esc(notice)}</p>` : ""}${drillError ? `<p class="kl-alert kl-mistakes-message" role="alert">${esc(drillError)}</p>` : ""}`;
-			root.innerHTML = `<div class="kl-view kl-mistakes-view">
-      <div class="kl-shell kl-view-shell">
-        <div class="kl-mistakes-inner">
-          <div class="kl-mistakes-header">
-            <div class="kl-mistakes-heading">
-              <h1 class="kl-view-title">Mistake book</h1>
-              <p class="kl-mistakes-lead">Sort by pass or fail, then mark each word <span class="kl-tone-good kl-strong">Good</span> (passed) or <span class="kl-tone-bad kl-strong">Again</span> (failed) to send back to Anki.</p>
-              <p class="kl-mistakes-legend"><span class="kl-tone-bad kl-weight-medium">Needs work</span>: missed at least once and not yet steady (steady = 3 clean first tries in a row across 2 days). <span class="kl-tone-good kl-weight-medium">Steady</span>: recovered and holding.</p>
-            </div>
-            ${summary}
-          </div>
-          ${messages ? `<div class="kl-mistakes-messages">${messages}</div>` : ""}
-          <div class="kl-mistakes-body">${bodyHTML()}</div>
-          ${archiveHTML()}
-        </div>
-      </div>
-      <div id="mistakes-modal-root">${modalHTML()}</div>
-    </div>`;
-			updateSelectAll();
-			syncModal();
+		function startReview() {
+			if (filterDrillCardsForBackend(loadFullPrefs().backend, mistakeRows).length === 0) return;
+			requestMistakePool();
+			ctx.go("type");
 		}
 		function onClick(event) {
-			const target = event.target;
-			if (!target) return;
-			const actionEl = target.closest("[data-action]");
+			if (destroyed) return;
+			const actionEl = event.target?.closest("[data-action]");
 			if (!actionEl || !root.contains(actionEl)) return;
+			if (actionEl instanceof HTMLButtonElement && actionEl.disabled) return;
 			switch (actionEl.dataset.action || "") {
 				case "refresh":
 					load();
@@ -6863,122 +7015,47 @@
 				case "start":
 					ctx.go("type");
 					break;
-				case "kind":
-					kind = actionEl.dataset.value || "all";
-					checked.clear();
+				case "open-config":
+					ctx.go("config");
+					break;
+				case "review":
+					startReview();
+					break;
+				case "kind": {
+					const next = actionEl.dataset.value;
+					if (next !== "all" && next !== "word" && next !== "sentence") return;
+					if (kind === next) return;
+					kind = next;
 					render();
-					break;
-				case "sort":
-					sort = actionEl.dataset.value || "weak-first";
-					render();
-					break;
-				case "grade-filtered":
-					gradeFiltered();
-					break;
-				case "bulk-good":
-					bulkSetVerdict("pass");
-					break;
-				case "bulk-again":
-					bulkSetVerdict("fail");
-					break;
-				case "bulk-review":
-					bulkReview();
-					break;
-				case "clear-checked":
-					clearChecked();
-					break;
-				case "rate": {
-					const cardId = Number(actionEl.dataset.id);
-					const verdict = actionEl.dataset.verdict;
-					if (Number.isFinite(cardId) && (verdict === "pass" || verdict === "fail")) toggleRating(cardId, verdict);
 					break;
 				}
+				case "clear-filters":
+					query = "";
+					kind = "all";
+					render();
+					break;
 				case "play-audio": {
 					const cardId = Number(actionEl.dataset.id);
-					const stat = stats.find((item) => item.cardId === cardId);
+					const stat = mistakeRows.find((item) => item.cardId === cardId);
 					if (stat) handlePlayAudio(stat);
 					break;
 				}
-				case "review-selected":
-					if (!rating.sending) {
-						rating = {
-							...rating,
-							enabled: !rating.enabled,
-							error: null
-						};
-						render();
-					}
-					break;
-				case "select-fail":
-					selectByVerdict("fail");
-					break;
-				case "select-pass":
-					selectByVerdict("pass");
-					break;
-				case "clear-verdicts":
-					rating = {
-						...rating,
-						verdicts: {}
-					};
-					render();
-					break;
-				case "archive-toggle":
-					showArchive = !showArchive;
-					render();
-					break;
-				case "close-modal":
-					closeModal();
-					break;
-				case "switch-verdict": {
-					const cardId = Number(actionEl.dataset.card);
-					toggleRating(cardId, (rating.verdicts[cardId] ?? "pass") === "pass" ? "fail" : "pass");
-					break;
-				}
-				case "send-ratings": sendMistakeRatings(selectedEntries().map(([cardIdStr, verdict]) => {
-					const resolved = verdict ?? "pass";
-					return {
-						card: Number(cardIdStr),
-						ease: verdictEase(resolved),
-						verdict: resolved
-					};
-				}));
 			}
 		}
 		function onInput(event) {
 			const target = event.target;
 			if (!target || !target.matches("input[data-search]")) return;
 			query = target.value;
-			checked.clear();
 			renderResults();
-		}
-		function onChange(event) {
-			const target = event.target;
-			if (!target || !target.matches("input[data-check]")) return;
-			if (target.dataset.check === "all") toggleAllFiltered();
-			else toggleCheck(Number(target.dataset.id));
-			renderResults();
-		}
-		function onMouseDown(event) {
-			const target = event.target;
-			if (target && target.matches("[data-modal-backdrop]")) closeModal();
 		}
 		root.addEventListener("click", onClick);
 		root.addEventListener("input", onInput);
-		root.addEventListener("change", onChange);
-		root.addEventListener("mousedown", onMouseDown);
 		render();
 		load();
 		return { destroy() {
 			destroyed = true;
 			root.removeEventListener("click", onClick);
 			root.removeEventListener("input", onInput);
-			root.removeEventListener("change", onChange);
-			root.removeEventListener("mousedown", onMouseDown);
-			window.removeEventListener("keydown", onWindowKeyDown);
-			if (modalActive) {
-				document.body.style.overflow = previousOverflow;
-				modalActive = false;
-			}
 			stopWordAudio();
 			root.innerHTML = "";
 		} };
@@ -7132,7 +7209,6 @@
 		"Card type",
 		"Pool",
 		"Order",
-		"Mode",
 		"Count",
 		"Font",
 		"Sound",
@@ -7145,17 +7221,17 @@
 		{
 			value: "normal",
 			label: "Normal",
-			hint: "Wrong keys stay red and editable"
+			hint: "Normal 1 miss per wrong key"
 		},
 		{
 			value: "expert",
 			label: "Expert",
-			hint: "A wrong key clears what you typed"
+			hint: "Expert 2 misses per wrong key"
 		},
 		{
 			value: "master",
 			label: "Master",
-			hint: "One wrong key fails the card"
+			hint: "Master threshold = instant Mistake Book"
 		}
 	];
 	function flatOptions(groups) {
@@ -7224,8 +7300,8 @@
 					id: "page-type",
 					group: "Pages",
 					label: "Type",
-					hint: "Start a session",
-					keywords: "home study start",
+					hint: "Live typing board",
+					keywords: "home study start board",
 					run: () => go("type")
 				},
 				{
@@ -7240,8 +7316,8 @@
 					id: "page-mistakes",
 					group: "Pages",
 					label: "Mistake book",
-					hint: "Words to revisit",
-					keywords: "review errors wrong",
+					hint: `Words at ${prefs.mistakeThreshold}+ misses`,
+					keywords: "review errors wrong threshold",
 					run: () => go("mistakes")
 				},
 				{
@@ -7256,8 +7332,8 @@
 					id: "page-config",
 					group: "Pages",
 					label: "Config",
-					hint: "Text and timing",
-					keywords: "settings options appearance",
+					hint: "Text, theme and threshold",
+					keywords: "settings options appearance threshold",
 					run: () => go("config")
 				}
 			];
@@ -7355,43 +7431,29 @@
 					refresh();
 				}
 			}));
-			const modeCommands = [{
-				value: "practice",
-				label: "Practice",
-				hint: "Nothing is sent to Anki"
-			}, {
-				value: "review",
-				label: "Review",
-				hint: "Confirm once to send Good to Anki"
-			}].map((option) => ({
-				id: `mode-${option.value}`,
-				group: "Mode",
-				label: option.label,
-				hint: option.hint,
-				keywords: "study mode practice review anki",
-				active: prefs.mode === option.value,
-				run: () => {
-					updatePrefs({ mode: option.value });
-					refresh();
-				}
-			}));
-			const countCommands = [
-				10,
-				25,
-				50,
-				100
-			].map((value) => ({
+			const countCommands = [...COUNT_CHOICES.map((value) => ({
 				id: `count-${value}`,
 				group: "Count",
 				label: `${value} cards`,
-				hint: "Session size",
-				keywords: "how many cards count size",
+				hint: "How many cards to load",
+				keywords: "how many cards count size session",
 				active: prefs.count === value,
 				run: () => {
 					updatePrefs({ count: value });
 					refresh();
 				}
-			}));
+			})), {
+				id: "count-max",
+				group: "Count",
+				label: "Max (all cards)",
+				hint: "Load the whole selected pool",
+				keywords: "how many cards count size max all whole pool",
+				active: prefs.count === 0,
+				run: () => {
+					updatePrefs({ count: 0 });
+					refresh();
+				}
+			}];
 			const fontCommands = flatOptions(FONT_GROUPS).map((option) => ({
 				id: `font-${option.value}`,
 				group: "Font",
@@ -7504,13 +7566,13 @@
 					}
 				},
 				{
-					id: "reset-retry",
+					id: "reset-threshold",
 					group: "Reset",
-					label: `Reset retry delay (${RETRY_DELAY_LIMITS.default} min)`,
-					hint: "Timing",
-					keywords: "restore default retry delay timing",
+					label: `Reset Mistake Book threshold (${MISTAKE_THRESHOLD_LIMITS.default} misses)`,
+					hint: "Mistake Book threshold",
+					keywords: "restore default threshold mistakes mistake book",
 					run: () => {
-						updatePrefs({ retryDelayMin: RETRY_DELAY_LIMITS.default });
+						updatePrefs({ mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default });
 						refresh();
 					}
 				},
@@ -7518,11 +7580,11 @@
 					id: "reset-all",
 					group: "Reset",
 					label: "Reset all settings to defaults",
-					hint: "Appearance and timing",
+					hint: "Appearance and Mistake Book threshold",
 					keywords: "restore default everything config",
 					run: () => {
 						resetAppearance();
-						updatePrefs({ retryDelayMin: RETRY_DELAY_LIMITS.default });
+						updatePrefs({ mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default });
 						refresh();
 					}
 				}
@@ -7558,7 +7620,6 @@
 				...cardTypeCommands,
 				...poolCommands,
 				...orderCommands,
-				...modeCommands,
 				...countCommands,
 				...fontCommands,
 				...soundCommands,
@@ -7685,7 +7746,6 @@
 		});
 		document.addEventListener("keydown", (event) => {
 			if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.altKey) return;
-			if (document.body.classList.contains("typing-focus")) return;
 			const profileModal = document.getElementById("profile-modal");
 			if (profileModal && !profileModal.hidden) return;
 			event.preventDefault();
@@ -7734,7 +7794,7 @@
 	function formatCount(value) {
 		return value.toLocaleString("en-US");
 	}
-	function formatDuration(ms) {
+	function formatDuration$1(ms) {
 		if (ms === null || !Number.isFinite(ms) || ms <= 0) return "—";
 		const seconds = ms / 1e3;
 		if (seconds < 10) return `${seconds.toFixed(1)}s`;
@@ -7888,7 +7948,7 @@
 			},
 			{
 				label: "Avg clean time",
-				value: formatDuration(avgCleanMs),
+				value: formatDuration$1(avgCleanMs),
 				note: "First-try answers"
 			}
 		];
@@ -7908,7 +7968,7 @@
               <div class="kl-progress-session-metrics">
                 <span class="kl-progress-metric"><strong class="kl-tabular">${formatCount(clean)}/${formatCount(entry.total)}</strong> first try</span>
                 <span class="kl-progress-metric${entry.misses > 0 ? " is-miss" : ""}"><strong class="kl-tabular">${formatCount(entry.misses)}</strong> missed</span>
-                <span class="kl-progress-metric"><strong class="kl-tabular">${esc(formatDuration(entry.avgCleanMs))}</strong> avg</span>
+                <span class="kl-progress-metric"><strong class="kl-tabular">${esc(formatDuration$1(entry.avgCleanMs))}</strong> avg</span>
               </div>
             </li>`;
 		}).join("")}</ul>`;
@@ -8047,176 +8107,141 @@
 		shuffle: "Shuffle",
 		"deck-order": "Deck order"
 	};
-	function formatSeconds(ms) {
-		return `${(ms / 1e3).toFixed(1)}s`;
+	const DIFFICULTY_LABEL = {
+		normal: "Normal",
+		expert: "Expert",
+		master: "Master"
+	};
+	function formatDuration(ms) {
+		const safe = Math.max(0, Math.round(ms));
+		if (safe < 6e4) return `${(safe / 1e3).toFixed(1)}s`;
+		const totalSeconds = Math.round(safe / 1e3);
+		const minutes = Math.floor(totalSeconds / 60);
+		const seconds = totalSeconds % 60;
+		return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+	}
+	function readingFor(outcome) {
+		return outcome.card.accepted[0] ?? outcome.card.sentence?.reading ?? "—";
+	}
+	function summaryMeta(config) {
+		const source = config.mistakeBook ? "Mistake Book" : POOL_LABEL[config.source];
+		return `${config.mistakeBook ? "Mistake Book" : config.deckName} · ${source} · ${ORDER_LABEL[config.order]} · ${DIFFICULTY_LABEL[config.difficulty]}`;
+	}
+	function missedListHTML(missed, zeroTyped) {
+		if (missed.length === 0) return `<p class="kl-summary-empty">${zeroTyped ? "No cards were missed before the test ended." : "No missed cards — every touched card was cleared cleanly on its first attempt."}</p>`;
+		return `<ul class="kl-summary-list">${missed.map((outcome) => {
+			const misses = Math.max(1, outcome.misses);
+			return `<li class="kl-summary-item">
+        <div class="kl-summary-main">
+          <div class="kl-summary-title-row">
+            <span class="font-jp kl-summary-prompt kl-summary-prompt-sm">${esc(outcome.card.prompt)}</span>
+            <span class="font-jp-sans kl-summary-reading">${esc(readingFor(outcome))}</span>
+            <span class="kl-pill kl-pill-bad">${misses} miss${misses === 1 ? "" : "es"}</span>
+          </div>
+          ${outcome.card.meaning ? `<p class="kl-summary-meaning">${esc(outcome.card.meaning)}</p>` : ""}
+        </div>
+        <span class="kl-summary-time">${esc(formatDuration(outcome.elapsedMs))}</span>
+      </li>`;
+		}).join("")}</ul>`;
+	}
+	function cleanListHTML(clean, zeroTyped) {
+		if (clean.length === 0) return `<p class="kl-summary-empty">${zeroTyped ? "No cards were touched before the test ended." : "No clean first-try clears this session. Missed cards went back into the cycle."}</p>`;
+		return `<ul class="kl-summary-list">${clean.map((outcome) => `<li class="kl-summary-item kl-summary-item-tight">
+        <div class="kl-summary-main">
+          <div class="kl-summary-title-row">
+            <span class="font-jp kl-summary-prompt kl-summary-prompt-sm">${esc(outcome.card.prompt)}</span>
+            <span class="font-jp-sans kl-summary-reading">${esc(readingFor(outcome))}</span>
+          </div>
+          ${outcome.card.meaning ? `<p class="kl-summary-meaning">${esc(outcome.card.meaning)}</p>` : ""}
+        </div>
+        <span class="kl-summary-time">${esc(formatDuration(outcome.elapsedMs))}</span>
+      </li>`).join("")}</ul>`;
 	}
 	function mountSummary(root, props) {
-		const { config, outcomes, onNewSession, onOpenMistakes } = props;
+		const { summary, config, onBackToTyping, onOpenMistakes } = props;
 		let destroyed = false;
-		const firstTry = outcomes.filter((outcome) => outcome.firstTry === "correct");
-		const needReview = outcomes.filter((outcome) => outcome.firstTry !== "correct");
-		const total = outcomes.length;
-		const accuracy = total > 0 ? Math.round(firstTry.length / total * 100) : 0;
-		const averageMs = firstTry.length > 0 ? firstTry.reduce((sum, outcome) => sum + outcome.elapsedMs, 0) / firstTry.length : 0;
-		const canSend = config.mode === "review" && firstTry.length > 0;
-		let send = { status: "idle" };
-		async function confirmSend() {
-			if (send.status === "sending" || firstTry.length === 0) return;
-			const ratings = firstTry.map((outcome) => ({
-				card: outcome.card.cardId,
-				ease: 3
-			}));
-			if (config.backend === "mock") {
-				send = {
-					status: "done",
-					text: `Demo session — simulated sending Good for ${ratings.length} first-try correct card${ratings.length === 1 ? "" : "s"}. Nothing was sent to Anki.`,
-					bad: false
-				};
-				renderSendArea();
-				return;
-			}
-			send = { status: "sending" };
-			renderSendArea();
-			try {
-				const succeeded = (await getDeckSource("anki").answerCards(ratings)).filter(Boolean).length;
-				const failed = ratings.length - succeeded;
-				if (failed > 0) send = {
-					status: "done",
-					text: `Sent Good for ${succeeded} of ${ratings.length} cards. ${failed} failed — check Anki before trying again.`,
-					bad: true
-				};
-				else send = {
-					status: "done",
-					text: `Sent Good to Anki for ${ratings.length} first-try correct card${ratings.length === 1 ? "" : "s"}.`,
-					bad: false
-				};
-			} catch (cause) {
-				send = {
-					status: "done",
-					text: `Could not send Good ratings to Anki: ${cause instanceof Error ? cause.message : "unknown error"}. Check Anki before trying again.`,
-					bad: true
-				};
-			}
-			renderSendArea();
-		}
-		function reviewListHTML() {
-			if (needReview.length === 0) return `<p class="kl-summary-empty">Nothing here — every card was typed correctly on the first try with no hints.</p>`;
-			return `<ul class="kl-summary-list">${needReview.map((outcome) => {
-				const pill = outcome.hinted ? "<span class=\"kl-pill kl-pill-warn\">Hint used</span>" : "<span class=\"kl-pill kl-pill-bad\">Missed</span>";
-				const typed = outcome.typed ? `<p class="kl-text-bad">You typed <span class="font-jp-sans kl-strong">${esc(outcome.typed)}</span></p>` : "";
-				const retry = outcome.retry === "correct" ? "<p class=\"kl-text-good\">Cleared on retry</p>" : !outcome.retry ? "<p class=\"kl-text-faint\">Review later</p>" : "";
-				return `<li class="kl-summary-item">
-          <div class="kl-summary-main">
-            <div class="kl-summary-title-row">
-              <span class="font-jp kl-summary-prompt">${esc(outcome.card.prompt)}</span>
-              <span class="font-jp-sans kl-summary-reading">${esc(outcome.card.accepted[0] ?? "—")}</span>
-              ${pill}
-            </div>
-            ${outcome.card.meaning ? `<p class="kl-summary-meaning">${esc(outcome.card.meaning)}</p>` : ""}
-          </div>
-          <div class="kl-summary-side">${typed}${retry}</div>
-        </li>`;
-			}).join("")}</ul>`;
-		}
-		function firstTryListHTML() {
-			if (firstTry.length === 0) return `<p class="kl-summary-empty">No first-try correct cards this session.</p>`;
-			return `<ul class="kl-summary-list">${firstTry.map((outcome) => `<li class="kl-summary-item kl-summary-item-tight">
-          <div class="kl-summary-main">
-            <div class="kl-summary-title-row">
-              <span class="font-jp kl-summary-prompt kl-summary-prompt-sm">${esc(outcome.card.prompt)}</span>
-              <span class="font-jp-sans kl-summary-reading">${esc(outcome.card.accepted[0] ?? "—")}</span>
-            </div>
-            ${outcome.card.meaning ? `<p class="kl-summary-meaning">${esc(outcome.card.meaning)}</p>` : ""}
-          </div>
-          <span class="kl-summary-time">${esc(formatSeconds(outcome.elapsedMs))}</span>
-        </li>`).join("")}</ul>`;
-		}
-		function sendAreaHTML() {
-			if (!canSend) return `<p class="kl-send-note">${config.mode === "practice" ? "Practice session complete — Anki was not touched." : "Nothing to send — no first-try correct cards. Anki was not touched."}</p>`;
-			if (send.status === "idle") return `<div class="kl-send-row">
-        <p class="kl-send-note">Only these first-try correct cards get Good. Cards under Need to review stay untouched.</p>
-        <button type="button" class="kl-btn kl-btn-primary kl-shrink-0" data-action="send-request">${icon("send", 14)} Send Good to Anki (${firstTry.length})</button>
-      </div>`;
-			if (send.status === "confirm") return `<div class="kl-confirm-box">
-        <p class="kl-confirm-title">Send Good to Anki for ${firstTry.length} first-try correct card${firstTry.length === 1 ? "" : "s"}?</p>
-        <p class="kl-confirm-text">Cards under Need to review will not be changed. This updates the Anki schedule for the first-try list only.${config.backend === "mock" ? " Demo deck: this only simulates the send." : ""}</p>
-        <div class="kl-confirm-actions">
-          <button type="button" class="kl-btn kl-btn-primary" data-action="send-confirm">${icon("send", 14)} Confirm — send Good</button>
-          <button type="button" class="kl-btn" data-action="send-cancel">Cancel</button>
-        </div>
-      </div>`;
-			if (send.status === "sending") return `<p class="kl-send-status" role="status">${spinner(14)} Sending Good to Anki…</p>`;
-			return `<p class="kl-send-status ${send.bad ? "kl-text-bad" : "kl-text-good"}" role="status">${esc(send.text)}</p>`;
-		}
+		const zeroTyped = summary.wordsTyped === 0 && summary.unique === 0;
+		const missed = summary.outcomes.filter((outcome) => outcome.firstTry === "miss");
+		const cleanList = summary.outcomes.filter((outcome) => outcome.firstTry === "correct");
+		const avgCleanMs = cleanList.length > 0 ? cleanList.reduce((sum, outcome) => sum + outcome.elapsedMs, 0) / cleanList.length : 0;
+		const eyebrow = zeroTyped ? "Test ended" : "Session complete";
+		const title = zeroTyped ? "Nothing typed this time" : `${summary.clean} of ${summary.unique} clean`;
+		const cyclesLabel = `${summary.cycles} full cycle${summary.cycles === 1 ? "" : "s"}`;
+		const lead = zeroTyped ? `${summaryMeta(config)} · ${summary.loaded} card${summary.loaded === 1 ? "" : "s"} loaded · ended before any card was cleared` : `${summaryMeta(config)} · ${summary.unique} of ${summary.loaded} card${summary.loaded === 1 ? "" : "s"} touched · ${formatDuration(summary.elapsedMs)}`;
 		setHTML(root, `<div class="kl-shell kl-page">
       <div class="kl-narrow">
         <header class="kl-head">
-          <p class="kl-eyebrow">Session complete</p>
-          <h1 class="kl-title">${firstTry.length} of ${total} first try</h1>
-          <p class="kl-lede">${esc(config.deckName)} · ${POOL_LABEL[config.source]} · ${ORDER_LABEL[config.order]} · ${config.mode === "review" ? "Review" : "Practice"} · ${total} card${total === 1 ? "" : "s"}</p>
+          <p class="kl-eyebrow">${esc(eyebrow)}</p>
+          <h1 class="kl-title">${esc(title)}</h1>
+          <p class="kl-lede">${esc(lead)}</p>
         </header>
 
-        <div class="kl-panel kl-summary-grid">
+        <div class="kl-panel kl-summary-grid tt-summary-grid">
           <div class="kl-summary-stat">
-            <p class="kl-stat-num">${accuracy}%</p>
-            <p class="kl-stat-label">First-try accuracy</p>
-            <p class="kl-stat-sub">${firstTry.length} of ${total}</p>
+            <p class="kl-stat-num kl-tabular">${summary.wordsTyped}</p>
+            <p class="kl-stat-label">Words typed</p>
+            <p class="kl-stat-sub">correct clears</p>
           </div>
           <div class="kl-summary-stat">
-            <p class="kl-stat-num kl-text-good">${firstTry.length}</p>
-            <p class="kl-stat-label">First-try correct</p>
-            <p class="kl-stat-sub">${firstTry.length > 0 ? `${esc(formatSeconds(averageMs))} avg` : "none this session"}</p>
+            <p class="kl-stat-num kl-tabular kl-text-good">${summary.clean}</p>
+            <p class="kl-stat-label">Clean clears</p>
+            <p class="kl-stat-sub">no wrong keys</p>
           </div>
           <div class="kl-summary-stat">
-            <p class="kl-stat-num kl-text-warn">${needReview.length}</p>
-            <p class="kl-stat-label">Need to review</p>
-            <p class="kl-stat-sub">missed or hinted</p>
+            <p class="kl-stat-num kl-tabular">${summary.unique}<span class="tt-stat-of">/${summary.loaded}</span></p>
+            <p class="kl-stat-label">Cards touched</p>
+            <p class="kl-stat-sub">of ${summary.loaded} loaded</p>
+          </div>
+          <div class="kl-summary-stat">
+            <p class="kl-stat-num kl-tabular${summary.misses > 0 ? " kl-text-bad" : ""}">${summary.misses}</p>
+            <p class="kl-stat-label">Wrong keys</p>
+            <p class="kl-stat-sub">${summary.misses === 0 ? "none this test" : "sent back in the cycle"}</p>
+          </div>
+          <div class="kl-summary-stat">
+            <p class="kl-stat-num kl-tabular">${summary.cycles}</p>
+            <p class="kl-stat-label">Full cycles</p>
+            <p class="kl-stat-sub">${esc(cyclesLabel)}</p>
+          </div>
+          <div class="kl-summary-stat">
+            <p class="kl-stat-num kl-tabular">${esc(formatDuration(summary.elapsedMs))}</p>
+            <p class="kl-stat-label">Time</p>
+            <p class="kl-stat-sub">${cleanList.length > 0 ? `${esc(formatDuration(avgCleanMs))} avg clean` : "no clean clears yet"}</p>
           </div>
         </div>
 
         <div class="kl-stack-lg">
-          <section class="kl-panel kl-panel-pad" aria-label="Need to review">
+          <section class="kl-panel kl-panel-pad" aria-label="Missed first">
             <div class="kl-section-head">
-              <h2 class="kl-section-title">Need to review (${needReview.length})</h2>
-              <span class="kl-section-note">Left untouched in Anki</span>
+              <h2 class="kl-section-title">Missed first (${missed.length})</h2>
+              <span class="kl-section-note">Went back in the cycle · Anki untouched</span>
             </div>
-            ${reviewListHTML()}
+            ${missedListHTML(missed, zeroTyped)}
           </section>
 
-          <section class="kl-panel kl-panel-pad" aria-label="First-try correct">
+          <section class="kl-panel kl-panel-pad" aria-label="Clean first try">
             <div class="kl-section-head">
-              <h2 class="kl-section-title">First-try correct (${firstTry.length})</h2>
-              <span class="kl-section-note">Typed with no hints</span>
+              <h2 class="kl-section-title">Clean first try (${cleanList.length})</h2>
+              <span class="kl-section-note">No wrong keys</span>
             </div>
-            ${firstTryListHTML()}
-            <div class="kl-send-area" id="summary-send-area">${sendAreaHTML()}</div>
+            ${cleanListHTML(cleanList, zeroTyped)}
           </section>
         </div>
 
+        <p class="kl-send-note tt-summary-note">Anki was not touched — this test only updates local stats and the Mistake Book. Words at ${config.mistakeThreshold} cumulative miss${config.mistakeThreshold === 1 ? "" : "es"} or more appear there.</p>
+
         <div class="kl-summary-actions">
-          <button type="button" class="kl-btn kl-btn-primary kl-btn-lg" data-action="new-session">Start another session</button>
-          <button type="button" class="kl-btn kl-btn-lg" data-action="open-mistakes">Open mistake book</button>
+          <button type="button" class="kl-btn kl-btn-primary kl-btn-lg" data-action="back-typing">${icon("arrowRight", 15)} Back to typing</button>
+          <button type="button" class="kl-btn kl-btn-lg" data-action="open-mistakes">${icon("bookOpen", 15)} Open Mistake Book</button>
         </div>
       </div>
     </div>`);
-		const sendArea = root.querySelector("#summary-send-area");
-		function renderSendArea() {
-			if (!destroyed && sendArea) sendArea.innerHTML = sendAreaHTML();
-		}
 		function onClick(event) {
 			if (destroyed) return;
 			const target = event.target?.closest("[data-action]");
-			if (!target) return;
+			if (!target || !root.contains(target)) return;
 			const action = target.dataset.action;
-			if (action === "new-session") onNewSession();
+			if (action === "back-typing") onBackToTyping();
 			else if (action === "open-mistakes") onOpenMistakes();
-			else if (action === "send-request") {
-				send = { status: "confirm" };
-				renderSendArea();
-			} else if (action === "send-cancel") {
-				send = { status: "idle" };
-				renderSendArea();
-			} else if (action === "send-confirm") confirmSend();
 		}
 		root.addEventListener("click", onClick);
 		return { destroy() {
@@ -8349,360 +8374,6 @@
 		onAppearanceChange(() => sync());
 		sync();
 	}
-	// _fork-build/src/fork/type.ts
-	const SOURCES = [
-		{
-			value: "whole",
-			label: "Whole deck"
-		},
-		{
-			value: "due-today",
-			label: "Due today"
-		},
-		{
-			value: "due-tomorrow",
-			label: "Due tomorrow"
-		}
-	];
-	const ORDERS = [
-		{
-			value: "weak-first",
-			label: "Weak first"
-		},
-		{
-			value: "shuffle",
-			label: "Shuffle"
-		},
-		{
-			value: "deck-order",
-			label: "Deck order"
-		}
-	];
-	const COUNTS = [
-		10,
-		25,
-		50,
-		100
-	];
-	const MODES = [{
-		value: "practice",
-		label: "Practice"
-	}, {
-		value: "review",
-		label: "Review"
-	}];
-	const DIFFICULTIES = [
-		{
-			value: "normal",
-			label: "Normal"
-		},
-		{
-			value: "expert",
-			label: "Expert"
-		},
-		{
-			value: "master",
-			label: "Master"
-		}
-	];
-	const DIFFICULTY_HINTS = {
-		normal: "Wrong keys stay red and editable. Backspace removes them; the card stays open.",
-		expert: "A wrong key clears what you typed on this card so you start it again.",
-		master: "One wrong key ends the card. It comes back for review later in the session."
-	};
-	const CARD_TYPES = [{
-		value: "word",
-		label: "Word"
-	}, {
-		value: "sentence",
-		label: "Sentence"
-	}];
-	const CARD_TYPE_HINTS = {
-		word: "Type the reading of each vocabulary word on its own.",
-		sentence: "Type the reading of the whole sentence. The target word stays highlighted; furigana comes from the deck or is derived automatically."
-	};
-	/** Last known pool counts per backend + deck so tabs paint instantly when reopened. */
-	const countsCache = /* @__PURE__ */ new Map();
-	function countsKey(backend, deck) {
-		return `${backend}|${deck}`;
-	}
-	let typeBuilding = false;
-	const buildingListeners = /* @__PURE__ */ new Set();
-	/** Shared building flag so the TYPE view shows its spinner while cards are being built. */
-	function setTypeBuilding(value) {
-		const next = Boolean(value);
-		if (next === typeBuilding) return;
-		typeBuilding = next;
-		buildingListeners.forEach((listener) => {
-			try {
-				listener(next);
-			} catch (error) {
-				console.error("Building listener failed", error);
-			}
-		});
-	}
-	function normalizeCount(count) {
-		return COUNTS.includes(count) ? count : COUNTS[0];
-	}
-	function cloneCounts(value) {
-		return value ? { ...value } : null;
-	}
-	function mountType(root, ctx) {
-		let destroyed = false;
-		let loadSeq = 0;
-		let prefs = (() => {
-			const loaded = loadFullPrefs();
-			return {
-				...loaded,
-				count: normalizeCount(loaded.count)
-			};
-		})();
-		const effectiveDeck = () => prefs.backend === "mock" ? MOCK_DECK_NAME : prefs.deckName;
-		let counts = cloneCounts(countsCache.get(countsKey(prefs.backend, effectiveDeck())));
-		let loading = false;
-		let loadError = null;
-		let startError = null;
-		function orderHint() {
-			if (prefs.order === "weak-first") return "Weak-first puts cards you keep missing at the front of this pool; the rest follow in random order.";
-			if (prefs.order === "shuffle") return "Shuffle ignores your local history and mixes the chosen pool.";
-			return "Deck order follows the order Anki returns for this search.";
-		}
-		function render() {
-			if (destroyed) return;
-			const deck = effectiveDeck();
-			const poolCount = counts ? counts[prefs.source] : void 0;
-			const effectiveCount = poolCount === void 0 ? prefs.count : Math.min(prefs.count, poolCount);
-			const ankiNeedsDeck = prefs.backend === "anki" && !deck;
-			const offline = Boolean(loadError);
-			const blocked = ankiNeedsDeck || offline;
-			const readyToStart = Boolean(deck) && counts !== null && !offline && !typeBuilding && effectiveCount > 0;
-			let status = "";
-			if (prefs.backend === "mock") status = "Demo deck — nothing leaves this browser.";
-			else if (ankiNeedsDeck) status = "Pick a deck in the ANKI tab to start.";
-			else if (loading && counts === null) status = `<span class="kl-inline-status">${spinner(12)} Checking Anki…</span>`;
-			else if (offline) status = "Not connected to Anki.";
-			else if (counts !== null) status = "Connected to AnkiConnect.";
-			const sourceButtons = SOURCES.map((entry) => {
-				const value = counts ? counts[entry.value] : void 0;
-				const countLabel = value === void 0 ? "…" : String(value);
-				return `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.source === entry.value ? " is-active" : ""}" data-action="source" data-value="${esc(entry.value)}" aria-pressed="${prefs.source === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${esc(countLabel)}</span></button>`;
-			}).join("");
-			const orderButtons = ORDERS.map((entry) => `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.order === entry.value ? " is-active" : ""}" data-action="order" data-value="${esc(entry.value)}" aria-pressed="${prefs.order === entry.value}">${esc(entry.label)}</button>`).join("");
-			const countButtons = COUNTS.map((value) => `<button type="button" class="kl-seg-btn kl-type-seg-btn kl-tabular${prefs.count === value ? " is-active" : ""}" data-action="count" data-value="${value}" aria-pressed="${prefs.count === value}">${value}</button>`).join("");
-			const modeButtons = MODES.map((entry) => `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.mode === entry.value ? " is-active" : ""}" data-action="mode" data-value="${esc(entry.value)}" aria-pressed="${prefs.mode === entry.value}">${esc(entry.label)}</button>`).join("");
-			const difficultyButtons = DIFFICULTIES.map((entry) => `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.difficulty === entry.value ? " is-active" : ""}" data-action="difficulty" data-value="${esc(entry.value)}" aria-pressed="${prefs.difficulty === entry.value}">${esc(entry.label)}</button>`).join("");
-			const cardTypeButtons = CARD_TYPES.map((entry) => `<button type="button" class="kl-seg-btn kl-type-seg-btn${prefs.cardType === entry.value ? " is-active" : ""}" data-action="cardType" data-value="${esc(entry.value)}" aria-pressed="${prefs.cardType === entry.value}">${esc(entry.label)}</button>`).join("");
-			const modeHint = prefs.mode === "review" ? "At the end, confirm once to send Good to Anki for the first-try correct cards. Cards you missed or hinted at stay untouched." : "Type only. Nothing is sent to Anki, even if you finish the session.";
-			const blockedHTML = blocked ? `<div class="kl-type-alert" role="alert">
-          <p class="kl-type-alert-title">${ankiNeedsDeck ? "No Anki deck chosen yet" : "Anki is not answering"}</p>
-          <p class="kl-type-alert-body">${ankiNeedsDeck ? "Open the ANKI tab, connect to AnkiConnect, and choose the deck you want to type." : "Open the Anki desktop app with AnkiConnect installed, then retry. You can also try the demo deck."}</p>
-          ${loadError ? `<p class="kl-type-alert-detail">${esc(loadError)}</p>` : ""}
-          <div class="kl-type-alert-actions">
-            ${!ankiNeedsDeck ? `<button type="button" class="kl-btn kl-btn-primary" data-action="retry">${icon("refresh", 14)} Retry connection</button>
-                   <button type="button" class="kl-btn" data-action="try-demo">Try the demo deck</button>` : ""}
-            <button type="button" class="kl-btn" data-action="open-anki">Open ANKI tab</button>
-          </div>
-        </div>` : `<div class="kl-type-form">
-          <div class="kl-row">
-            <span id="pool-label" class="kl-row-label">Card pool</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="pool-label">${sourceButtons}</div>
-              <p class="kl-hint">Counts are unsuspended cards in the deck.</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="difficulty-label" class="kl-row-label">Difficulty</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="difficulty-label">${difficultyButtons}</div>
-              <p class="kl-hint">${esc(DIFFICULTY_HINTS[prefs.difficulty])}</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="mode-label" class="kl-row-label">Mode</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="mode-label">${modeButtons}</div>
-              <p class="kl-hint">${esc(modeHint)}</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="card-type-label" class="kl-row-label">Card type</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="card-type-label">${cardTypeButtons}</div>
-              <p class="kl-hint">${esc(CARD_TYPE_HINTS[prefs.cardType])}</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="order-label" class="kl-row-label">Order</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="order-label">${orderButtons}</div>
-              <p class="kl-hint">${esc(orderHint())}</p>
-            </div>
-          </div>
-
-          <div class="kl-row">
-            <span id="count-label" class="kl-row-label">How many</span>
-            <div class="kl-row-body">
-              <div class="kl-seg kl-type-seg" role="group" aria-labelledby="count-label">${countButtons}</div>
-            </div>
-          </div>
-        </div>
-
-        ${poolCount === 0 ? `<p class="kl-type-empty">Nothing in this pool right now. Pick another pool in TYPE or another deck in ANKI.</p>` : ""}
-
-        ${startError ? `<p class="kl-alert kl-type-error" role="alert">${esc(startError)}</p>` : ""}
-
-        <div class="kl-type-footer">
-          <p class="kl-type-footer-hint">
-            <span class="kl-kbd">Tab</span> reading · <span class="kl-kbd">Shift</span> meaning · either
-            hint marks “Need to review”. Missed or hinted words return after ${prefs.retryDelayMin} min.
-          </p>
-          <button type="button" class="kl-btn kl-btn-primary kl-btn-lg kl-type-start" data-action="start" ${readyToStart ? "" : "disabled"}>
-            ${typeBuilding ? `${spinner(16)} Building session…` : `Start ${esc(prefs.mode)} · ${effectiveCount} card${effectiveCount === 1 ? "" : "s"}${icon("arrowRight", 16)}`}
-          </button>
-        </div>`;
-			root.innerHTML = `<div class="kl-view kl-type-view">
-      <div class="kl-shell kl-view-shell">
-        <div class="kl-type-inner">
-          <header class="kl-desk-head">
-            <div class="kl-type-deck">
-              <p class="kl-type-deck-kind">${prefs.backend === "mock" ? "Demo deck" : "Anki deck"}</p>
-              <h1 class="kl-type-deck-name">${esc(deck || "No deck selected")}</h1>
-              <p class="kl-type-status" role="status">${status}</p>
-            </div>
-            <button type="button" class="kl-btn kl-btn-sm kl-type-deck-btn" data-action="open-anki">${prefs.backend === "mock" ? "Change deck" : "Deck &amp; mapping"}</button>
-          </header>
-          ${blockedHTML}
-
-          <div class="kl-type-under">
-            <p class="kl-type-under-note">Sessions log every attempt to your local history and mistake book.</p>
-            <div class="kl-type-under-links">
-              <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="open-config">${icon("sliders", 13)} Text &amp; timing</button>
-              <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="open-mistakes">${icon("bookOpen", 13)} Mistake book</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>`;
-			bind();
-		}
-		function bind() {
-			const on = (selector, event, handler) => {
-				root.querySelectorAll(selector).forEach((element) => {
-					element.addEventListener(event, () => handler(element));
-				});
-			};
-			on("[data-action=\"source\"]", "click", (el) => applyPrefs({ source: el.dataset.value }));
-			on("[data-action=\"order\"]", "click", (el) => applyPrefs({ order: el.dataset.value }));
-			on("[data-action=\"count\"]", "click", (el) => applyPrefs({ count: Number(el.dataset.value) }));
-			on("[data-action=\"mode\"]", "click", (el) => applyPrefs({ mode: el.dataset.value }));
-			on("[data-action=\"difficulty\"]", "click", (el) => applyPrefs({ difficulty: el.dataset.value }));
-			on("[data-action=\"cardType\"]", "click", (el) => applyPrefs({ cardType: el.dataset.value }));
-			on("[data-action=\"retry\"]", "click", () => {
-				loadCounts();
-			});
-			on("[data-action=\"try-demo\"]", "click", () => applyPrefs({ backend: "mock" }));
-			on("[data-action=\"open-anki\"]", "click", () => ctx.go("anki"));
-			on("[data-action=\"open-config\"]", "click", () => ctx.go("config"));
-			on("[data-action=\"open-mistakes\"]", "click", () => ctx.go("mistakes"));
-			on("[data-action=\"start\"]", "click", () => void handleStart());
-		}
-		function applyPrefs(patch) {
-			const previousBackend = prefs.backend;
-			prefs = updatePrefs(patch);
-			startError = null;
-			if (prefs.backend !== previousBackend) {
-				counts = cloneCounts(countsCache.get(countsKey(prefs.backend, effectiveDeck())));
-				loadError = null;
-				loadCounts();
-			}
-			render();
-		}
-		async function loadCounts() {
-			if (destroyed) return;
-			const seq = ++loadSeq;
-			const deck = effectiveDeck();
-			const backend = prefs.backend;
-			const key = countsKey(backend, deck);
-			loadError = null;
-			if (!deck) {
-				counts = null;
-				loading = false;
-				render();
-				return;
-			}
-			counts = cloneCounts(countsCache.get(key));
-			loading = true;
-			render();
-			const src = getDeckSource(backend);
-			if (backend === "anki") src.clearCache?.();
-			try {
-				const lists = await Promise.all(SOURCES.map((entry) => src.listCards(deck, entry.value)));
-				if (destroyed || seq !== loadSeq) return;
-				const fresh = {
-					whole: lists[0].length,
-					"due-today": lists[1].length,
-					"due-tomorrow": lists[2].length
-				};
-				counts = fresh;
-				countsCache.set(key, { ...fresh });
-			} catch (cause) {
-				if (destroyed || seq !== loadSeq) return;
-				loadError = errorMessage(cause, "Anki is not answering.");
-			} finally {
-				if (!destroyed && seq === loadSeq) {
-					loading = false;
-					render();
-				}
-			}
-		}
-		async function handleStart() {
-			if (destroyed || typeBuilding) return;
-			const deck = effectiveDeck();
-			const poolCount = counts ? counts[prefs.source] : void 0;
-			const effectiveCount = poolCount === void 0 ? prefs.count : Math.min(prefs.count, poolCount);
-			const ankiNeedsDeck = prefs.backend === "anki" && !deck;
-			if (!(Boolean(deck) && counts !== null && !Boolean(loadError) && !typeBuilding && effectiveCount > 0) || ankiNeedsDeck) return;
-			startError = null;
-			const config = {
-				backend: prefs.backend,
-				deckName: deck,
-				source: prefs.source,
-				order: prefs.order,
-				count: prefs.count,
-				mode: prefs.mode,
-				difficulty: prefs.difficulty,
-				cardType: prefs.cardType,
-				soundEnabled: false,
-				soundProfile: "auto",
-				autoRevealAfter: 0,
-				autoNextDelayMs: 0,
-				retryDelayMs: prefs.retryDelayMin * 6e4,
-				mappings: loadSavedMappings()
-			};
-			const error = await ctx.startSession(config);
-			if (destroyed) return;
-			if (error) {
-				startError = error;
-				render();
-			}
-		}
-		const onBuilding = () => {
-			if (!destroyed) render();
-		};
-		buildingListeners.add(onBuilding);
-		render();
-		loadCounts();
-		return { destroy() {
-			destroyed = true;
-			loadSeq += 1;
-			buildingListeners.delete(onBuilding);
-			root.innerHTML = "";
-		} };
-	}
 	// _fork-build/src/main.ts
 	const TABS = [
 		"type",
@@ -8714,25 +8385,13 @@
 	let main;
 	let brandButton = null;
 	let navButtons = [];
-	let paletteTrigger = null;
-	let themeButton = null;
-	let profileButton = null;
-	let footerThemeButton = null;
 	let view = "type";
 	let currentHandle = null;
-	let currentConfig = null;
-	let currentCards = [];
-	let currentOutcomes = [];
+	let summaryRecord = null;
 	const context = {
 		go: (next) => go(next),
-		startSession: (config) => startSession(config),
-		startDrill: (cards) => startDrill(cards),
-		playAudio: (files, fallbackText) => playAudio(files, fallbackText)
+		finishSession: (summary, config) => handleSessionFinish(summary, config)
 	};
-	function playAudio(files, fallbackText) {
-		if (!currentConfig) return Promise.resolve();
-		return playWordAudio(currentConfig.backend, files, fallbackText);
-	}
 	function destroyCurrentView() {
 		if (currentHandle?.destroy) try {
 			currentHandle.destroy();
@@ -8743,54 +8402,30 @@
 		main.innerHTML = "";
 	}
 	function updateChrome() {
-		const inSession = view === "typing";
-		document.body.classList.toggle("typing-focus", inSession);
-		const activeTab = view === "summary" ? "type" : view === "typing" ? "type" : view;
+		const activeTab = view === "summary" ? "type" : view;
 		for (const button of navButtons) {
-			const active = button.dataset.nav === activeTab && !inSession;
+			const active = button.dataset.nav === activeTab;
 			button.classList.toggle("active", active);
 			if (active) button.setAttribute("aria-current", "page");
 			else button.removeAttribute("aria-current");
-			button.disabled = inSession;
 		}
-		if (brandButton) brandButton.disabled = inSession;
-		if (paletteTrigger) paletteTrigger.disabled = inSession;
-		if (themeButton) themeButton.disabled = inSession;
-		if (profileButton) profileButton.disabled = inSession;
-		if (footerThemeButton) footerThemeButton.disabled = inSession;
 	}
 	function renderCurrentView() {
 		currentHandle = null;
-		if (view === "typing") {
-			if (!currentConfig) {
-				view = "type";
-				updateChrome();
-				currentHandle = mountType(main, context);
-				return;
-			}
-			currentHandle = mountTyping(main, {
-				cards: currentCards,
-				config: currentConfig,
-				playAudio,
-				onComplete: handleTypingComplete,
-				onExit: goDesk
-			});
-			return;
-		}
 		if (view === "summary") {
-			if (!currentConfig) {
+			if (!summaryRecord) {
 				view = "type";
 				updateChrome();
-				currentHandle = mountType(main, context);
+			} else {
+				const record = summaryRecord;
+				currentHandle = mountSummary(main, {
+					summary: record.summary,
+					config: record.config,
+					onBackToTyping: () => showView("type"),
+					onOpenMistakes: () => go("mistakes")
+				});
 				return;
 			}
-			currentHandle = mountSummary(main, {
-				config: currentConfig,
-				outcomes: currentOutcomes,
-				onNewSession: goDesk,
-				onOpenMistakes: () => go("mistakes")
-			});
-			return;
 		}
 		if (view === "anki") currentHandle = mountAnki(main, context);
 		else if (view === "mistakes") currentHandle = mountMistakes(main, context);
@@ -8798,9 +8433,9 @@
 		else if (view === "config") currentHandle = mountConfig(main);
 		else currentHandle = mountType(main, context);
 	}
-	/** Re-render the current non-session view in place (keeps scroll position). */
+	/** Re-render the current non-board view in place (keeps scroll position). */
 	function refreshCurrentView() {
-		if (view === "typing" || view === "summary") return;
+		if (view === "type" || view === "summary") return;
 		destroyCurrentView();
 		renderCurrentView();
 	}
@@ -8812,75 +8447,30 @@
 		renderCurrentView();
 	}
 	function go(next) {
-		if (view === "typing") return;
+		if (view === "type" && next === "type") return;
 		showView(next);
-	}
-	function goDesk() {
-		currentOutcomes = [];
-		showView("type");
 	}
 	function isMainTab(value) {
 		return value !== void 0 && TABS.includes(value);
 	}
-	async function startSession(nextConfig) {
-		setTypeBuilding(true);
-		try {
-			const stats = await getAllStats().catch(() => []);
-			const built = await buildSessionCards(getDeckSource(nextConfig.backend), nextConfig, stats);
-			if (built.length === 0) return nextConfig.cardType === "sentence" ? "No typable sentences in this pool. Check the sentence field in Field mapping, try another pool, or pick the whole deck." : "No typable kanji cards in this pool. A card needs a kanji prompt and a reading or furigana field that parses as kana. Try another pool, check the field mapping, or pick the whole deck.";
-			currentConfig = nextConfig;
-			currentCards = built;
-			currentOutcomes = [];
-			showView("typing");
-			return null;
-		} catch (cause) {
-			return errorMessage(cause, "Could not build a session. Check Anki and try again.");
-		} finally {
-			setTypeBuilding(false);
+	function handleSessionFinish(summary, config) {
+		if (summary.wordsTyped > 0) {
+			const cleanOutcomes = summary.outcomes.filter((outcome) => outcome.firstTry === "correct");
+			const avgCleanMs = cleanOutcomes.length > 0 ? cleanOutcomes.reduce((sum, outcome) => sum + outcome.elapsedMs, 0) / cleanOutcomes.length : 0;
+			appendDailyLog({
+				at: Date.now(),
+				deckName: config.mistakeBook ? "Mistake Book" : config.deckName,
+				total: summary.unique,
+				clean: summary.clean,
+				misses: summary.misses,
+				typos: 0,
+				avgCleanMs
+			});
 		}
-	}
-	async function startDrill(drillCards) {
-		if (drillCards.length === 0) return "No cards in the current filter.";
-		const prefs = loadFullPrefs();
-		const backend = prefs.backend;
-		const usableCards = filterDrillCardsForBackend(backend, drillCards);
-		if (usableCards.length === 0) return backend === "anki" ? "No real Anki cards in this filter. Demo-deck rows stay in the book — switch the backend to Demo deck to drill them." : "No cards in the current filter.";
-		const drillCardKinds = {};
-		for (const entry of usableCards) drillCardKinds[entry.cardId] = entry.kind;
-		const firstKind = usableCards[0]?.kind ?? "word";
-		return startSession({
-			backend,
-			deckName: backend === "mock" ? MOCK_DECK_NAME : prefs.deckName,
-			source: prefs.source,
-			order: prefs.order,
-			count: usableCards.length,
-			mode: "review",
-			difficulty: prefs.difficulty,
-			cardType: firstKind,
-			soundEnabled: false,
-			soundProfile: "auto",
-			autoRevealAfter: 0,
-			autoNextDelayMs: 0,
-			retryDelayMs: prefs.retryDelayMin * 6e4,
-			drillCardIds: usableCards.map((entry) => entry.cardId),
-			drillCardKinds,
-			mappings: loadSavedMappings()
-		});
-	}
-	function handleTypingComplete(nextOutcomes) {
-		if (!currentConfig) return;
-		const cleanOutcomes = nextOutcomes.filter((outcome) => outcome.firstTry === "correct");
-		const avgCleanMs = cleanOutcomes.length > 0 ? cleanOutcomes.reduce((sum, outcome) => sum + outcome.elapsedMs, 0) / cleanOutcomes.length : 0;
-		appendDailyLog({
-			at: Date.now(),
-			deckName: currentConfig.deckName,
-			total: nextOutcomes.length,
-			clean: cleanOutcomes.length,
-			misses: nextOutcomes.filter((outcome) => outcome.firstTry === "miss").length,
-			typos: 0,
-			avgCleanMs
-		});
-		currentOutcomes = nextOutcomes;
+		summaryRecord = {
+			config,
+			summary
+		};
 		showView("summary");
 	}
 	function init() {
@@ -8888,10 +8478,10 @@
 		main = byId(document, "main");
 		brandButton = document.querySelector("[data-brand]");
 		navButtons = Array.from(document.querySelectorAll("[data-nav]"));
-		paletteTrigger = document.querySelector("#palette-trigger");
-		themeButton = document.querySelector("#theme-btn");
-		profileButton = document.querySelector("#profile-btn");
-		footerThemeButton = document.querySelector("#footer-theme-btn");
+		document.querySelector("#palette-trigger");
+		document.querySelector("#theme-btn");
+		document.querySelector("#profile-btn");
+		document.querySelector("#footer-theme-btn");
 		initThemePicker();
 		initProfileUI();
 		initPalette({
@@ -8899,16 +8489,15 @@
 			refresh: refreshCurrentView
 		});
 		brandButton?.addEventListener("click", () => {
-			if (view === "typing") return;
 			go("type");
 		});
 		for (const button of navButtons) button.addEventListener("click", () => {
-			if (view === "typing") return;
 			const target = button.dataset.nav;
 			if (isMainTab(target)) go(target);
 		});
 		onProfileChange(() => {
-			if (view === "type" || view === "anki" || view === "mistakes" || view === "progress") refreshCurrentView();
+			if (view === "type" || view === "summary") showView("type");
+			else refreshCurrentView();
 		});
 		view = "type";
 		updateChrome();

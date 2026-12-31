@@ -1,7 +1,7 @@
-import type { CardKind, SessionConfig } from '../types';
+import type { SessionConfig, SessionSummaryData } from '../types';
 
 export type AppTab = 'type' | 'anki' | 'mistakes' | 'progress' | 'config';
-export type AppView = AppTab | 'typing' | 'summary';
+export type AppView = AppTab | 'summary';
 
 export interface ViewHandle {
   destroy?: () => void;
@@ -10,9 +10,8 @@ export interface ViewHandle {
 export interface AppContext {
   /** Navigate to one of the main tabs. */
   go(view: AppTab): void;
-  startSession(config: SessionConfig): Promise<string | null>;
-  startDrill(cards: { cardId: number; kind: CardKind }[]): Promise<string | null>;
-  playAudio(files: string[], fallbackText?: string): Promise<void>;
+  /** Called when a typing test ends (Ctrl+Enter) with its stats and the config used. */
+  finishSession(summary: SessionSummaryData, config: SessionConfig): void;
 }
 
 export function esc(value: unknown): string {
@@ -32,7 +31,7 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-type IconName =
+export type IconName =
   | 'arrowRight'
   | 'bookOpen'
   | 'loader'
@@ -60,7 +59,7 @@ const ICON_PATHS: Record<IconName, string> = {
   refresh:
     '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   sliders:
-    '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+    '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/>',
   keyboard:
     '<rect x="1.5" y="5" width="21" height="14" rx="2.5"/><line x1="5.5" y1="9" x2="5.5" y2="9"/><line x1="9" y1="9" x2="9" y2="9"/><line x1="12.5" y1="9" x2="12.5" y2="9"/><line x1="16" y1="9" x2="16" y2="9"/><line x1="19" y1="9" x2="19" y2="9"/><line x1="5.5" y1="12.5" x2="5.5" y2="12.5"/><line x1="9" y1="12.5" x2="9" y2="12.5"/><line x1="12.5" y1="12.5" x2="12.5" y2="12.5"/><line x1="16" y1="12.5" x2="16" y2="12.5"/><line x1="19" y1="12.5" x2="19" y2="12.5"/><line x1="7.5" y1="15.8" x2="16.5" y2="15.8"/>',
   layers:
