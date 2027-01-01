@@ -17,33 +17,100 @@ interface AnkiResponse<T> {
 export class AnkiUnavailableError extends Error {}
 
 const DIRECT_ENDPOINT = 'http://127.0.0.1:8765';
-// Served over http(s), the page talks to scripts/serve.mjs at /anki, which
+// Served over http(s), the page first tries scripts/serve.mjs at /anki, which
 // forwards the JSON-RPC call to 127.0.0.1:8765. AnkiConnect's default CORS
-// allowlist only accepts http://localhost, so a direct call from
-// http://localhost:4173 would be blocked by the browser.
+// allowlist only accepts http://localhost, so the local server avoids a
+// browser block. A static deployment has no /anki route (404/405), so fall back
+// to calling AnkiConnect directly and ask for origin permission when needed.
 const PROXY_ENDPOINT = '/anki';
 const useLocalProxy = location.protocol === 'http:' || location.protocol === 'https:';
+let directMode = !useLocalProxy;
+let permissionRequest: Promise<boolean> | null = null;
+
+function directBlockedMessage(): string {
+  return `AnkiConnect blocked this site (${location.origin}). Approve the Anki prompt if shown, or add ${location.origin} to AnkiConnect's webCorsOriginList in Tools → Add-ons → AnkiConnect → Config, then retry.`;
+}
+
+function directUnreachableMessage(): string {
+  return `Could not reach AnkiConnect at 127.0.0.1:8765. Open the Anki desktop app with AnkiConnect installed, allow ${location.origin} if prompted, then retry.`;
+}
+
+async function postAnki(url: string, body: string, headers: Record<string, string>, timeoutMs: number): Promise<Response> {
+  return fetch(url, {
+    method: 'POST',
+    headers,
+    body,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
+
+async function requestDirectPermission(): Promise<boolean> {
+  if (permissionRequest) return permissionRequest;
+  permissionRequest = (async () => {
+    try {
+      const response = await postAnki(
+        DIRECT_ENDPOINT,
+        JSON.stringify({ action: 'requestPermission', version: 6, params: {} }),
+        { 'Content-Type': 'application/json' },
+        120_000,
+      );
+      if (!response.ok) return false;
+      const payload = (await response.json()) as AnkiResponse<{ permission?: string }>;
+      const permission = payload.result?.permission;
+      return !payload.error && typeof permission === 'string' && permission !== 'denied';
+    } catch {
+      return false;
+    }
+  })();
+  try {
+    return await permissionRequest;
+  } finally {
+    permissionRequest = null;
+  }
+}
 
 async function ankiRequest<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
   const body = JSON.stringify({ action, version: 6, params });
-  let response: Response;
-  try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (useLocalProxy) headers['X-Kotoba-Client'] = '1';
-    response = await fetch(useLocalProxy ? PROXY_ENDPOINT : DIRECT_ENDPOINT, {
-      method: 'POST',
-      headers,
-      body,
-      signal: AbortSignal.timeout(8000),
-    });
-  } catch {
-    throw new AnkiUnavailableError('Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.');
+  let response: Response | null = null;
+
+  if (!directMode) {
+    try {
+      response = await postAnki(
+        PROXY_ENDPOINT,
+        body,
+        { 'Content-Type': 'application/json', 'X-Kotoba-Client': '1' },
+        8000,
+      );
+    } catch {
+      throw new AnkiUnavailableError('Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.');
+    }
+    if (response.status === 404 || response.status === 405) {
+      directMode = true;
+      response = null;
+    }
+  }
+
+  if (!response) {
+    const sendDirect = (): Promise<Response> =>
+      postAnki(DIRECT_ENDPOINT, body, { 'Content-Type': 'application/json' }, 8000);
+    try {
+      response = await sendDirect();
+    } catch {
+      throw new AnkiUnavailableError(directUnreachableMessage());
+    }
+    if (response.status === 403) {
+      const granted = await requestDirectPermission();
+      if (!granted) throw new AnkiUnavailableError(directBlockedMessage());
+      try {
+        response = await sendDirect();
+      } catch {
+        throw new AnkiUnavailableError(directUnreachableMessage());
+      }
+      if (response.status === 403) throw new AnkiUnavailableError(directBlockedMessage());
+    }
   }
 
   if (!response.ok) {
-    if (useLocalProxy && (response.status === 404 || response.status === 405)) {
-      throw new AnkiUnavailableError('This page is not being served by Mekuri\'s local server. Start it with npm start, then retry.');
-    }
     throw new AnkiUnavailableError('Anki is not answering on localhost:8765. Is Anki open?');
   }
 

@@ -1830,30 +1830,84 @@
 	var AnkiUnavailableError = class extends Error {};
 	const DIRECT_ENDPOINT = "http://127.0.0.1:8765";
 	const PROXY_ENDPOINT = "/anki";
-	const useLocalProxy = location.protocol === "http:" || location.protocol === "https:";
+	let directMode = !(location.protocol === "http:" || location.protocol === "https:");
+	let permissionRequest = null;
+	function directBlockedMessage() {
+		return `AnkiConnect blocked this site (${location.origin}). Approve the Anki prompt if shown, or add ${location.origin} to AnkiConnect's webCorsOriginList in Tools → Add-ons → AnkiConnect → Config, then retry.`;
+	}
+	function directUnreachableMessage() {
+		return `Could not reach AnkiConnect at 127.0.0.1:8765. Open the Anki desktop app with AnkiConnect installed, allow ${location.origin} if prompted, then retry.`;
+	}
+	async function postAnki(url, body, headers, timeoutMs) {
+		return fetch(url, {
+			method: "POST",
+			headers,
+			body,
+			signal: AbortSignal.timeout(timeoutMs)
+		});
+	}
+	async function requestDirectPermission() {
+		if (permissionRequest) return permissionRequest;
+		permissionRequest = (async () => {
+			try {
+				const response = await postAnki(DIRECT_ENDPOINT, JSON.stringify({
+					action: "requestPermission",
+					version: 6,
+					params: {}
+				}), { "Content-Type": "application/json" }, 12e4);
+				if (!response.ok) return false;
+				const payload = await response.json();
+				const permission = payload.result?.permission;
+				return !payload.error && typeof permission === "string" && permission !== "denied";
+			} catch {
+				return false;
+			}
+		})();
+		try {
+			return await permissionRequest;
+		} finally {
+			permissionRequest = null;
+		}
+	}
 	async function ankiRequest(action, params = {}) {
 		const body = JSON.stringify({
 			action,
 			version: 6,
 			params
 		});
-		let response;
-		try {
-			const headers = { "Content-Type": "application/json" };
-			if (useLocalProxy) headers["X-Kotoba-Client"] = "1";
-			response = await fetch(useLocalProxy ? PROXY_ENDPOINT : DIRECT_ENDPOINT, {
-				method: "POST",
-				headers,
-				body,
-				signal: AbortSignal.timeout(8e3)
-			});
-		} catch {
-			throw new AnkiUnavailableError("Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.");
+		let response = null;
+		if (!directMode) {
+			try {
+				response = await postAnki(PROXY_ENDPOINT, body, {
+					"Content-Type": "application/json",
+					"X-Kotoba-Client": "1"
+				}, 8e3);
+			} catch {
+				throw new AnkiUnavailableError("Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.");
+			}
+			if (response.status === 404 || response.status === 405) {
+				directMode = true;
+				response = null;
+			}
 		}
-		if (!response.ok) {
-			if (useLocalProxy && (response.status === 404 || response.status === 405)) throw new AnkiUnavailableError("This page is not being served by Mekuri's local server. Start it with npm start, then retry.");
-			throw new AnkiUnavailableError("Anki is not answering on localhost:8765. Is Anki open?");
+		if (!response) {
+			const sendDirect = () => postAnki(DIRECT_ENDPOINT, body, { "Content-Type": "application/json" }, 8e3);
+			try {
+				response = await sendDirect();
+			} catch {
+				throw new AnkiUnavailableError(directUnreachableMessage());
+			}
+			if (response.status === 403) {
+				if (!await requestDirectPermission()) throw new AnkiUnavailableError(directBlockedMessage());
+				try {
+					response = await sendDirect();
+				} catch {
+					throw new AnkiUnavailableError(directUnreachableMessage());
+				}
+				if (response.status === 403) throw new AnkiUnavailableError(directBlockedMessage());
+			}
 		}
+		if (!response.ok) throw new AnkiUnavailableError("Anki is not answering on localhost:8765. Is Anki open?");
 		let payload;
 		try {
 			payload = await response.json();
@@ -5555,7 +5609,7 @@
 			let connectionBody;
 			if (ankiOffline) connectionBody = `<div class="kl-alert kl-anki-offline kl-grid-full" role="alert">
         <p class="kl-anki-offline-title">Anki is not answering</p>
-        <p class="kl-anki-offline-body">Open the Anki desktop app with AnkiConnect installed, then retry. Mekuri reaches it at 127.0.0.1:8765 directly.</p>
+        <p class="kl-anki-offline-body">Open the Anki desktop app with AnkiConnect installed, then retry. If Anki asks to allow this site, approve it.</p>
         ${connectionError ? `<p class="kl-anki-offline-detail">${esc(connectionError)}</p>` : ""}
         <div class="kl-type-alert-actions">
           <button type="button" class="kl-btn kl-btn-primary" data-action="retry">${icon("refresh", 14)} Retry connection</button>

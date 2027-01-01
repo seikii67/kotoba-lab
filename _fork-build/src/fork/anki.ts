@@ -576,7 +576,7 @@ export function mountAnki(root: HTMLElement): ViewHandle {
     if (ankiOffline) {
       connectionBody = `<div class="kl-alert kl-anki-offline kl-grid-full" role="alert">
         <p class="kl-anki-offline-title">Anki is not answering</p>
-        <p class="kl-anki-offline-body">Open the Anki desktop app with AnkiConnect installed, then retry. Mekuri reaches it at 127.0.0.1:8765 directly.</p>
+        <p class="kl-anki-offline-body">Open the Anki desktop app with AnkiConnect installed, then retry. If Anki asks to allow this site, approve it.</p>
         ${connectionError ? `<p class="kl-anki-offline-detail">${esc(connectionError)}</p>` : ''}
         <div class="kl-type-alert-actions">
           <button type="button" class="kl-btn kl-btn-primary" data-action="retry">${icon('refresh', 14)} Retry connection</button>

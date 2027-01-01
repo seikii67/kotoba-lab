@@ -4,7 +4,7 @@ A static fork of [TangoType](https://github.com/SakusenCoffee/tangotype) that tu
 
 **Repo:** <https://github.com/seikii67/mekuri> · **Live site:** <https://mekuri.uogh.workers.dev/> (Cloudflare Workers static assets, deployed from the repo root).
 
-Run locally at `http://localhost:4173` for the AnkiConnect proxy (the live static site offers the Demo deck; local profiles and progress stay in each browser).
+Run locally at `http://localhost:4173` to use the AnkiConnect proxy. On the live static site, AnkiConnect is called directly at `http://127.0.0.1:8765`; Anki may ask you to allow the site origin once, or use the Demo deck. Local profiles and progress stay in each browser.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ Open <http://localhost:4173>. `PORT` overrides the port (`$env:PORT=4174; npm st
 
 `scripts/serve.mjs` serves the repo root and does two extra jobs:
 
-- `POST /anki` forwards the JSON request to AnkiConnect at `http://127.0.0.1:8765`. AnkiConnect's default CORS allowlist only accepts `http://localhost`, so a direct browser call from `http://localhost:4173` is blocked. The proxy only accepts same-origin JSON posts from the app (it requires the `X-Kotoba-Client: 1` header).
+- `POST /anki` forwards the JSON request to AnkiConnect at `http://127.0.0.1:8765`. AnkiConnect's default CORS allowlist only accepts `http://localhost`, so the local server avoids the browser block. The proxy only accepts same-origin JSON posts from the app (it requires the `X-Kotoba-Client: 1` header). If `/anki` is missing (static deployment), the app falls back to calling `http://127.0.0.1:8765` directly, asks AnkiConnect for permission when it gets a 403, and retries once. If permission is denied or unavailable, allow the site origin in AnkiConnect's `webCorsOriginList` config or use `npm start` locally.
 - `/kuromoji-dict/raw/<file>` maps to `kuromoji-dict/<file>.bin`, which is the path Kuroshiro's Kuromoji analyzer asks for.
 
 ## Rebuild `app.js`
@@ -49,7 +49,7 @@ npm run deploy    # npx --yes wrangler deploy
 - `wrangler.toml` – assets-only Worker config (`name = "mekuri"`, `[assets] directory = "."`).
 - `.assetsignore` – keeps dev files (`.git`, `node_modules`, `_fork-build`, `scripts`, package files, docs, wrangler config) out of the upload.
 - `_redirects` – maps `/kuromoji-dict/raw/<name>` to `/kuromoji-dict/<name>.bin` with a 200 rewrite.
-- `_redirects`, `README.md`, `PROJECT_STATE.md`, `package*.json` and `node_modules` are not served publicly. The deployed static site has no `/anki` proxy, so use the Demo deck online or `npm start` locally for AnkiConnect.
+- `_redirects`, `README.md`, `PROJECT_STATE.md`, `package*.json` and `node_modules` are not served publicly. The deployed static site has no `/anki` proxy, so it calls AnkiConnect at `http://127.0.0.1:8765` directly (allow the site origin in Anki when prompted or in `webCorsOriginList`), or use the Demo deck / `npm start` locally.
 
 ## What it does
 
