@@ -189,19 +189,15 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       );
     }
     const threshold = prefs.mistakeThreshold;
-    const customThreshold =
-      threshold !== null && threshold > MISTAKE_THRESHOLD_LIMITS.chipMax ? String(threshold) : '';
+    const customThreshold = threshold !== null ? String(threshold) : '';
     const thresholdChips: string[] = [];
-    for (let n = MISTAKE_THRESHOLD_LIMITS.min; n <= MISTAKE_THRESHOLD_LIMITS.chipMax; n += 1) {
-      thresholdChips.push(chip('mistake-threshold', String(n), String(n), threshold === n));
-    }
     thresholdChips.push(chip('mistake-threshold', 'none', 'None', threshold === null));
     thresholdChips.push(
-      `<label class="tt-threshold-custom"><span class="tt-chip-label">Custom</span><input type="number" class="tt-threshold-input" data-threshold-input min="${MISTAKE_THRESHOLD_LIMITS.chipMax + 1}" step="1" inputmode="numeric" placeholder="11+" value="${esc(customThreshold)}" aria-label="Custom mistake threshold, 11 or more"></label>`,
+      `<label class="tt-threshold-custom"><span class="tt-chip-label">Custom</span><input type="number" class="tt-threshold-input" data-threshold-input min="${MISTAKE_THRESHOLD_LIMITS.min}" step="1" inputmode="numeric" placeholder="${MISTAKE_THRESHOLD_LIMITS.min}+" value="${esc(customThreshold)}" aria-label="Custom mistake threshold, ${MISTAKE_THRESHOLD_LIMITS.min} or more"></label>`,
     );
     const thresholdHint =
       threshold === null
-        ? 'Mistake Book is off. Pick 1–10 or type a number above 10 to turn it back on.'
+        ? 'Mistake Book is off. Pick None or type a whole number from 1 up to turn it back on.'
         : 'Each wrong key adds 1 miss. Words reach the Mistake Book at this many misses.';
     parts.push(
       group(
@@ -540,17 +536,13 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
 
   function resetThresholdInput(input: HTMLInputElement): void {
     const current = prefs.mistakeThreshold;
-    input.value =
-      current !== null && current > MISTAKE_THRESHOLD_LIMITS.chipMax ? String(current) : '';
+    input.value = current !== null ? String(current) : '';
   }
 
   function commitThresholdInput(input: HTMLInputElement): void {
     const raw = input.value.trim();
     const parsed = raw === '' ? NaN : Number(raw);
-    if (
-      Number.isSafeInteger(parsed) &&
-      parsed >= MISTAKE_THRESHOLD_LIMITS.chipMax + 1
-    ) {
+    if (Number.isSafeInteger(parsed) && parsed >= MISTAKE_THRESHOLD_LIMITS.min) {
       if (prefs.mistakeThreshold === parsed) return;
       updatePrefs({ mistakeThreshold: parsed });
       return;

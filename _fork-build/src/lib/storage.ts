@@ -15,7 +15,7 @@ const GOOGLE_SUB_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const GOOGLE_CLIENT_ID_RE = /^[A-Za-z0-9._-]{8,256}$/;
 
 /** Cumulative misses before a word enters the Mistake Book; custom values have no upper cap. */
-export const MISTAKE_THRESHOLD_LIMITS = { min: 1, step: 1, default: 3, chipMax: 10 } as const;
+export const MISTAKE_THRESHOLD_LIMITS = { min: 1, step: 1, default: 3 } as const;
 
 /** Chips offered for "How many"; 0 is Max (every card in the pool). */
 export const COUNT_CHOICES = [10, 25, 50, 100] as const;

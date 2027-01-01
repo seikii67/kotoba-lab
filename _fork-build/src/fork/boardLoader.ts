@@ -271,7 +271,7 @@ async function loadMistakeBoard(
       {
         tone: 'empty',
         title: 'Mistake Book is off',
-        body: 'Mistake threshold is set to None, so no words are collected. Pick 1–10 or type a custom number in Session, or set a threshold in Config, to turn it back on.',
+        body: 'Mistake threshold is set to None, so no words are collected. Pick None or type a custom number from 1 up in Session, or set a threshold in Config, to turn it back on.',
         actions: [
           { action: 'open-config', label: 'Open Config', primary: true },
           { action: 'mode', value: 'anki', label: 'Back to deck pool' },

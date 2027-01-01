@@ -114,7 +114,7 @@ export function mountConfig(root: HTMLElement): ViewHandle {
     const thresholdValue = thresholdOff ? '' : String(threshold);
     const thresholdHint = thresholdOff
       ? 'Mistake Book is off: no words are flagged or collected. Untick None or type a number to turn it back on.'
-      : 'Cumulative misses needed to put a word in the Mistake Book. Any whole number from 1 up (chips in Session go 1–10, then type your own, e.g. 15). Each wrong key adds 1 miss; misses never reset.';
+      : 'Cumulative misses needed to put a word in the Mistake Book. Any whole number from 1 up (Session offers None or a Custom value). Each wrong key adds 1 miss; misses never reset.';
     const rows = appearance.rowCount;
     const rowsText = String(rows);
 
