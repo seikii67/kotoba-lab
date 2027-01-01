@@ -1,4 +1,4 @@
-import type { CardKind, CardSource, OrderMode } from '../types';
+import type { CardSource, OrderMode } from '../types';
 import {
   COUNT_CHOICES,
   MISTAKE_THRESHOLD_LIMITS,
@@ -46,7 +46,6 @@ interface FlatOption {
 const GROUP_ORDER = [
   'Pages',
   'Theme',
-  'Card type',
   'Pool',
   'Order',
   'Count',
@@ -142,23 +141,6 @@ export function initPalette(options: PaletteOptions): void {
       active: appearance.theme === option.value,
       run: () => {
         updateAppearance({ theme: option.value });
-        refresh();
-      },
-    }));
-
-    const cardTypes: { value: CardKind; label: string; hint: string }[] = [
-      { value: 'word', label: 'Word', hint: 'Type each vocabulary reading' },
-      { value: 'sentence', label: 'Sentence', hint: 'Type the whole sentence reading' },
-    ];
-    const cardTypeCommands: Command[] = cardTypes.map((option) => ({
-      id: `card-type-${option.value}`,
-      group: 'Card type',
-      label: option.label,
-      hint: option.hint,
-      keywords: 'card type kanji sentence vocab',
-      active: prefs.cardType === option.value,
-      run: () => {
-        updatePrefs({ cardType: option.value });
         refresh();
       },
     }));
@@ -400,7 +382,6 @@ export function initPalette(options: PaletteOptions): void {
     return [
       ...pages,
       ...themes,
-      ...cardTypeCommands,
       ...poolCommands,
       ...orderCommands,
       ...countCommands,

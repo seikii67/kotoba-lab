@@ -21,7 +21,7 @@ function formatDuration(ms: number): string {
 }
 
 function readingFor(outcome: SessionOutcome): string {
-  return outcome.card.accepted[0] ?? outcome.card.sentence?.reading ?? '—';
+  return outcome.card.accepted[0] ?? '—';
 }
 
 function summaryMeta(config: SessionConfig): string {

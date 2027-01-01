@@ -1,5 +1,4 @@
 import type {
-  CardKind,
   CardSource,
   OrderMode,
   SessionConfig,
@@ -48,19 +47,6 @@ const MISTAKE_ORDERS: { value: OrderMode; label: string }[] = [
   { value: 'deck-order', label: 'Most misses' },
 ];
 
-const CARD_TYPES: { value: CardKind; label: string }[] = [
-  { value: 'word', label: 'Word' },
-  { value: 'sentence', label: 'Sentence' },
-];
-
-type MistakeKind = 'all' | CardKind;
-
-const MISTAKE_KINDS: { value: MistakeKind; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'word', label: 'Word' },
-  { value: 'sentence', label: 'Sentence' },
-];
-
 type PoolMode = 'anki' | 'mistakes';
 
 type StageState =
@@ -96,7 +82,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   const profileId = activeProfileId();
   let prefs: SavedPrefs = loadFullPrefs();
   let poolMode: PoolMode = 'anki';
-  let mistakeKind: MistakeKind = 'all';
   let mistakeCount = 0;
   let sessionOpen = false;
 
@@ -195,25 +180,11 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
           ORDERS.map((order) => chip('order', order.value, order.label, prefs.order === order.value)).join(''),
         ),
       );
-      parts.push(
-        group(
-          'Type',
-          CARD_TYPES.map((type) => chip('cardType', type.value, type.label, prefs.cardType === type.value)).join(''),
-        ),
-      );
     } else {
       parts.push(
         group(
           'Order',
           MISTAKE_ORDERS.map((order) => chip('order', order.value, order.label, prefs.order === order.value)).join(''),
-        ),
-      );
-      parts.push(
-        group(
-          'Type',
-          MISTAKE_KINDS.map((kind) =>
-            chip('mistake-kind', kind.value, kind.label, mistakeKind === kind.value),
-          ).join(''),
         ),
       );
     }
@@ -325,7 +296,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   }
 
   function currentScope(): SessionScope {
-    return { profileId, poolMode, mistakeKind, prefs };
+    return { profileId, poolMode, prefs };
   }
 
   function showLoading(message: string): void {
@@ -391,7 +362,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       profileId,
       poolKey,
       poolMode,
-      mistakeKind: poolMode === 'mistakes' ? mistakeKind : 'all',
       restore,
       onFinish: (summary) => {
         if (destroyed) return;
@@ -527,20 +497,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         updatePrefs({ mistakeThreshold: threshold });
         break;
       }
-      case 'cardType': {
-        if (value !== 'word' && value !== 'sentence') return;
-        if (prefs.cardType === value) return;
-        updatePrefs({ cardType: value });
-        break;
-      }
-      case 'mistake-kind': {
-        if (value !== 'all' && value !== 'word' && value !== 'sentence') return;
-        if (mistakeKind === value) return;
-        mistakeKind = value;
-        syncShell();
-        void loadBoard();
-        break;
-      }
       case 'reload': {
         void loadBoard({ fresh: true, clearCache: true });
         break;
@@ -657,7 +613,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         deckChanged ||
         prev.source !== next.source ||
         prev.count !== next.count ||
-        prev.cardType !== next.cardType ||
         prev.order !== next.order;
     } else {
       reload = backendChanged || prev.order !== next.order || thresholdChanged;
@@ -681,8 +636,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     if (fromMistakeBook) poolMode = 'mistakes';
     else if (bootSnapshot) poolMode = bootSnapshot.poolMode;
     else poolMode = 'anki';
-    mistakeKind =
-      poolMode === 'mistakes' && bootSnapshot?.poolMode === 'mistakes' ? bootSnapshot.mistakeKind : 'all';
     booting = false;
     syncShell();
     const beforeSeq = loadSeq;

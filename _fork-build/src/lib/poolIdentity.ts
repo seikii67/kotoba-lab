@@ -1,4 +1,4 @@
-import type { Backend, CardKind, CardSource, OrderMode } from '../types';
+import type { Backend, CardSource, OrderMode } from '../types';
 
 /**
  * One source of truth for keys that identify a study pool, its cached selection and
@@ -6,7 +6,6 @@ import type { Backend, CardKind, CardSource, OrderMode } from '../types';
  */
 
 export type SessionPoolMode = 'anki' | 'mistakes';
-export type SessionMistakeKind = 'all' | 'word' | 'sentence';
 
 const SEP = '\u241F';
 const EPOCH_KEY = 'kotoba-lab.epochs.v1';
@@ -105,7 +104,6 @@ export interface SelectionCacheKeyInput {
   backend: Backend;
   deckName: string;
   source: CardSource;
-  cardType: CardKind;
   count: number;
   order: OrderMode;
   statsEpoch?: number;
@@ -120,7 +118,6 @@ export function selectionCacheKey(input: SelectionCacheKeyInput): string {
     input.backend,
     input.deckName,
     input.source,
-    input.cardType,
     String(input.count),
     input.order,
     String(sEpoch),
@@ -144,7 +141,6 @@ export function ankiSessionPoolKey(
     source: string;
     order: string;
     count: number;
-    cardType: string;
   },
 ): string {
   return withMappingsEpoch([
@@ -155,21 +151,12 @@ export function ankiSessionPoolKey(
     input.source,
     input.order,
     String(input.count),
-    input.cardType,
   ]);
 }
 
 export function mistakesSessionPoolKey(
   profileId: string,
   input: { backend: string; deckName: string; order: string },
-  mistakeKind: SessionMistakeKind,
 ): string {
-  return withMappingsEpoch([
-    'mistakes',
-    profileId,
-    input.backend,
-    input.deckName,
-    input.order,
-    mistakeKind,
-  ]);
+  return withMappingsEpoch(['mistakes', profileId, input.backend, input.deckName, input.order]);
 }

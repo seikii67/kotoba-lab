@@ -3391,9 +3391,9 @@ body.typing-focus .app-footer {
     color: var(--text-muted);
 }
 
-/* Carries a sentence now rather than the odd warning, so it needs room to read and a
-   fixed height — the panel jumping as the pointer crossed the chips was worse than the
-   blank line it leaves when the text is short. */
+/* Carries the pool hint, so it needs room to read and a fixed height — the panel
+   jumping as the pointer crossed the chips was worse than the blank line it leaves
+   when the text is short. */
 .anki-order-note {
     font-size: 0.72rem;
     line-height: 1.45;
@@ -4704,12 +4704,6 @@ html {
   box-shadow: none;
 }
 
-/* Sentence readings are long; the input shares the reading size, with a calmer rhythm. */
-.kl-input.kl-input-sentence {
-  letter-spacing: 0.02em;
-  line-height: 1.5;
-}
-
 /* ---------- config sliders ---------- */
 
 .kl-slider {
@@ -4778,12 +4772,6 @@ html {
 .kl-prompt {
   font-size: min(var(--prompt-size, 3.75rem), 22vw);
   line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-
-.kl-sentence-prompt {
-  font-size: clamp(1.45rem, 4vw, 2.75rem);
-  line-height: 1.95;
   overflow-wrap: anywhere;
 }
 
@@ -5038,22 +5026,7 @@ html {
   }
 }
 
-/* ---------- sentence mode + wrong-answer reveal ---------- */
-
-.kl-sentence rt {
-  font-size: 0.46em;
-  font-weight: 550;
-  letter-spacing: 0;
-  color: var(--muted);
-}
-
-.kl-target {
-  border-radius: 0.18em;
-  background: var(--accent-soft);
-  color: var(--accent-text, var(--accent-main));
-  box-shadow: inset 0 -0.12em 0 color-mix(in srgb, var(--accent) 55%, transparent);
-  padding: 0 0.08em;
-}
+/* ---------- wrong-answer reveal ---------- */
 
 .kl-reveal {
   border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
@@ -6160,10 +6133,6 @@ label {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.kl-mapping-grid-sentence {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .kl-mapping-field {
     display: flex;
     flex-direction: column;
@@ -6230,51 +6199,6 @@ label {
 }
 
 .kl-sample-faint {
-    color: var(--muted);
-}
-
-.kl-sentence-sample-slot {
-    min-height: 2.3rem;
-    padding: 0.45rem 0.6rem;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--surface) 68%, var(--bg));
-}
-
-.kl-sentence-sample-inner {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-}
-
-.kl-sentence-sample-line {
-    font-size: 0.95rem;
-    line-height: 1.95;
-    color: var(--text-primary);
-    overflow-wrap: anywhere;
-}
-
-.kl-sentence-sample-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.15rem 0.6rem;
-    font-size: 0.74rem;
-    color: var(--muted);
-}
-
-.kl-sample-target-wrap {
-    color: var(--warn);
-}
-
-.kl-sample-target {
-    font-weight: 700;
-}
-
-.kl-sample-reading {
-    color: var(--muted);
-}
-
-.kl-sample-meaning {
     color: var(--muted);
 }
 
@@ -6407,28 +6331,6 @@ label {
     transform: translateY(-50%);
     color: var(--muted);
     pointer-events: none;
-}
-
-.kl-mistakes-filters {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.45rem 0.55rem;
-}
-
-.kl-mistakes-filter-label {
-    font-size: 0.7rem;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    color: var(--faint);
-}
-
-.kl-mistakes-filter-gap {
-    margin-left: 0.45rem;
-}
-
-.kl-mistakes-seg {
-    align-self: auto;
 }
 
 .kl-mistakes-gradebar {
@@ -7189,29 +7091,6 @@ label {
     align-items: center;
 }
 
-.word-item.kl-sentence-tile {
-    width: 100%;
-}
-
-.kl-sentence-tile .kanji-text {
-    font-size: clamp(1.3rem, 2.9vw, 1.95rem);
-    font-weight: 600;
-    line-height: 2;
-    overflow-wrap: anywhere;
-}
-
-.kl-sentence-tile .romaji-text {
-    max-width: 100%;
-    text-align: center;
-    overflow-wrap: anywhere;
-}
-
-.kl-sentence-tile .meaning-text {
-    max-width: 100%;
-    text-align: center;
-    overflow-wrap: anywhere;
-}
-
 .kl-typing-inner .typing-controls-hint {
     display: flex;
     align-items: center;
@@ -7418,8 +7297,7 @@ label {
         align-items: stretch;
     }
 
-    .kl-mapping-grid-word,
-    .kl-mapping-grid-sentence {
+    .kl-mapping-grid-word {
         grid-template-columns: minmax(0, 1fr);
     }
 
@@ -7509,8 +7387,7 @@ label {
 
     .kl-type-seg,
     .kl-config-seg,
-    .kl-anki-seg,
-    .kl-mistakes-seg {
+    .kl-anki-seg {
         max-width: 100%;
     }
 }
@@ -9964,34 +9841,6 @@ body.palette-open {
     opacity: 1;
 }
 
-.tt-tile.is-sentence {
-    min-height: 92px;
-    padding: 10px 10px;
-}
-
-.tt-tile.is-sentence .tt-word {
-    font-size: clamp(1rem, 1.3vw, 1.22rem);
-    font-weight: 600;
-    line-height: 1.9;
-}
-
-.tt-tile.is-sentence .tt-word ruby rt {
-    font-size: 0.55em;
-    font-weight: 500;
-    color: var(--muted);
-}
-
-.tt-tile.is-sentence .tt-word mark.kl-target {
-    background: transparent;
-    color: var(--accent-main);
-    font-weight: 700;
-}
-
-.tt-tile.is-sentence .tt-romaji {
-    font-size: calc(var(--sub-font-size) * 0.8);
-    line-height: 1.5;
-}
-
 @keyframes tt-shake {
     0%,
     100% {
@@ -10448,12 +10297,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     margin-top: 0.35rem;
 }
 
-.kl-mistake-prompt.is-sentence {
-    font-size: 1rem;
-    font-weight: 600;
-    line-height: 1.7;
-}
-
 .kl-mistakes-empty {
     margin: 0;
 }
@@ -10515,14 +10358,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
         line-height: 1.3;
     }
 
-    .tt-tile.is-sentence {
-        padding: 11px 8px;
-    }
-
-    .tt-tile.is-sentence .tt-word {
-        font-size: 0.98rem;
-    }
-
     .tt-hint-row {
         font-size: 0.6rem;
         gap: 3px 7px;
@@ -10557,9 +10392,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
         padding-left: 0;
     }
 
-    .kl-mistake-prompt.is-sentence {
-        font-size: 0.94rem;
-    }
 }
 
 @media (max-width: 560px) {
@@ -10967,11 +10799,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     transition: opacity 140ms ease;
 }
 
-.tt-tile.is-sentence {
-    min-height: 0;
-    padding: 4px 6px;
-}
-
 .tt-word {
     line-height: 1.1;
     transition: color 160ms ease;
@@ -10979,14 +10806,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 
 .tt-romaji {
     line-height: 1.15;
-}
-
-.tt-tile.is-sentence .tt-word {
-    line-height: 1.5;
-}
-
-.tt-tile.is-sentence .tt-romaji {
-    line-height: 1.2;
 }
 
 .tt-meaning {
@@ -11126,32 +10945,24 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 /* Completed words stay dimmer than the active word without dropping below
-   WCAG AA: large bold words keep 3:1 at 75%, smaller sentence/romaji text
+   WCAG AA: large bold words keep 3:1 at 75%, smaller romaji text
    keeps 4.5:1 at 90%. */
 .tt-tile.is-correct:not(.is-mistake) .tt-word {
     color: color-mix(in srgb, var(--good) 75%, var(--bg));
 }
 
-.tt-tile.is-correct.is-sentence:not(.is-mistake) .tt-word,
 .tt-tile.is-correct .tt-romaji,
 .tt-tile.is-correct .tt-tile-mark {
     color: color-mix(in srgb, var(--good) 90%, var(--bg));
 }
 
 /* Future words sit further back than the active word without dropping below WCAG AA:
-   large bold words keep 3:1 at 80%, smaller sentence/romaji text keeps 4.5:1 at 90%.
+   large bold words keep 3:1 at 80%, smaller romaji text keeps 4.5:1 at 90%.
    State selectors are excluded so hover cannot brighten upcoming words. */
 .tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake) .tt-word {
     color: color-mix(in srgb, var(--muted) 80%, var(--bg));
 }
 
-.tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake).is-sentence .tt-word,
 .tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake) .tt-romaji {
     color: color-mix(in srgb, var(--muted) 90%, var(--bg));
-}
-
-.tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake).is-sentence
-    .tt-word
-    mark.kl-target {
-    color: color-mix(in srgb, var(--accent-main) 90%, var(--bg));
 }

@@ -1,26 +1,16 @@
-import type { CardKind, StatRecord } from '../types';
+import type { StatRecord } from '../types';
 import { playWordAudio, stopWordAudio } from '../lib/audio';
 import {
   filterBookRows,
-  kindCounts as countKinds,
   mistakeRows as pickMistakeRows,
   readStats,
   sortMistakeBook,
 } from '../lib/history';
 import { loadFullPrefs } from '../lib/storage';
-import { statKind } from '../lib/grade';
 import { filterDrillCardsForBackend } from '../lib/session';
 import { jishoUrl } from '../lib/jisho';
 import { esc, errorMessage, icon, spinner, type AppContext, type ViewHandle } from './helpers';
 import { requestMistakePool } from './type';
-
-type KindFilter = 'all' | CardKind;
-
-const KIND_FILTERS: { value: KindFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'word', label: 'Words' },
-  { value: 'sentence', label: 'Sentences' },
-];
 
 function relativeDay(timestamp: number | null, now: number): string {
   if (!timestamp) return 'never';
@@ -45,12 +35,11 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
   let loading = true;
   let error: string | null = null;
   let query = '';
-  let kind: KindFilter = 'all';
   let now = Date.now();
   let threshold = loadFullPrefs().mistakeThreshold;
 
   function visibleRows(): StatRecord[] {
-    return filterBookRows(mistakeRows, kind, query);
+    return filterBookRows(mistakeRows, query);
   }
 
   async function load(): Promise<void> {
@@ -113,25 +102,15 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
   }
 
   function controlsHTML(): string {
-    const counts = countKinds(mistakeRows);
-    const kindButtons = KIND_FILTERS.map(
-      (entry) =>
-        `<button type="button" class="kl-seg-btn${kind === entry.value ? ' is-active' : ''}" data-action="kind" data-value="${esc(entry.value)}" aria-pressed="${kind === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${counts[entry.value]}</span></button>`,
-    ).join('');
     return `<div class="kl-mistakes-controls">
       <div class="kl-mistakes-search-wrap">
         ${icon('search', 15, 'kl-mistakes-search-icon')}
         <input type="search" class="kl-search kl-mistakes-search" data-search value="${esc(query)}" placeholder="Search Mistake Book word, reading, meaning or deck" aria-label="Search Mistake Book" autocomplete="off" />
       </div>
-      <div class="kl-mistakes-filters">
-        <span class="kl-mistakes-filter-label">Type</span>
-        <div class="kl-seg kl-mistakes-seg" role="group" aria-label="Filter Mistake Book by card type">${kindButtons}</div>
-      </div>
     </div>`;
   }
 
   function rowHTML(stat: StatRecord): string {
-    const sentence = statKind(stat) === 'sentence';
     const jisho = jishoUrl(stat.prompt);
     const lastMiss = stat.lastMissAt ? relativeDay(stat.lastMissAt, now) : '—';
     const meaning = stat.meaning ? `<p class="kl-mistake-meaning">${esc(stat.meaning)}</p>` : '';
@@ -143,7 +122,7 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
       <div class="kl-mistake-main">
         <div class="kl-mistake-content">
           <div class="kl-mistake-title-line">
-            <a href="${esc(jisho)}" target="_blank" rel="noopener noreferrer" class="kl-jisho-link font-jp kl-mistake-prompt${sentence ? ' is-sentence' : ''}" title="Open ${esc(stat.prompt)} on Jisho in a new tab">${esc(stat.prompt)}${icon('externalLink', 12, 'kl-jisho-icon')}</a>
+            <a href="${esc(jisho)}" target="_blank" rel="noopener noreferrer" class="kl-jisho-link font-jp kl-mistake-prompt" title="Open ${esc(stat.prompt)} on Jisho in a new tab">${esc(stat.prompt)}${icon('externalLink', 12, 'kl-jisho-icon')}</a>
             <span class="font-jp-sans kl-mistake-reading">${esc(stat.reading)}</span>
             <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn kl-audio-btn" data-action="play-audio" data-id="${stat.cardId}" aria-label="Play audio for ${esc(stat.prompt)}" title="Play word audio">${icon('play', 13)}</button>
             <span class="kl-mistake-status kl-tone-bad" title="${esc(statusTitle)}">${esc(missLabel(stat.misses))}</span>
@@ -188,8 +167,8 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
 
     if (filtered.length === 0) {
       const label = query.trim()
-        ? `No Mistake Book words match “${query.trim()}”${kind === 'all' ? '' : kind === 'word' ? ' in Words' : ' in Sentences'}.`
-        : `No Mistake Book ${kind === 'word' ? 'words' : 'sentences'} yet.`;
+        ? `No Mistake Book words match “${query.trim()}”.`
+        : 'No Mistake Book words match.';
       return `${reviewBar}<div class="kl-mistakes-empty-filter">
         <p>${esc(label)}</p>
         <button type="button" class="kl-btn kl-btn-xs" data-action="clear-filters">Clear filters</button>
@@ -302,17 +281,8 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
       case 'review':
         startReview();
         break;
-      case 'kind': {
-        const next = actionEl.dataset.value as KindFilter;
-        if (next !== 'all' && next !== 'word' && next !== 'sentence') return;
-        if (kind === next) return;
-        kind = next;
-        render();
-        break;
-      }
       case 'clear-filters':
         query = '';
-        kind = 'all';
         render();
         break;
       case 'play-audio': {

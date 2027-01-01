@@ -1,12 +1,5 @@
 import type { AnkiCardInfo, Backend, DeckSource, FieldMapping, OrderMode, SessionConfig, StatRecord, StudyCard } from '../types';
-import {
-  cardToSentenceStudyCard,
-  cardToStudyCard,
-  inferMapping,
-  inferSentenceMapping,
-  mappingKey,
-} from './mapping';
-import { enrichSentenceCard } from './sentence';
+import { cardToStudyCard, inferMapping, mappingKey } from './mapping';
 import { isSteady, isWeak, weaknessScore } from './grade';
 import { readCachedSelection, writeCachedSelection } from './cardCache';
 import { cacheEpoch, mappingsEpoch, selectionCacheKey, statsEpoch } from './poolIdentity';
@@ -104,7 +97,6 @@ async function buildCardFromInfo(
   if (seenNotes.has(info.noteId)) return null;
   seenNotes.add(info.noteId);
 
-  const sentenceMode = config.cardType === 'sentence';
   const deckName = info.deckName || config.deckName;
   const key = mappingKey(deckName, info.modelName);
   let mapping = resolvedMappings.get(key) ?? config.mappings[key];
@@ -112,17 +104,6 @@ async function buildCardFromInfo(
     const modelSample = sample.filter((entry) => entry.modelName === info.modelName);
     mapping = inferMapping(modelSample.length > 0 ? modelSample : sample);
     resolvedMappings.set(key, mapping);
-  } else if (sentenceMode && !mapping.sentence) {
-    // Saved word-only mappings predate sentence fields: fill them from a sample.
-    const modelSample = sample.filter((entry) => entry.modelName === info.modelName);
-    mapping = { ...mapping, ...inferSentenceMapping(modelSample.length > 0 ? modelSample : sample) };
-    resolvedMappings.set(key, mapping);
-  }
-
-  if (sentenceMode) {
-    const built = cardToSentenceStudyCard(info, mapping);
-    if (!built) return null;
-    return enrichSentenceCard(built);
   }
   return cardToStudyCard(info, mapping);
 }
@@ -168,9 +149,7 @@ export async function buildSessionCards(
       for (const id of chunk) {
         const info = byId.get(id);
         if (!info) continue;
-        const drillKind = config.drillCardKinds?.[id] ?? config.cardType;
-        const cardConfig = drillKind === config.cardType ? config : { ...config, cardType: drillKind };
-        const card = await buildCardFromInfo(info, allInfos, cardConfig, resolvedMappings, seenNotes);
+        const card = await buildCardFromInfo(info, allInfos, config, resolvedMappings, seenNotes);
         if (card) drilled.push(card);
       }
       onProgress?.(drilled.length, Math.min(start + chunk.length, total), total);
@@ -190,7 +169,6 @@ export async function buildSessionCards(
     backend: config.backend,
     deckName: config.deckName,
     source: config.source,
-    cardType: config.cardType,
     count: config.count,
     order: config.order,
     statsEpoch: startStatsEpoch,

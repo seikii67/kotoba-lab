@@ -1,10 +1,8 @@
-import type { CardKind, SessionConfig, StatRecord } from '../types';
-import { statKind } from '../lib/grade';
+import type { SessionConfig, StatRecord } from '../types';
 import { loadSavedMappings, type SavedPrefs } from '../lib/storage';
 import {
   ankiSessionPoolKey,
   mistakesSessionPoolKey,
-  type SessionMistakeKind,
   type SessionPoolMode,
 } from '../lib/poolIdentity';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
@@ -12,7 +10,6 @@ import { MOCK_DECK_NAME } from '../data/mockDeck';
 export interface SessionScope {
   profileId: string;
   poolMode: SessionPoolMode;
-  mistakeKind: SessionMistakeKind;
   prefs: SavedPrefs;
 }
 
@@ -21,14 +18,14 @@ export function effectiveDeck(prefs: SavedPrefs): string {
 }
 
 export function currentPoolKey(scope: SessionScope): string {
-  const { profileId, poolMode, mistakeKind, prefs } = scope;
+  const { profileId, poolMode, prefs } = scope;
   const deck = effectiveDeck(prefs);
   if (poolMode === 'mistakes') {
-    return mistakesSessionPoolKey(
-      profileId,
-      { backend: prefs.backend, deckName: deck, order: prefs.order },
-      mistakeKind,
-    );
+    return mistakesSessionPoolKey(profileId, {
+      backend: prefs.backend,
+      deckName: deck,
+      order: prefs.order,
+    });
   }
   return ankiSessionPoolKey(profileId, {
     backend: prefs.backend,
@@ -36,7 +33,6 @@ export function currentPoolKey(scope: SessionScope): string {
     source: prefs.source,
     order: prefs.order,
     count: prefs.count,
-    cardType: prefs.cardType,
   });
 }
 
@@ -56,26 +52,21 @@ export function buildAnkiConfig(prefs: SavedPrefs): SessionConfig {
     source: prefs.source,
     order: prefs.order,
     count: prefs.count,
-    cardType: prefs.cardType,
     mistakeThreshold: prefs.mistakeThreshold,
     mappings: loadSavedMappings(),
   };
 }
 
 export function buildMistakeConfig(prefs: SavedPrefs, usable: StatRecord[]): SessionConfig {
-  const drillCardKinds: Record<number, CardKind> = {};
-  for (const row of usable) drillCardKinds[row.cardId] = statKind(row);
   return {
     backend: prefs.backend,
     deckName: effectiveDeck(prefs),
     source: prefs.source,
     order: prefs.order,
     count: usable.length,
-    cardType: statKind(usable[0]),
     mistakeThreshold: prefs.mistakeThreshold,
     mistakeBook: true,
     drillCardIds: usable.map((row) => row.cardId),
-    drillCardKinds,
     mappings: loadSavedMappings(),
   };
 }

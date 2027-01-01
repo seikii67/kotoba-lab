@@ -4,7 +4,7 @@ import {
   saveSnapshotMeta,
   type SessionSnapshotMeta,
 } from '../lib/snapshot';
-import type { SessionMistakeKind, SessionPoolMode } from '../lib/poolIdentity';
+import type { SessionPoolMode } from '../lib/poolIdentity';
 import {
   ROW_LIMITS,
   getAppearance,
@@ -17,7 +17,6 @@ import {
   buildTileRange,
   buildWindowTiles,
   createBoardElement,
-  isSentenceCard,
   layoutRows,
   renderInputChars,
   syncActiveTileDom,
@@ -43,7 +42,6 @@ export interface BoardProps {
   profileId: string;
   poolKey: string;
   poolMode: SessionPoolMode;
-  mistakeKind: SessionMistakeKind;
   restore?: SessionSnapshotMeta | null;
   onFinish: (summary: SessionSummaryData) => void;
   onMistakeCount: (count: number) => void;
@@ -93,7 +91,6 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   const focusExitEl = boardEl.querySelector<HTMLButtonElement>('#tt-focus-exit') as HTMLButtonElement;
   const endTestEl = boardEl.querySelector<HTMLButtonElement>('#tt-end-test') as HTMLButtonElement;
 
-  const hasSentenceCards = props.cards.some(isSentenceCard);
   let appearance: AppearanceSettings = getAppearance();
   let fontClass = appearance.font;
   let currentCols = 6;
@@ -118,7 +115,6 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     profileId: props.profileId,
     poolKey: props.poolKey,
     poolMode: props.poolMode,
-    mistakeKind: props.mistakeKind,
     restore,
     onKeySound: () => playKeySound(),
     onChange: () => {
@@ -160,7 +156,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   }
 
   function applyAppearanceToBoard(): void {
-    const applied = applyBoardAppearance(boardEl, appearance, hasSentenceCards, session.romajiOn);
+    const applied = applyBoardAppearance(boardEl, appearance, session.romajiOn);
     fontClass = applied.fontClass;
     currentCols = applied.cols;
   }
@@ -224,7 +220,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       restartCard();
       return;
     }
-    // Unlocked: keep the live word session, sentence input and mobile input untouched.
+    // Unlocked: keep the live word session and mobile input untouched.
     render();
   }
 
@@ -543,7 +539,6 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     populateTiles(restore.activeSlot);
     restartCard({
       wordTyped: restore.wordTyped,
-      sentenceRaw: restore.sentenceRaw,
       cardElapsedMs: restore.cardElapsedMs,
     });
   } else {

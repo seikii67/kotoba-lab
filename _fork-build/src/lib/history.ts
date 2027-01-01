@@ -1,6 +1,6 @@
-import type { CardKind, FirstTry, OrderMode, StatRecord, StudyCard } from '../types';
+import type { FirstTry, OrderMode, StatRecord, StudyCard } from '../types';
 import { activeProfileId, profileStorageKey } from './storage';
-import { applyAttempt, isMistake, isSteady, isWeak, statKind, weaknessScore } from './grade';
+import { applyAttempt, isMistake, isSteady, isWeak, weaknessScore } from './grade';
 import { bumpStatsEpoch } from './poolIdentity';
 
 /**
@@ -99,32 +99,10 @@ export function countMistakes(rows: readonly StatRecord[], threshold: number | n
   return count;
 }
 
-export function kindCounts(rows: readonly StatRecord[]): { all: number; word: number; sentence: number } {
-  let word = 0;
-  let sentence = 0;
-  for (const stat of rows) {
-    if (statKind(stat) === 'sentence') sentence += 1;
-    else word += 1;
-  }
-  return { all: rows.length, word, sentence };
-}
-
-export type HistoryKindFilter = 'all' | CardKind;
-
-export function filterRowsByKind(rows: readonly StatRecord[], kind: HistoryKindFilter): StatRecord[] {
-  if (kind === 'all') return [...rows];
-  return rows.filter((stat) => statKind(stat) === kind);
-}
-
-export function filterBookRows(
-  rows: readonly StatRecord[],
-  kind: HistoryKindFilter,
-  query: string,
-): StatRecord[] {
-  const byKind = filterRowsByKind(rows, kind);
+export function filterBookRows(rows: readonly StatRecord[], query: string): StatRecord[] {
   const needle = query.trim().toLowerCase();
-  if (!needle) return byKind;
-  return byKind.filter((stat) =>
+  if (!needle) return [...rows];
+  return rows.filter((stat) =>
     [stat.prompt, stat.reading, stat.meaning, stat.deckName].some((value) =>
       String(value ?? '').toLowerCase().includes(needle),
     ),

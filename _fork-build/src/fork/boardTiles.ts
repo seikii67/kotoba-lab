@@ -1,7 +1,7 @@
-import type { FuriganaSegment, StatRecord, StudyCard } from '../types';
+import type { StatRecord, StudyCard } from '../types';
 import type { CycleQueue } from '../lib/typingQueue';
 import { WORDS_PER_ROW_AUTO, type AppearanceSettings } from './appearance';
-import { clamp, esc } from './helpers';
+import { clamp } from './helpers';
 import { displayTextFor, typedRomajiFor, wordForCard } from './smart';
 
 const NARROW_BREAKPOINT = 680;
@@ -15,46 +15,24 @@ export interface TileState {
   meaningEl: HTMLElement;
   historyEl: HTMLElement;
   missEl: HTMLElement;
-  sentence: boolean;
 }
 
-export function isSentenceCard(card: StudyCard): boolean {
-  return card.kind === 'sentence' && Boolean(card.sentence);
-}
-
-export function sentenceSegmentsHTML(segments: FuriganaSegment[]): string {
-  return segments
-    .map((segment) => {
-      const content =
-        segment.reading && segment.reading !== segment.text
-          ? `<ruby>${esc(segment.text)}<rt>${esc(segment.reading)}</rt></ruby>`
-          : esc(segment.text);
-      return segment.target ? `<mark class="kl-target">${content}</mark>` : content;
-    })
-    .join('');
-}
-
-export function computeColumns(settings: AppearanceSettings, hasSentenceCards: boolean): number {
+export function computeColumns(settings: AppearanceSettings): number {
   const narrow = window.innerWidth <= NARROW_BREAKPOINT;
   const setting = settings.wordsPerRow;
-  if (setting === WORDS_PER_ROW_AUTO) {
-    if (hasSentenceCards) return narrow ? 1 : 3;
-    return narrow ? 3 : 6;
-  }
+  if (setting === WORDS_PER_ROW_AUTO) return narrow ? 3 : 6;
   const requested = clamp(parseInt(setting, 10) || 6, 1, 10);
-  if (hasSentenceCards) return narrow ? 1 : Math.min(requested, 3);
   return narrow ? Math.min(requested, 3) : requested;
 }
 
 export function applyBoardAppearance(
   boardEl: HTMLElement,
   settings: AppearanceSettings,
-  hasSentenceCards: boolean,
   romajiOn: boolean,
 ): { fontClass: string; cols: number } {
   boardEl.classList.toggle('tt-no-input', settings.inputBoxHidden);
   boardEl.classList.toggle('tt-hide-romaji', !romajiOn);
-  return { fontClass: settings.font, cols: computeColumns(settings, hasSentenceCards) };
+  return { fontClass: settings.font, cols: computeColumns(settings) };
 }
 
 export function createBoardElement(cardCount: number): HTMLElement {
@@ -85,11 +63,9 @@ export function createBoardElement(cardCount: number): HTMLElement {
 }
 
 function createTile(card: StudyCard, index: number, fontClass: string): TileState {
-  const sentence = isSentenceCard(card);
   const el = document.createElement('div');
   el.className = 'tt-tile';
   el.dataset.index = String(index);
-  if (sentence) el.classList.add('is-sentence');
 
   const mark = document.createElement('span');
   mark.className = 'tt-tile-mark';
@@ -102,20 +78,13 @@ function createTile(card: StudyCard, index: number, fontClass: string): TileStat
   const romajiEl = document.createElement('div');
   romajiEl.className = 'tt-romaji';
 
-  if (sentence && card.sentence) {
-    wordEl.innerHTML = card.sentence.segments.length
-      ? sentenceSegmentsHTML(card.sentence.segments)
-      : esc(card.sentence.text);
-    romajiEl.textContent = card.sentence.reading || '';
-  } else {
-    const word = wordForCard(card);
-    wordEl.textContent = displayTextFor(word);
-    for (const ch of [...typedRomajiFor(word)]) {
-      const span = document.createElement('span');
-      span.className = 'ch';
-      span.textContent = ch;
-      romajiEl.appendChild(span);
-    }
+  const word = wordForCard(card);
+  wordEl.textContent = displayTextFor(word);
+  for (const ch of [...typedRomajiFor(word)]) {
+    const span = document.createElement('span');
+    span.className = 'ch';
+    span.textContent = ch;
+    romajiEl.appendChild(span);
   }
 
   const meaningEl = document.createElement('div');
@@ -130,7 +99,7 @@ function createTile(card: StudyCard, index: number, fontClass: string): TileStat
   historyEl.append(missEl);
 
   el.append(mark, wordEl, romajiEl, meaningEl, historyEl);
-  return { index, card, el, wordEl, romajiEl, meaningEl, historyEl, missEl, sentence };
+  return { index, card, el, wordEl, romajiEl, meaningEl, historyEl, missEl };
 }
 
 /** Build `count` tiles starting at `startOffset` relative to the queue cursor. */
@@ -265,7 +234,7 @@ export function updateRomajiDom(
 ): void {
   for (const tile of tiles) {
     const spans = tile.romajiEl.querySelectorAll<HTMLElement>('.ch');
-    if (tile !== active || tile.sentence || !liveState) {
+    if (tile !== active || !liveState) {
       spans.forEach((span) => span.classList.remove('done', 'cur'));
       continue;
     }

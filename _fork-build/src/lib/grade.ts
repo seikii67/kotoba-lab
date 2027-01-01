@@ -24,7 +24,6 @@ function blankStat(card: StudyCard, now: number): StatRecord {
     currentCleanStreak: 0,
     lastCleanDates: [],
     audio: [...(card.audio ?? [])],
-    kind: card.kind ?? 'word',
     lastResult: null,
     lastAttemptAt: null,
     lastMissAt: null,
@@ -53,7 +52,6 @@ export function applyAttempt(existing: StatRecord | undefined, card: StudyCard, 
     reading: card.accepted[0] ?? '',
     meaning: card.meaning,
     audio: card.audio?.length ? [...card.audio] : [...(base.audio ?? [])],
-    kind: card.kind ?? 'word',
     updatedAt: input.now,
   };
 
@@ -90,12 +88,6 @@ export function lastAttemptVerdict(stat: StatRecord): AttemptVerdict | null {
   if (stat.attempts === 0 || stat.lastAttemptAt === null) return null;
   if (stat.lastMissAt !== null && stat.lastMissAt >= stat.lastAttemptAt) return 'fail';
   return 'pass';
-}
-
-/** Word vs sentence, falling back to punctuation/length for rows saved before `kind` existed. */
-export function statKind(stat: Pick<StatRecord, 'kind' | 'prompt' | 'reading'>): 'word' | 'sentence' {
-  if (stat.kind === 'sentence' || stat.kind === 'word') return stat.kind;
-  return /[。！？!?]/.test(stat.prompt) || stat.reading.length > 10 ? 'sentence' : 'word';
 }
 
 /** Steady = three clean clears in a row, spread across at least two days. */

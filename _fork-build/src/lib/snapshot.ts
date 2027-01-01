@@ -1,6 +1,6 @@
-import type { CardKind, FirstTry, MappingsMap, SessionConfig, StudyCard } from '../types';
+import type { FirstTry, MappingsMap, SessionConfig, StudyCard } from '../types';
 import type { CycleQueueState } from './typingQueue';
-import type { SessionMistakeKind, SessionPoolMode } from './poolIdentity';
+import type { SessionPoolMode } from './poolIdentity';
 import { openIdbDatabase } from './idb';
 import { readStats } from './history';
 
@@ -25,7 +25,6 @@ export interface SessionSnapshotMeta {
   profileId: string;
   poolKey: string;
   poolMode: SessionPoolMode;
-  mistakeKind: SessionMistakeKind;
   config: SessionConfig;
   queue: CycleQueueState;
   activeSlot: number;
@@ -38,7 +37,6 @@ export interface SessionSnapshotMeta {
   elapsedMs: number;
   cardElapsedMs: number;
   wordTyped: string;
-  sentenceRaw: string;
   romajiOn: boolean;
   savedAt: number;
 }
@@ -212,7 +210,8 @@ function sanitizeConfig(raw: unknown): SessionConfig | null {
   if (c.source !== 'whole' && c.source !== 'due-today' && c.source !== 'due-tomorrow') return null;
   if (c.order !== 'weak-first' && c.order !== 'shuffle' && c.order !== 'deck-order') return null;
   if (!Number.isFinite(Number(c.count))) return null;
-  if (c.cardType !== 'word' && c.cardType !== 'sentence') return null;
+  // Reject legacy sentence-mode snapshots; absent/word cardType is accepted.
+  if (c.cardType !== undefined && c.cardType !== 'word') return null;
   if (c.mistakeThreshold !== null && !Number.isFinite(Number(c.mistakeThreshold))) return null;
   if (!c.mappings || typeof c.mappings !== 'object') return null;
   const config: SessionConfig = {
@@ -221,7 +220,6 @@ function sanitizeConfig(raw: unknown): SessionConfig | null {
     source: c.source,
     order: c.order,
     count: wholeNumber(c.count),
-    cardType: c.cardType,
     mistakeThreshold:
       c.mistakeThreshold === null ? null : Math.max(1, wholeNumber(c.mistakeThreshold, 3)),
     mappings: c.mappings as MappingsMap,
@@ -229,14 +227,6 @@ function sanitizeConfig(raw: unknown): SessionConfig | null {
   if (c.mistakeBook === true) config.mistakeBook = true;
   if (Array.isArray(c.drillCardIds)) {
     config.drillCardIds = c.drillCardIds.map(Number).filter((id) => Number.isFinite(id));
-  }
-  if (c.drillCardKinds && typeof c.drillCardKinds === 'object') {
-    const kinds: Record<number, CardKind> = {};
-    for (const [key, value] of Object.entries(c.drillCardKinds as Record<string, unknown>)) {
-      const id = Number(key);
-      if (Number.isFinite(id) && (value === 'word' || value === 'sentence')) kinds[id] = value;
-    }
-    config.drillCardKinds = kinds;
   }
   return config;
 }
@@ -249,7 +239,7 @@ function sanitizeMeta(raw: unknown, profileId: string): SessionSnapshotMeta | nu
   if (r.profileId !== profileId) return null;
   if (typeof r.poolKey !== 'string' || !r.poolKey) return null;
   if (r.poolMode !== 'anki' && r.poolMode !== 'mistakes') return null;
-  if (r.mistakeKind !== 'all' && r.mistakeKind !== 'word' && r.mistakeKind !== 'sentence') return null;
+  // Legacy mistakeKind values are ignored on purpose.
   const config = sanitizeConfig(r.config);
   if (!config) return null;
 
@@ -285,7 +275,6 @@ function sanitizeMeta(raw: unknown, profileId: string): SessionSnapshotMeta | nu
     profileId,
     poolKey: r.poolKey,
     poolMode: r.poolMode,
-    mistakeKind: r.mistakeKind,
     config,
     queue,
     activeSlot: wholeNumber(r.activeSlot),
@@ -298,7 +287,6 @@ function sanitizeMeta(raw: unknown, profileId: string): SessionSnapshotMeta | nu
     elapsedMs: wholeNumber(r.elapsedMs),
     cardElapsedMs: wholeNumber(r.cardElapsedMs),
     wordTyped: typeof r.wordTyped === 'string' ? r.wordTyped : '',
-    sentenceRaw: typeof r.sentenceRaw === 'string' ? r.sentenceRaw : '',
     romajiOn: r.romajiOn !== false,
     savedAt: Number.isFinite(Number(r.savedAt)) ? Number(r.savedAt) : Date.now(),
   };
@@ -313,6 +301,7 @@ function isStudyCardList(raw: unknown): raw is StudyCard[] {
     if (typeof card.prompt !== 'string') return false;
     if (!Array.isArray(card.accepted)) return false;
     if (typeof card.meaning !== 'string') return false;
+    if (card.kind === 'sentence' || card.sentence) return false;
   }
   return true;
 }

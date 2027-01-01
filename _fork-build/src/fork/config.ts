@@ -39,14 +39,14 @@ const SIZE_ROWS: {
     key: 'main',
     id: 'size-main',
     label: 'Main expression',
-    hint: 'The big kanji prompt on word cards. Sentence cards keep a responsive sentence prompt instead.',
+    hint: 'The big kanji prompt on each word card.',
     limits: SIZE_LIMITS.main,
   },
   {
     key: 'sub',
     id: 'size-sub',
     label: 'Reading & input',
-    hint: 'The romaji reading under each word, the typing input, and the sentence reading line.',
+    hint: 'The romaji reading under each word and the typing input.',
     limits: SIZE_LIMITS.sub,
   },
   {
@@ -238,7 +238,7 @@ export function mountConfig(root: HTMLElement): ViewHandle {
                 <p class="kl-typing-reading kl-config-preview-reading font-jp-sans">せいせき</p>
                 <p class="kl-meaning kl-config-preview-meaning">grades; academic record</p>
               </div>
-              <p class="kl-hint kl-config-preview-note">Sizes are shown live on the card. Sentence mode keeps a responsive sentence prompt and uses the reading and definition sizes for its reading, input and meaning.</p>
+              <p class="kl-hint kl-config-preview-note">Sizes are shown live on the card.</p>
             </section>
           </aside>
         </div>

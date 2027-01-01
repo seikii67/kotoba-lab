@@ -8,16 +8,14 @@ import type {
 } from '../types';
 import { countMistakes, recordAttempt } from '../lib/history';
 import { isMistake } from '../lib/grade';
-import { toRomaji } from '../lib/romaji';
-import { normalizeSentenceAnswer } from '../lib/sentence';
 import {
   clearSessionSnapshot,
   configForSnapshot,
   type SessionSnapshotMeta,
 } from '../lib/snapshot';
-import type { SessionMistakeKind, SessionPoolMode } from '../lib/poolIdentity';
+import type { SessionPoolMode } from '../lib/poolIdentity';
 import { CycleQueue } from '../lib/typingQueue';
-import { isSentenceCard, toggleMeaningShown } from './boardTiles';
+import { toggleMeaningShown } from './boardTiles';
 import { typedRomajiFor, wordForCard, WordTypingSession } from './smart';
 
 export type LockState = 'none' | 'wrong' | 'row';
@@ -30,7 +28,6 @@ export interface TouchEntry {
 
 export interface RestoredCardInput {
   wordTyped?: string;
-  sentenceRaw?: string;
   cardElapsedMs?: number;
 }
 
@@ -48,12 +45,11 @@ export interface TypingSessionOptions {
   profileId: string;
   poolKey: string;
   poolMode: SessionPoolMode;
-  mistakeKind: SessionMistakeKind;
   restore?: SessionSnapshotMeta | null;
   onKeySound?: () => void;
   /** Word input display changed: the shell should render and queue a snapshot. */
   onChange?: () => void;
-  /** A word or sentence was answered correctly; the shell advances the board. */
+  /** A word was answered correctly; the shell advances the board. */
   onCorrect?: (result: CorrectResult) => void;
   onMistakeCount?: (count: number) => void;
   onStatsError?: (error: unknown) => void;
@@ -67,31 +63,6 @@ function commonPrefixLength(a: string, b: string): number {
   return index;
 }
 
-function normalizeWhitespaceFree(text: string): string {
-  return text.replace(/\s+/g, '');
-}
-
-function sentenceIsPending(raw: string, normalized: string, accepted: string[]): boolean {
-  const rawLower = normalizeWhitespaceFree(raw.normalize('NFKC').toLowerCase());
-  let typedRomaji = '';
-  try {
-    typedRomaji = normalizeWhitespaceFree(toRomaji(normalized).toLowerCase());
-  } catch {
-    typedRomaji = '';
-  }
-  return accepted.some((reading) => {
-    if (reading.startsWith(normalized)) return true;
-    let readingRomaji = '';
-    try {
-      readingRomaji = normalizeWhitespaceFree(toRomaji(reading).toLowerCase());
-    } catch {
-      readingRomaji = '';
-    }
-    if (!readingRomaji) return false;
-    return readingRomaji.startsWith(rawLower) || (typedRomaji !== '' && readingRomaji.startsWith(typedRomaji));
-  });
-}
-
 /**
  * Typing session state and history: queue, inputs, stats, touches, meanings,
  * timing, snapshot metadata and the finish summary. No DOM access.
@@ -103,7 +74,6 @@ export class TypingSession {
   readonly profileId: string;
   readonly poolKey: string;
   readonly poolMode: SessionPoolMode;
-  readonly mistakeKind: SessionMistakeKind;
 
   private readonly baseConfig: SessionConfig;
   private readonly callbacks: {
@@ -132,7 +102,6 @@ export class TypingSession {
   private _missesTotal: number;
   private lastMistakeCount = -1;
   private wordSession: WordTypingSession | null = null;
-  private sentenceRaw = '';
   private cardStartedAt: number;
 
   constructor(options: TypingSessionOptions) {
@@ -145,7 +114,6 @@ export class TypingSession {
     this.profileId = options.profileId;
     this.poolKey = options.poolKey;
     this.poolMode = options.poolMode;
-    this.mistakeKind = options.mistakeKind;
     this.baseConfig = options.config;
     this.callbacks = {
       onKeySound: options.onKeySound,
@@ -259,9 +227,6 @@ export class TypingSession {
     }
     const card = this.queue.current();
     if (!card) return { chars: [], wrong: 0 };
-    if (isSentenceCard(card)) {
-      return { chars: [...normalizeSentenceAnswer(this.sentenceRaw)], wrong: 0 };
-    }
     if (!this.wordSession) return { chars: [], wrong: 0 };
     const state = this.wordSession.getState();
     return { chars: state.typed, wrong: state.wrong };
@@ -297,18 +262,13 @@ export class TypingSession {
     const rowLocked = this._lockState === 'row';
     const unlocked = this._lockState === 'none';
     const activeCard = this.queue.current();
-    const wordTyped =
-      unlocked && this.wordSession && activeCard && !isSentenceCard(activeCard)
-        ? this.wordSession.getTypedDisplay()
-        : '';
-    const sentenceValue = unlocked ? this.sentenceRaw : '';
+    const wordTyped = unlocked && this.wordSession && activeCard ? this.wordSession.getTypedDisplay() : '';
     return {
       version: 1,
       sessionId: this.sessionId,
       profileId: this.profileId,
       poolKey: this.poolKey,
       poolMode: this.poolMode,
-      mistakeKind: this.mistakeKind,
       config: configForSnapshot(this.baseConfig, this._threshold),
       queue: this.queue.exportState(),
       activeSlot: rowLocked ? 0 : this._activeSlot,
@@ -326,7 +286,6 @@ export class TypingSession {
       elapsedMs: this.currentElapsedMs(),
       cardElapsedMs: this._lockState === 'none' ? Math.max(0, Math.round(now - this.cardStartedAt)) : 0,
       wordTyped,
-      sentenceRaw: sentenceValue,
       romajiOn: this._romajiOn,
       savedAt: Date.now(),
     };
@@ -340,39 +299,30 @@ export class TypingSession {
     this._attemptToken += 1;
     const token = this._attemptToken;
     this.cardStartedAt = performance.now() - Math.max(0, Math.round(restored?.cardElapsedMs ?? 0));
-    this.sentenceRaw = '';
     let mobileSeed = '';
-    if (isSentenceCard(card)) {
-      this.wordSession = null;
-      if (restored?.sentenceRaw) {
-        this.sentenceRaw = restored.sentenceRaw;
-        mobileSeed = restored.sentenceRaw;
-      }
-    } else {
-      const word = wordForCard(card);
-      const canonical = typedRomajiFor(word);
-      const wordSession = new WordTypingSession(word, {
-        keepMistakes: false,
-        onKeySound: () => this.callbacks.onKeySound?.(),
-        onDisplayChange: () => {
-          if (token !== this._attemptToken || this._lockState !== 'none' || this._finished || this._disposed) return;
-          this.notifyChange();
-        },
-        onMistake: (typed) => {
-          if (token !== this._attemptToken || this._lockState !== 'none' || this._finished || this._disposed) return;
-          const valid = commonPrefixLength(typed, canonical);
-          this.handleWrong(card, Math.max(1, typed.length - valid));
-        },
-        onComplete: () => {
-          if (token !== this._attemptToken || this._lockState !== 'none' || this._finished || this._disposed) return;
-          this.handleCorrect(card);
-        },
-      });
-      this.wordSession = wordSession;
-      if (restored?.wordTyped) {
-        wordSession.restoreTyped(restored.wordTyped);
-        mobileSeed = wordSession.getTypedDisplay();
-      }
+    const word = wordForCard(card);
+    const canonical = typedRomajiFor(word);
+    const wordSession = new WordTypingSession(word, {
+      keepMistakes: false,
+      onKeySound: () => this.callbacks.onKeySound?.(),
+      onDisplayChange: () => {
+        if (token !== this._attemptToken || this._lockState !== 'none' || this._finished || this._disposed) return;
+        this.notifyChange();
+      },
+      onMistake: (typed) => {
+        if (token !== this._attemptToken || this._lockState !== 'none' || this._finished || this._disposed) return;
+        const valid = commonPrefixLength(typed, canonical);
+        this.handleWrong(card, Math.max(1, typed.length - valid));
+      },
+      onComplete: () => {
+        if (token !== this._attemptToken || this._lockState !== 'none' || this._finished || this._disposed) return;
+        this.handleCorrect(card);
+      },
+    });
+    this.wordSession = wordSession;
+    if (restored?.wordTyped) {
+      wordSession.restoreTyped(restored.wordTyped);
+      mobileSeed = wordSession.getTypedDisplay();
     }
     this.notifyChange();
     return mobileSeed;
@@ -382,44 +332,8 @@ export class TypingSession {
     if (this._lockState !== 'none' || this._finished || this._disposed) return;
     const card = this.queue.current();
     if (!card) return;
-    if (isSentenceCard(card)) {
-      if (key === 'Backspace') {
-        this.callbacks.onKeySound?.();
-        if (!this.sentenceRaw) return;
-        this.sentenceRaw = [...this.sentenceRaw].slice(0, -1).join('');
-        this.notifyChange();
-        return;
-      }
-      if (key.length !== 1) return;
-      this.callbacks.onKeySound?.();
-      this.sentenceRaw += key;
-      this.processSentenceRaw(card);
-      return;
-    }
     if (key !== 'Backspace' && key.length !== 1) return;
     this.wordSession?.handleKey(key);
-  }
-
-  private processSentenceRaw(card: StudyCard): void {
-    if (this._lockState !== 'none' || this._finished || this._disposed) return;
-    const raw = this.sentenceRaw;
-    const normalized = normalizeSentenceAnswer(raw);
-    if (!normalized) {
-      this.notifyChange();
-      return;
-    }
-    const accepted = card.accepted;
-    if (accepted.includes(normalized)) {
-      this.handleCorrect(card);
-      return;
-    }
-    if (sentenceIsPending(raw, normalized, accepted)) {
-      this.notifyChange();
-      return;
-    }
-    // Wrong key: stay on the same sentence, shake and lock briefly.
-    this.sentenceRaw = '';
-    this.handleWrong(card, 1);
   }
 
   private handleWrong(card: StudyCard, wrongCount: number): void {
@@ -446,7 +360,6 @@ export class TypingSession {
     this.notifyMistakeCount();
     // Clear the input and word session at once, but keep the same card active.
     this.wordSession = null;
-    this.sentenceRaw = '';
     this.notifyChange();
   }
 
@@ -473,7 +386,6 @@ export class TypingSession {
     const cycleDone = this.queue.clearAt(clearedIndex);
     this.queue.advance();
     this.wordSession = null;
-    this.sentenceRaw = '';
 
     this.callbacks.onCorrect?.({ card, cycleDone, cycle: this.queue.cycle });
     this.notifyChange();

@@ -1,6 +1,5 @@
 export type CardSource = 'whole' | 'due-today' | 'due-tomorrow';
 export type OrderMode = 'weak-first' | 'shuffle' | 'deck-order';
-export type CardKind = 'word' | 'sentence';
 export type Backend = 'anki' | 'mock';
 export type ConnectionStatus = 'checking' | 'online' | 'offline';
 
@@ -24,33 +23,11 @@ export interface FieldMapping {
   expression: string;
   reading: string;
   meaning: string;
-  /** Sentence-mode fields. Optional so existing saved word mappings stay valid. */
-  sentence?: string;
-  sentenceReading?: string;
-  sentenceMeaning?: string;
-  sentenceTarget?: string;
 }
 
 export type MappingsMap = Record<string, FieldMapping>;
 
-export interface FuriganaSegment {
-  text: string;
-  /** Kana reading when the segment carries furigana different from its text. */
-  reading?: string;
-  /** True for the card's target word inside a sentence. */
-  target?: boolean;
-}
-
-export interface SentenceData {
-  text: string;
-  /** Full kana reading of the sentence (may be empty until furigana is derived). */
-  reading: string;
-  segments: FuriganaSegment[];
-}
-
 export interface StudyCard {
-  /** Defaults to 'word' when absent (records from earlier versions). */
-  kind?: CardKind;
   cardId: number;
   noteId: number;
   deckName: string;
@@ -60,10 +37,6 @@ export interface StudyCard {
   meaning: string;
   /** Media filenames from `[sound:…]` tags that hold the word's own audio. */
   audio: string[];
-  /** Present on sentence cards. */
-  sentence?: SentenceData;
-  /** The word being learned inside the sentence, when known. */
-  target?: string;
 }
 
 export type FirstTry = 'correct' | 'miss';
@@ -75,15 +48,12 @@ export interface SessionConfig {
   order: OrderMode;
   /** How many cards to load. 0 means Max: every card in the selected pool. */
   count: number;
-  cardType: CardKind;
   /** Cumulative misses needed for a word to count as a mistake; null turns the Mistake Book off. */
   mistakeThreshold: number | null;
   /** True when the loaded pool is the Mistake Book itself. */
   mistakeBook?: boolean;
   /** When set, build the session from these exact card IDs (mistake-book review). */
   drillCardIds?: number[];
-  /** Per-card kind for a mixed mistake-book drill; falls back to cardType. */
-  drillCardKinds?: Record<number, CardKind>;
   /** Keyed by mappingKey(deckName, modelName). */
   mappings: MappingsMap;
 }
@@ -144,8 +114,6 @@ export interface StatRecord {
   lastCleanDates: string[];
   /** Word audio media filenames captured for the mistake book. */
   audio?: string[];
-  /** Word vs full-sentence card; absent on rows saved before this field existed. */
-  kind?: CardKind;
   /** Result of the latest graded attempt; null when untouched. */
   lastResult?: 'pass' | 'fail' | null;
   lastAttemptAt: number | null;

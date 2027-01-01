@@ -1,6 +1,6 @@
-import type { CardKind, CardSource, SessionConfig, StatRecord, StudyCard } from '../types';
+import type { CardSource, SessionConfig, StatRecord, StudyCard } from '../types';
 import { AnkiUnavailableError, getDeckSource } from '../lib/anki';
-import { countMistakes, filterRowsByKind, mistakeRows, readStats, sortMistakeRows } from '../lib/history';
+import { countMistakes, mistakeRows, readStats, sortMistakeRows } from '../lib/history';
 import { buildSessionCards, filterDrillCardsForBackend } from '../lib/session';
 import {
   clearSessionSnapshot,
@@ -97,7 +97,7 @@ export function genericErrorAlert(cause: unknown): AlertSpec {
   };
 }
 
-export function emptyPoolAlert(cardType: CardKind, source: CardSource): AlertSpec {
+export function emptyPoolAlert(source: CardSource): AlertSpec {
   const actions: AlertAction[] = [];
   if (source !== 'whole') {
     actions.push({ action: 'try-whole', label: 'Load whole deck', primary: true });
@@ -106,10 +106,7 @@ export function emptyPoolAlert(cardType: CardKind, source: CardSource): AlertSpe
   return {
     tone: 'empty',
     title: 'No typable cards in this pool',
-    body:
-      cardType === 'sentence'
-        ? 'No typable sentences in this pool. Check the sentence field in Field mapping, try another pool, or load the whole deck.'
-        : 'No typable kanji cards in this pool. A card needs a kanji prompt and a reading or furigana field that parses as kana. Try another pool, check the field mapping, or load the whole deck.',
+    body: 'No typable kanji cards in this pool. A card needs a kanji prompt and a reading or furigana field that parses as kana. Try another pool, check the field mapping, or load the whole deck.',
     actions,
   };
 }
@@ -251,7 +248,7 @@ async function loadAnkiBoard(
     mistakeCount,
     { offline: 'Anki offline', generic: 'Could not load cards' },
     {
-      alert: emptyPoolAlert(config.cardType, config.source),
+      alert: emptyPoolAlert(config.source),
       statusText: 'No cards loaded',
     },
   );
@@ -263,7 +260,7 @@ async function loadMistakeBoard(
   poolKey: string,
 ): Promise<BoardLoadResult> {
   const { scope, isStale, onProgress } = options;
-  const { prefs, profileId, mistakeKind } = scope;
+  const { prefs, profileId } = scope;
 
   if (prefs.mistakeThreshold === null) {
     if (snapshot) {
@@ -330,24 +327,7 @@ async function loadMistakeBoard(
     );
   }
 
-  const rowsKind = filterRowsByKind(rowsAll, mistakeKind);
-  if (rowsKind.length === 0) {
-    return alertResult(
-      {
-        tone: 'empty',
-        title: 'No matching Mistake Book words',
-        body: `The Mistake Book has ${rowsAll.length} word${rowsAll.length === 1 ? '' : 's'}, but none of type ${mistakeKind === 'word' ? 'Word' : 'Sentence'}. Switch Type to All, or head back to the deck pool.`,
-        actions: [
-          { action: 'mode', value: 'anki', label: 'Back to deck pool', primary: true },
-          { action: 'open-config', label: 'Open Config' },
-        ],
-      },
-      'No matching Mistake Book words',
-      { mistakeCount },
-    );
-  }
-
-  const sorted = sortMistakeRows(rowsKind, prefs.order, Date.now());
+  const sorted = sortMistakeRows(rowsAll, prefs.order, Date.now());
   const usable = filterDrillCardsForBackend(backend, sorted);
   if (usable.length === 0) {
     return alertResult(

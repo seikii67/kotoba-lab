@@ -1,6 +1,5 @@
 import type {
   Backend,
-  CardKind,
   CardSource,
   FieldMapping,
   MappingsMap,
@@ -31,14 +30,12 @@ export interface SavedPrefs {
   order: OrderMode;
   /** 0 = Max (every card in the selected pool). */
   count: number;
-  cardType: CardKind;
   /** Cumulative misses needed for a word to join the Mistake Book; null = off. */
   mistakeThreshold: number | null;
 }
 
 const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
 const ORDERS: OrderMode[] = ['weak-first', 'shuffle', 'deck-order'];
-const CARD_TYPES: CardKind[] = ['word', 'sentence'];
 
 function storageAvailable(): boolean {
   return typeof localStorage !== 'undefined';
@@ -66,16 +63,14 @@ function writeJson(key: string, value: unknown): boolean {
   }
 }
 
-function isMapping(value: unknown): value is FieldMapping {
-  if (!value || typeof value !== 'object') return false;
+function parseMapping(value: unknown): FieldMapping | null {
+  if (!value || typeof value !== 'object') return null;
   const entry = value as Record<string, unknown>;
   if (typeof entry.expression !== 'string' || typeof entry.reading !== 'string' || typeof entry.meaning !== 'string') {
-    return false;
+    return null;
   }
-  for (const optional of ['sentence', 'sentenceReading', 'sentenceMeaning', 'sentenceTarget']) {
-    if (entry[optional] !== undefined && typeof entry[optional] !== 'string') return false;
-  }
-  return true;
+  // Drop legacy sentence-mode field mappings on load.
+  return { expression: entry.expression, reading: entry.reading, meaning: entry.meaning };
 }
 
 export function loadSavedMappings(): MappingsMap {
@@ -83,7 +78,8 @@ export function loadSavedMappings(): MappingsMap {
   if (!parsed || typeof parsed !== 'object') return {};
   const result: MappingsMap = {};
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-    if (isMapping(value)) result[key] = value;
+    const mapping = parseMapping(value);
+    if (mapping) result[key] = mapping;
   }
   return result;
 }
@@ -131,8 +127,7 @@ export function loadPrefs(): Partial<SavedPrefs> {
   if (typeof parsed.count === 'number' && Number.isFinite(parsed.count) && Number.isInteger(parsed.count) && parsed.count >= 0) {
     prefs.count = parsed.count;
   }
-  if (CARD_TYPES.includes(parsed.cardType as CardKind)) prefs.cardType = parsed.cardType as CardKind;
-  // Legacy keys (mode, retryDelayMin, difficulty) are ignored on purpose.
+  // Legacy keys (mode, retryDelayMin, difficulty, cardType) are ignored on purpose.
   prefs.mistakeThreshold = normalizeThreshold(parsed.mistakeThreshold);
   return prefs;
 }
@@ -144,7 +139,6 @@ export function savePrefs(prefs: SavedPrefs): void {
     source: prefs.source,
     order: prefs.order,
     count: normalizeCount(prefs.count),
-    cardType: prefs.cardType,
     mistakeThreshold: normalizeThreshold(prefs.mistakeThreshold),
   };
   writeJson(PREFS_KEY, clean);
@@ -156,7 +150,6 @@ const DEFAULT_PREFS: SavedPrefs = {
   source: 'due-today',
   order: 'weak-first',
   count: 10,
-  cardType: 'word',
   mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default,
 };
 
@@ -169,7 +162,6 @@ export function loadFullPrefs(): SavedPrefs {
     source: saved.source ?? DEFAULT_PREFS.source,
     order: saved.order ?? DEFAULT_PREFS.order,
     count: saved.count ?? DEFAULT_PREFS.count,
-    cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
     mistakeThreshold: saved.mistakeThreshold === undefined ? DEFAULT_PREFS.mistakeThreshold : saved.mistakeThreshold,
   };
 }

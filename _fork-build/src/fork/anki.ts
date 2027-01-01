@@ -1,29 +1,23 @@
 import type {
   AnkiCardInfo,
   Backend,
-  CardKind,
   CardSource,
   ConnectionStatus,
   FieldMapping,
   MappingsMap,
-  StudyCard,
 } from '../types';
 import { getDeckSource } from '../lib/anki';
 import {
-  cardToSentenceStudyCard,
   cardToStudyCard,
   fieldNamesFromCards,
   inferMapping,
-  inferSentenceMapping,
   mappingKey,
   validateSavedMapping,
 } from '../lib/mapping';
-import { enrichSentenceCard } from '../lib/sentence';
 import { pickEvenly } from '../lib/session';
 import { loadFullPrefs, loadSavedMappings, saveMapping, updatePrefs } from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
 import { esc, errorMessage, icon, spinner, type ViewHandle } from './helpers';
-import { sentenceSegmentsHTML } from './boardTiles';
 
 interface ModelMapping {
   modelName: string;
@@ -45,68 +39,13 @@ interface AnkiSnapshot {
 /** Last seen state per backend so the ANKI tab paints instantly when reopened. */
 const snapshots: Partial<Record<Backend, AnkiSnapshot>> = {};
 
-type SentenceState =
-  | { status: 'empty' }
-  | { status: 'loading' }
-  | { status: 'ready'; card: StudyCard }
-  | { status: 'unavailable' };
-
 const SOURCES: { value: CardSource; label: string }[] = [
   { value: 'whole', label: 'Whole deck' },
   { value: 'due-today', label: 'Due today' },
   { value: 'due-tomorrow', label: 'Due tomorrow' },
 ];
 
-const CARD_TYPES: { value: CardKind; label: string }[] = [
-  { value: 'word', label: 'Word' },
-  { value: 'sentence', label: 'Sentence' },
-];
-
-const CARD_TYPE_HINTS: Record<CardKind, string> = {
-  word: 'Type the reading of each vocabulary word on its own.',
-  sentence:
-    'Type the reading of the whole sentence. The word you are learning stays highlighted; furigana comes from the deck or is derived automatically.',
-};
-
 const SAMPLE_SIZE = 48;
-const SENTENCE_FIELDS: (keyof FieldMapping)[] = [
-  'expression',
-  'reading',
-  'meaning',
-  'sentence',
-  'sentenceReading',
-  'sentenceMeaning',
-  'sentenceTarget',
-];
-
-function sentenceSampleKey(card: AnkiCardInfo, mapping: FieldMapping): string {
-  return [String(card.cardId), ...SENTENCE_FIELDS.map((field) => String(mapping[field] ?? ''))].join('\u241F');
-}
-
-function sentenceSampleInner(state: SentenceState): string {
-  if (state.status === 'empty') {
-    return '<p class="kl-sample-note kl-sample-warn">Skipped: pick a sentence field that holds Japanese text.</p>';
-  }
-  if (state.status === 'loading') {
-    return '<p class="kl-sample-note kl-sample-faint">Deriving furigana automatically…</p>';
-  }
-  if (state.status === 'unavailable') {
-    return '<p class="kl-sample-note kl-sample-warn">Furigana could not be derived for this sentence.</p>';
-  }
-  const ready = state.card;
-  const target = ready.target
-    ? `<span class="kl-sample-target-wrap">Target <span class="font-jp kl-sample-target">${esc(ready.target)}</span></span>`
-    : '';
-  const segments = ready.sentence ? sentenceSegmentsHTML(ready.sentence.segments) : esc(ready.prompt);
-  const meaning = ready.meaning ? `<span class="kl-sample-meaning">${esc(ready.meaning)}</span>` : '';
-  return `<div class="kl-sentence-sample-inner">
-    <div class="kl-sentence-sample-line">${target}<span class="kl-sentence font-jp kl-sentence-sample-text">${segments}</span></div>
-    <div class="kl-sentence-sample-meta">
-      <span class="font-jp-sans kl-sample-reading">${esc(ready.sentence?.reading ?? '')}</span>
-      ${meaning}
-    </div>
-  </div>`;
-}
 
 function fieldOptionsHTML(fields: string[], selected: string): string {
   return fields
@@ -132,7 +71,6 @@ export function mountAnki(root: HTMLElement): ViewHandle {
   let decks: string[] = cached ? [...cached.decks] : backend === 'mock' ? [MOCK_DECK_NAME] : [];
   let deckName = cached?.deckName ?? (backend === 'mock' ? MOCK_DECK_NAME : initial.deckName);
   let source: CardSource = initial.source;
-  let cardType: CardKind = initial.cardType;
 
   let counts: Partial<Record<CardSource, number>> | null = cached?.counts ? { ...cached.counts } : null;
   let poolLoading = false;
@@ -140,55 +78,8 @@ export function mountAnki(root: HTMLElement): ViewHandle {
   let sampleLoading = false;
   let sampleError: string | null = cached?.sampleError ?? null;
 
-  const sentenceCache = new Map<string, SentenceState>();
-  const pendingDerivations = new Set<string>();
-
   function deckReady(): boolean {
     return Boolean(deckName) && (backend === 'mock' || connection === 'online');
-  }
-
-  function patchSentenceSlots(key: string, state: SentenceState): void {
-    if (destroyed) return;
-    const html = sentenceSampleInner(state);
-    root.querySelectorAll<HTMLElement>('[data-sentence-sample]').forEach((slot) => {
-      if (slot.dataset.sampleKey === key) slot.innerHTML = html;
-    });
-  }
-
-  function startDerivation(key: string, base: StudyCard): void {
-    if (pendingDerivations.has(key)) return;
-    pendingDerivations.add(key);
-    void enrichSentenceCard(base)
-      .then((ready) => {
-        pendingDerivations.delete(key);
-        const next: SentenceState = ready ? { status: 'ready', card: ready } : { status: 'unavailable' };
-        sentenceCache.set(key, next);
-        patchSentenceSlots(key, next);
-      })
-      .catch(() => {
-        pendingDerivations.delete(key);
-        const next: SentenceState = { status: 'unavailable' };
-        sentenceCache.set(key, next);
-        patchSentenceSlots(key, next);
-      });
-  }
-
-  function getSentenceState(card: AnkiCardInfo, mapping: FieldMapping): SentenceState {
-    const key = sentenceSampleKey(card, mapping);
-    const cached = sentenceCache.get(key);
-    if (cached) return cached;
-    const base = cardToSentenceStudyCard(card, mapping);
-    let state: SentenceState;
-    if (!base) {
-      state = { status: 'empty' };
-    } else if (base.sentence?.reading) {
-      state = { status: 'ready', card: base };
-    } else {
-      state = { status: 'loading' };
-      startDerivation(key, base);
-    }
-    sentenceCache.set(key, state);
-    return state;
   }
 
   function saveSnapshot(): void {
@@ -328,11 +219,7 @@ export function mountAnki(root: HTMLElement): ViewHandle {
         const fields = fieldNamesFromCards(group);
         const key = mappingKey(deck, modelName);
         const validated = validateSavedMapping(mappingsRef[key], fields);
-        let mapping = validated ?? inferMapping(group, fields);
-        if (!mapping.sentence) {
-          const sentenceGuess = inferSentenceMapping(group, fields);
-          if (sentenceGuess.sentence) mapping = { ...mapping, ...sentenceGuess };
-        }
+        const mapping = validated ?? inferMapping(group, fields);
         built.push({ modelName, fields, mapping, sample: group.slice(0, 2) });
       }
       models = built;
@@ -390,19 +277,10 @@ export function mountAnki(root: HTMLElement): ViewHandle {
     void loadPool();
   }
 
-  function changeCardType(next: CardKind): void {
-    cardType = next;
-    updatePrefs({ cardType: next });
-    render();
-  }
-
   function updateMapping(modelName: string, field: keyof FieldMapping, rawValue: string): void {
     const entry = models.find((item) => item.modelName === modelName);
     if (!entry) return;
-    const isSentenceField =
-      field === 'sentence' || field === 'sentenceReading' || field === 'sentenceMeaning' || field === 'sentenceTarget';
-    const value = isSentenceField ? rawValue || undefined : rawValue;
-    const mapping: FieldMapping = { ...entry.mapping, [field]: value } as FieldMapping;
+    const mapping: FieldMapping = { ...entry.mapping, [field]: rawValue };
     const key = mappingKey(deckName, modelName);
     saveMapping(key, mapping);
     mappingsRef[key] = mapping;
@@ -424,52 +302,13 @@ export function mountAnki(root: HTMLElement): ViewHandle {
   function renderModels(): string {
     return models
       .map((entry) => {
-        const wordPreviews = entry.sample.map((card) => cardToStudyCard(card, entry.mapping));
-        const sentencePreviews = entry.sample.map((card) => cardToSentenceStudyCard(card, entry.mapping));
-        const previews = cardType === 'sentence' ? sentencePreviews : wordPreviews;
+        const previews = entry.sample.map((card) => cardToStudyCard(card, entry.mapping));
         const usable = previews.filter(Boolean).length;
 
-        let mappingControls: string;
-        if (cardType === 'sentence') {
-          const sentenceOptions = fieldOptionsHTML(entry.fields, entry.mapping.sentence ?? '');
-          const readingOptions = fieldOptionsHTML(entry.fields, entry.mapping.sentenceReading ?? '');
-          const meaningOptions = fieldOptionsHTML(entry.fields, entry.mapping.sentenceMeaning ?? '');
-          const targetOptions = fieldOptionsHTML(entry.fields, entry.mapping.sentenceTarget ?? '');
-          mappingControls = `<div class="kl-mapping-grid kl-mapping-grid-sentence">
-            <label class="kl-mapping-field">
-              <span class="kl-label kl-mapping-label">Sentence (Japanese)</span>
-              <select class="kl-select kl-mapping-select" data-mapping="sentence" data-model="${esc(entry.modelName)}">
-                <option value=""${!entry.mapping.sentence ? ' selected' : ''}>None — not typable</option>
-                ${sentenceOptions}
-              </select>
-            </label>
-            <label class="kl-mapping-field">
-              <span class="kl-label kl-mapping-label">Sentence furigana / reading</span>
-              <select class="kl-select kl-mapping-select" data-mapping="sentenceReading" data-model="${esc(entry.modelName)}">
-                <option value=""${!entry.mapping.sentenceReading ? ' selected' : ''}>None — derive automatically</option>
-                ${readingOptions}
-              </select>
-            </label>
-            <label class="kl-mapping-field">
-              <span class="kl-label kl-mapping-label">Sentence meaning</span>
-              <select class="kl-select kl-mapping-select" data-mapping="sentenceMeaning" data-model="${esc(entry.modelName)}">
-                <option value=""${!entry.mapping.sentenceMeaning ? ' selected' : ''}>None — use word meaning</option>
-                ${meaningOptions}
-              </select>
-            </label>
-            <label class="kl-mapping-field">
-              <span class="kl-label kl-mapping-label">Highlight word</span>
-              <select class="kl-select kl-mapping-select" data-mapping="sentenceTarget" data-model="${esc(entry.modelName)}">
-                <option value=""${!entry.mapping.sentenceTarget ? ' selected' : ''}>None</option>
-                ${targetOptions}
-              </select>
-            </label>
-          </div>`;
-        } else {
-          const expressionOptions = fieldOptionsHTML(entry.fields, entry.mapping.expression);
-          const readingOptions = fieldOptionsHTML(entry.fields, entry.mapping.reading);
-          const meaningOptions = fieldOptionsHTML(entry.fields, entry.mapping.meaning);
-          mappingControls = `<div class="kl-mapping-grid kl-mapping-grid-word">
+        const expressionOptions = fieldOptionsHTML(entry.fields, entry.mapping.expression);
+        const readingOptions = fieldOptionsHTML(entry.fields, entry.mapping.reading);
+        const meaningOptions = fieldOptionsHTML(entry.fields, entry.mapping.meaning);
+        const mappingControls = `<div class="kl-mapping-grid kl-mapping-grid-word">
             <label class="kl-mapping-field">
               <span class="kl-label kl-mapping-label">Prompt (kanji)</span>
               <select class="kl-select kl-mapping-select" data-mapping="expression" data-model="${esc(entry.modelName)}">${expressionOptions}</select>
@@ -489,39 +328,26 @@ export function mountAnki(root: HTMLElement): ViewHandle {
               </select>
             </label>
           </div>`;
-        }
 
-        let sampleHTML: string;
-        if (cardType === 'sentence') {
-          sampleHTML = entry.sample
-            .map((card) => {
-              const key = sentenceSampleKey(card, entry.mapping);
-              const state = getSentenceState(card, entry.mapping);
-              return `<div class="kl-sentence-sample-slot" data-sentence-sample data-sample-key="${esc(key)}">${sentenceSampleInner(state)}</div>`;
-            })
-            .join('');
-        } else {
-          sampleHTML = entry.sample
-            .map((card, index) => {
-              const preview = wordPreviews[index];
-              if (!preview) {
-                return '<p class="kl-sample-note kl-sample-warn">Skipped: needs a kanji prompt and a reading that parses as kana.</p>';
-              }
-              const meaning = preview.meaning
-                ? `<span class="kl-word-sample-meaning">${esc(preview.meaning)}</span>`
-                : '';
-              return `<div class="kl-word-sample">
+        const sampleHTML = entry.sample
+          .map((card, index) => {
+            const preview = previews[index];
+            if (!preview) {
+              return '<p class="kl-sample-note kl-sample-warn">Skipped: needs a kanji prompt and a reading that parses as kana.</p>';
+            }
+            const meaning = preview.meaning
+              ? `<span class="kl-word-sample-meaning">${esc(preview.meaning)}</span>`
+              : '';
+            return `<div class="kl-word-sample">
                 <span class="font-jp kl-word-sample-prompt">${esc(preview.prompt)}</span>
                 <span class="kl-word-sample-arrow" aria-hidden="true">→</span>
                 <span class="font-jp-sans kl-word-sample-reading">${esc(preview.accepted.join(' / '))}</span>
                 ${meaning}
               </div>`;
-            })
-            .join('');
-        }
+          })
+          .join('');
 
-        const meta =
-          usable > 0 ? `${usable} of ${previews.length} samples typable` : 'not typable yet';
+        const meta = usable > 0 ? `${usable} of ${previews.length} samples typable` : 'not typable yet';
         return `<div class="kl-model-block" data-model-block="${esc(entry.modelName)}">
           <div class="kl-model-head">
             <div class="kl-model-heading">
@@ -589,10 +415,6 @@ export function mountAnki(root: HTMLElement): ViewHandle {
         const countLabel = value === undefined ? '…' : String(value);
         return `<button type="button" class="kl-seg-btn kl-anki-seg-btn${source === entry.value ? ' is-active' : ''}" data-action="source" data-value="${esc(entry.value)}" aria-pressed="${source === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${esc(countLabel)}</span></button>`;
       }).join('');
-      const cardTypeButtons = CARD_TYPES.map(
-        (entry) =>
-          `<button type="button" class="kl-seg-btn kl-anki-seg-btn${cardType === entry.value ? ' is-active' : ''}" data-action="card-type" data-value="${esc(entry.value)}" aria-pressed="${cardType === entry.value}">${esc(entry.label)}</button>`,
-      ).join('');
       const deckOptions =
         decks.length === 0
           ? '<option value="">Loading decks…</option>'
@@ -615,12 +437,6 @@ export function mountAnki(root: HTMLElement): ViewHandle {
         <div class="kl-config-field">
           <div class="kl-seg kl-anki-seg" role="group" aria-labelledby="pool-label">${sourceButtons}</div>
           <p class="kl-hint">Counts are unsuspended cards in the deck. Field mapping previews sample from this pool.</p>
-        </div>
-
-        <span id="card-type-label" class="kl-label kl-config-label">Card type</span>
-        <div class="kl-config-field">
-          <div class="kl-seg kl-anki-seg" role="group" aria-labelledby="card-type-label">${cardTypeButtons}</div>
-          <p class="kl-hint">${esc(CARD_TYPE_HINTS[cardType])}</p>
         </div>`;
     }
 
@@ -630,17 +446,14 @@ export function mountAnki(root: HTMLElement): ViewHandle {
         : '';
 
     const mappingDescription =
-      (cardType === 'sentence'
-        ? 'Sentence mode maps the sentence, its furigana or reading, a translation, and the target word to highlight. If a card has no furigana, it is derived automatically.'
-        : 'Mekuri guesses the prompt, reading and meaning fields for each note type.') +
-      ' Check the previews; edits are saved in this browser.';
+      'Mekuri guesses the prompt, reading and meaning fields for each note type. Check the previews; edits are saved in this browser.';
 
     root.innerHTML = `<div class="kl-view kl-anki-view">
       <div class="kl-shell kl-view-shell">
         <header class="kl-view-header kl-view-header-wide">
           <p class="kl-view-eyebrow">Anki</p>
           <h1 class="kl-view-title">Deck &amp; fields</h1>
-          <p class="kl-view-lead">Connect AnkiConnect, choose the deck and card type, and check the field mapping your sessions use.</p>
+          <p class="kl-view-lead">Connect AnkiConnect, choose the deck, and check the field mapping your sessions use.</p>
         </header>
 
         <div class="kl-anki-grid">
@@ -687,9 +500,6 @@ export function mountAnki(root: HTMLElement): ViewHandle {
             break;
           case 'source':
             changeSource((element.dataset.value as CardSource) || 'whole');
-            break;
-          case 'card-type':
-            changeCardType((element.dataset.value as CardKind) || 'word');
             break;
           case 'retry':
             void loadConnection();
