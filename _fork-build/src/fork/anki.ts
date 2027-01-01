@@ -9,8 +9,7 @@ import type {
   StudyCard,
 } from '../types';
 import { getDeckSource } from '../lib/anki';
-import { getAllStats } from '../lib/db';
-import { isSteady, isWeak } from '../lib/grade';
+import { readStats, summarizeDesk } from '../lib/history';
 import {
   cardToSentenceStudyCard,
   cardToStudyCard,
@@ -204,13 +203,9 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
 
   async function loadDesk(): Promise<void> {
     try {
-      const rows = await getAllStats();
+      const rows = readStats();
       if (destroyed) return;
-      desk = {
-        total: rows.length,
-        weak: rows.filter(isWeak).length,
-        steady: rows.filter(isSteady).length,
-      };
+      desk = summarizeDesk(rows);
     } catch {
       if (destroyed) return;
       if (!desk) desk = { total: 0, weak: 0, steady: 0 };

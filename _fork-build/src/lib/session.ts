@@ -8,12 +8,8 @@ import {
 } from './mapping';
 import { enrichSentenceCard } from './sentence';
 import { isSteady, isWeak, weaknessScore } from './grade';
-import {
-  cardCacheEpoch,
-  readCachedSelection,
-  selectionCacheKey,
-  writeCachedSelection,
-} from './cardCache';
+import { readCachedSelection, writeCachedSelection } from './cardCache';
+import { cacheEpoch, mappingsEpoch, selectionCacheKey, statsEpoch } from './poolIdentity';
 
 /** The fork has no Jisho proxy; cards without a meaning stay with an empty meaning. */
 function fillMissingMeanings(cards: StudyCard[]): StudyCard[] {
@@ -26,6 +22,8 @@ export interface BuildSessionOptions {
   /** Called after each loaded batch: cards loaded, candidate IDs examined so far, total candidates. */
   onProgress?: (loaded: number, examined: number, total: number) => void;
   signal?: AbortSignal;
+  /** Profile whose cached selection is being read/written. */
+  profileId?: string;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -144,7 +142,10 @@ export async function buildSessionCards(
   options: BuildSessionOptions = {},
 ): Promise<StudyCard[]> {
   const { onProgress, signal } = options;
-  const startEpoch = cardCacheEpoch();
+  const profileId = options.profileId ?? 'guest';
+  const startCacheEpoch = cacheEpoch();
+  const startStatsEpoch = statsEpoch();
+  const startMappingsEpoch = mappingsEpoch();
   const resolvedMappings = new Map<string, FieldMapping>();
   throwIfAborted(signal);
 
@@ -185,12 +186,15 @@ export async function buildSessionCards(
   }
 
   const selectKey = selectionCacheKey({
+    profileId,
     backend: config.backend,
     deckName: config.deckName,
     source: config.source,
     cardType: config.cardType,
     count: config.count,
     order: config.order,
+    statsEpoch: startStatsEpoch,
+    mappingsEpoch: startMappingsEpoch,
   });
   // Shuffle always reshuffles the full pool; cached selection order is only reused for
   // deterministic orders (weak-first / deck-order / Most misses).
@@ -248,8 +252,12 @@ export async function buildSessionCards(
   }
 
   throwIfAborted(signal);
-  if (cardCacheEpoch() === startEpoch) {
-    await writeCachedSelection(selectKey, cards.map((card) => card.cardId), startEpoch);
+  if (
+    cacheEpoch() === startCacheEpoch &&
+    statsEpoch() === startStatsEpoch &&
+    mappingsEpoch() === startMappingsEpoch
+  ) {
+    await writeCachedSelection(selectKey, cards.map((card) => card.cardId), startCacheEpoch);
   }
   return fillMissingMeanings(cards);
 }

@@ -1,8 +1,14 @@
 import type { CardKind, StatRecord } from '../types';
-import { getAllStats } from '../lib/db';
 import { playWordAudio, stopWordAudio } from '../lib/audio';
+import {
+  filterBookRows,
+  kindCounts as countKinds,
+  mistakeRows as pickMistakeRows,
+  readStats,
+  sortMistakeBook,
+} from '../lib/history';
 import { loadFullPrefs } from '../lib/storage';
-import { isMistake, statKind, weaknessScore } from '../lib/grade';
+import { statKind } from '../lib/grade';
 import { filterDrillCardsForBackend } from '../lib/session';
 import { jishoUrl } from '../lib/jisho';
 import { esc, errorMessage, icon, spinner, type AppContext, type ViewHandle } from './helpers';
@@ -43,35 +49,8 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
   let now = Date.now();
   let threshold = loadFullPrefs().mistakeThreshold;
 
-  function sortRows(rows: StatRecord[]): StatRecord[] {
-    return [...rows].sort(
-      (a, b) =>
-        b.misses - a.misses ||
-        weaknessScore(b, now) - weaknessScore(a, now) ||
-        (b.lastMissAt ?? 0) - (a.lastMissAt ?? 0) ||
-        a.prompt.localeCompare(b.prompt),
-    );
-  }
-
-  function kindCounts(): { all: number; word: number; sentence: number } {
-    let word = 0;
-    let sentence = 0;
-    for (const stat of mistakeRows) {
-      if (statKind(stat) === 'sentence') sentence += 1;
-      else word += 1;
-    }
-    return { all: mistakeRows.length, word, sentence };
-  }
-
   function visibleRows(): StatRecord[] {
-    const needle = query.trim().toLowerCase();
-    return mistakeRows.filter((stat) => {
-      if (kind !== 'all' && statKind(stat) !== kind) return false;
-      if (!needle) return true;
-      return [stat.prompt, stat.reading, stat.meaning, stat.deckName].some((value) =>
-        String(value ?? '').toLowerCase().includes(needle),
-      );
-    });
+    return filterBookRows(mistakeRows, kind, query);
   }
 
   async function load(): Promise<void> {
@@ -79,13 +58,13 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
     error = null;
     if (stats.length === 0) render();
     try {
-      const rows = await getAllStats();
+      const rows = readStats();
       if (destroyed) return;
       stats = rows;
       const prefs = loadFullPrefs();
       threshold = prefs.mistakeThreshold;
       now = Date.now();
-      mistakeRows = sortRows(rows.filter((stat) => isMistake(stat, threshold)));
+      mistakeRows = sortMistakeBook(pickMistakeRows(rows, threshold), now);
     } catch (cause) {
       if (!destroyed) error = errorMessage(cause, 'Could not read local history.');
     } finally {
@@ -126,7 +105,7 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
   }
 
   function controlsHTML(): string {
-    const counts = kindCounts();
+    const counts = countKinds(mistakeRows);
     const kindButtons = KIND_FILTERS.map(
       (entry) =>
         `<button type="button" class="kl-seg-btn${kind === entry.value ? ' is-active' : ''}" data-action="kind" data-value="${esc(entry.value)}" aria-pressed="${kind === entry.value}">${esc(entry.label)}<span class="kl-seg-count">${counts[entry.value]}</span></button>`,

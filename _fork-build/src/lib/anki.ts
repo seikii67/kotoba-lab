@@ -1,14 +1,13 @@
 import type { AnkiCardInfo, Backend, CardSource, DeckSource, FieldValue } from '../types';
 import { mockDeckSource } from '../data/mockDeck';
 import {
-  cardCacheEpoch,
   clearCardCache,
-  poolCacheKey,
   readCachedCardInfos,
   readCachedPool,
   writeCachedCardInfos,
   writeCachedPool,
 } from './cardCache';
+import { cacheEpoch, poolCacheKey } from './poolIdentity';
 
 interface AnkiResponse<T> {
   result: T | null;
@@ -119,7 +118,7 @@ class AnkiDeckSource implements DeckSource {
     const cached = await readCachedPool(key);
     if (cached) return cached;
 
-    const startEpoch = cardCacheEpoch();
+    const startEpoch = cacheEpoch();
     const flightKey = `${startEpoch}\u241E${key}`;
     const existing = this.poolRequests.get(flightKey);
     if (existing) return existing;
@@ -195,14 +194,14 @@ class AnkiDeckSource implements DeckSource {
     }
     if (uniqueIds.length === 0) return [];
 
-    const startEpoch = cardCacheEpoch();
+    const startEpoch = cacheEpoch();
     const cached = await readCachedCardInfos(uniqueIds);
     const missing = uniqueIds.filter((id) => !cached.has(id));
     const fetchedById = new Map<number, AnkiCardInfo>();
     if (missing.length > 0) {
       const fetched = await this.fetchCardsInfo(missing);
       for (const info of fetched) fetchedById.set(info.cardId, info);
-      if (fetched.length > 0 && startEpoch === cardCacheEpoch()) {
+      if (fetched.length > 0 && startEpoch === cacheEpoch()) {
         void writeCachedCardInfos(fetched, startEpoch);
       }
     }

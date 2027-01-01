@@ -7,15 +7,8 @@ import type {
   StatRecord,
   StudyCard,
 } from '../types';
-import { AnkiUnavailableError, getDeckSource } from '../lib/anki';
-import { getAllStats } from '../lib/db';
-import { isMistake, statKind, weaknessScore } from '../lib/grade';
-import { buildSessionCards, filterDrillCardsForBackend, shuffle } from '../lib/session';
-import {
-  clearSessionSnapshot,
-  loadSessionSnapshotMeta,
-  type SessionSnapshotMeta,
-} from '../lib/sessionStore';
+import { getDeckSource } from '../lib/anki';
+import { readSnapshotMeta, type SessionSnapshotMeta } from '../lib/snapshot';
 import {
   COUNT_CHOICES,
   activeProfileId,
@@ -26,16 +19,13 @@ import {
 } from '../lib/storage';
 import { esc, errorMessage, icon, spinner, type AppContext, type ViewHandle } from './helpers';
 import {
-  buildAnkiConfig,
-  buildMistakeConfig,
-  createFreshSession,
-  currentPoolKey,
-  discardSnapshot,
+  loadBoardData,
+  type AlertAction,
+  type AlertSpec,
+} from './boardLoader';
+import {
   effectiveDeck,
   latestSessionConfig,
-  prepareSnapshot,
-  restoreSession,
-  type RestoredSession,
   type SessionScope,
 } from './sessionFlow';
 import { mountBoard, type BoardHandle } from './typing';
@@ -82,21 +72,6 @@ function difficultyHint(threshold: number): string {
 
 type PoolMode = 'anki' | 'mistakes';
 
-interface AlertAction {
-  action: string;
-  label: string;
-  value?: string;
-  primary?: boolean;
-}
-
-interface AlertSpec {
-  tone: 'offline' | 'error' | 'empty';
-  title: string;
-  body: string;
-  detail?: string;
-  actions: AlertAction[];
-}
-
 type StageState =
   | { kind: 'loading'; message: string }
   | { kind: 'alert'; alert: AlertSpec }
@@ -117,34 +92,6 @@ function formatCount(value: number): string {
   }
 }
 
-function isAbort(cause: unknown): boolean {
-  if (!cause || typeof cause !== 'object') return false;
-  const name = (cause as { name?: string }).name;
-  return name === 'AbortError';
-}
-
-function sortMistakeRows(rows: StatRecord[], order: OrderMode, now: number): StatRecord[] {
-  if (order === 'shuffle') return shuffle(rows, Math.random);
-  const sorted = [...rows];
-  if (order === 'weak-first') {
-    sorted.sort(
-      (a, b) =>
-        weaknessScore(b, now) - weaknessScore(a, now) ||
-        b.misses - a.misses ||
-        (b.lastMissAt ?? 0) - (a.lastMissAt ?? 0) ||
-        a.prompt.localeCompare(b.prompt),
-    );
-  } else {
-    sorted.sort(
-      (a, b) =>
-        b.misses - a.misses ||
-        (b.lastMissAt ?? 0) - (a.lastMissAt ?? 0) ||
-        a.prompt.localeCompare(b.prompt),
-    );
-  }
-  return sorted;
-}
-
 function alertButton(item: AlertAction): string {
   const cls = item.primary ? 'kl-btn kl-btn-primary tt-alert-btn' : 'kl-btn tt-alert-btn';
   const valueAttr = item.value !== undefined ? ` data-value="${esc(item.value)}"` : '';
@@ -153,20 +100,12 @@ function alertButton(item: AlertAction): string {
 
 export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   let destroyed = false;
+  let booting = true;
+  const queuedActions: { action: string; value: string }[] = [];
   const profileId = activeProfileId();
   let prefs: SavedPrefs = loadFullPrefs();
-  const bootSnapshot = loadSessionSnapshotMeta(profileId);
-  let poolMode: PoolMode;
-  if (pendingMistakePool) {
-    poolMode = 'mistakes';
-    pendingMistakePool = false;
-  } else if (bootSnapshot) {
-    poolMode = bootSnapshot.poolMode;
-  } else {
-    poolMode = 'anki';
-  }
-  let mistakeKind: MistakeKind =
-    poolMode === 'mistakes' && bootSnapshot?.poolMode === 'mistakes' ? bootSnapshot.mistakeKind : 'all';
+  let poolMode: PoolMode = 'anki';
+  let mistakeKind: MistakeKind = 'all';
   let mistakeCount = 0;
 
   let board: BoardHandle | null = null;
@@ -373,37 +312,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     renderStage();
   }
 
-  function mountRestored(session: RestoredSession): void {
-    const { cards, config, allStats, sessionId, snapshot } = session;
-    setMistakeCount(allStats.filter((stat) => isMistake(stat, config.mistakeThreshold)).length);
-    mountStage(cards, config, allStats, sessionId, snapshot);
-  }
-
-  /** Returns true when the caller should stop (restored or superseded). */
-  async function tryRestoreBoard(
-    signal: AbortSignal,
-    seq: number,
-    snapshot: SessionSnapshotMeta | null,
-  ): Promise<boolean> {
-    const result = await restoreSession(snapshot, prefs, () => !isCurrent(seq) || signal.aborted);
-    if (result.status === 'fresh') return false;
-    if (result.status === 'restored') mountRestored(result.session);
-    return true;
-  }
-
-  async function mountFresh(
-    cards: StudyCard[],
-    config: SessionConfig,
-    allStats: StatRecord[],
-    signal: AbortSignal,
-    seq: number,
-  ): Promise<void> {
-    if (!isCurrent(seq) || signal.aborted) return;
-    const prepared = await createFreshSession(profileId, cards, () => !isCurrent(seq) || signal.aborted);
-    if (prepared.status === 'stop') return;
-    mountStage(cards, config, allStats, prepared.sessionId, null);
-  }
-
   /* --------------------------------------------------------------- loading */
 
   async function loadCounts(): Promise<void> {
@@ -441,56 +349,13 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     }
   }
 
-  function offlineAlert(cause: unknown): AlertSpec {
-    return {
-      tone: 'offline',
-      title: 'Anki is not answering',
-      body: errorMessage(cause, 'Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.'),
-      actions: [
-        { action: 'retry', label: 'Retry connection', primary: true },
-        { action: 'try-demo', label: 'Try demo deck' },
-        { action: 'open-anki', label: 'Open ANKI' },
-      ],
-    };
-  }
-
-  function genericErrorAlert(cause: unknown): AlertSpec {
-    return {
-      tone: 'error',
-      title: 'Could not load these cards',
-      body: 'Something went wrong while building the typing board.',
-      detail: errorMessage(cause, 'Unknown error'),
-      actions: [
-        { action: 'retry', label: 'Retry', primary: true },
-        { action: 'open-anki', label: 'Open ANKI' },
-        { action: 'try-demo', label: 'Try demo deck' },
-      ],
-    };
-  }
-
-  function emptyPoolAlert(cardType: CardKind, source: CardSource): AlertSpec {
-    const actions: AlertAction[] = [];
-    if (source !== 'whole') {
-      actions.push({ action: 'try-whole', label: 'Load whole deck', primary: true });
-    }
-    actions.push({ action: 'open-anki', label: 'Open ANKI', primary: actions.length === 0 });
-    return {
-      tone: 'empty',
-      title: 'No typable cards in this pool',
-      body:
-        cardType === 'sentence'
-          ? 'No typable sentences in this pool. Check the sentence field in Field mapping, try another pool, or load the whole deck.'
-          : 'No typable kanji cards in this pool. A card needs a kanji prompt and a reading or furigana field that parses as kana. Try another pool, check the field mapping, or load the whole deck.',
-      actions,
-    };
-  }
-
   function mountStage(
     cards: StudyCard[],
     config: SessionConfig,
     allStats: StatRecord[],
     sessionId: string,
     restore: SessionSnapshotMeta | null,
+    poolKey: string,
   ): void {
     stageEl.innerHTML = '';
     stageState = { kind: 'ready' };
@@ -501,7 +366,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       initialStats: allStats,
       sessionId,
       profileId,
-      poolKey: currentPoolKey(currentScope()),
+      poolKey,
       poolMode,
       mistakeKind: poolMode === 'mistakes' ? mistakeKind : 'all',
       restore,
@@ -519,253 +384,14 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     mounted.focus();
   }
 
-  function progressMessage(loaded: number, total: number, count: number): string {
-    if (total <= 0) return 'Loading…';
-    const target = count <= 0 ? total : Math.min(total, count);
-    if (target <= 0) return 'Loading…';
-    return `Loading… ${Math.min(loaded, target)} / ${target}`;
-  }
-
-  async function loadAnkiBoard(
-    signal: AbortSignal,
-    seq: number,
-    snapshot: SessionSnapshotMeta | null,
-  ): Promise<void> {
-    const backend = prefs.backend;
-    const deck = effectiveDeck(prefs);
-    if (backend === 'anki' && !deck) {
-      if (snapshot) clearSessionSnapshot(profileId, snapshot.sessionId);
-      stageState = {
-        kind: 'alert',
-        alert: {
-          tone: 'error',
-          title: 'No deck selected',
-          body: 'Pick an Anki deck on the ANKI page first, or try the demo deck to start typing right away.',
-          actions: [
-            { action: 'open-anki', label: 'Open ANKI', primary: true },
-            { action: 'try-demo', label: 'Try demo deck' },
-          ],
-        },
-      };
-      statusText = 'No deck selected';
-      syncShell();
-      renderStage();
-      return;
-    }
-
-    if (await tryRestoreBoard(signal, seq, snapshot)) return;
-
-    let allStats: StatRecord[] = [];
-    try {
-      allStats = await getAllStats();
-    } catch {
-      allStats = [];
-    }
-    if (!isCurrent(seq)) return;
-    setMistakeCount(allStats.filter((stat) => isMistake(stat, prefs.mistakeThreshold)).length);
-
-    const config = buildAnkiConfig(prefs);
-
-    let cards: StudyCard[] = [];
-    try {
-      const source = getDeckSource(backend);
-      cards = await buildSessionCards(source, config, allStats, Date.now(), Math.random, {
-        signal,
-        onProgress: (loaded, _examined, total) => {
-          if (!isCurrent(seq)) return;
-          const message = progressMessage(loaded, total, config.count);
-          stageState = { kind: 'loading', message };
-          setStatus(message);
-          renderStage();
-        },
-      });
-    } catch (cause) {
-      if (!isCurrent(seq) || isAbort(cause)) return;
-      console.error('Could not build the typing board', cause);
-      if (cause instanceof AnkiUnavailableError) {
-        offlineError = errorMessage(cause, 'Anki is not answering.');
-        statusText = 'Anki offline';
-        stageState = { kind: 'alert', alert: offlineAlert(cause) };
-      } else {
-        statusText = 'Could not load cards';
-        stageState = { kind: 'alert', alert: genericErrorAlert(cause) };
-      }
-      syncShell();
-      renderStage();
-      return;
-    }
-    if (!isCurrent(seq)) return;
-
-    if (cards.length === 0) {
-      statusText = 'No cards loaded';
-      stageState = { kind: 'alert', alert: emptyPoolAlert(config.cardType, config.source) };
-      syncShell();
-      renderStage();
-      return;
-    }
-
-    await mountFresh(cards, config, allStats, signal, seq);
-  }
-
-  async function loadMistakeBoard(
-    signal: AbortSignal,
-    seq: number,
-    snapshot: SessionSnapshotMeta | null,
-  ): Promise<void> {
-    if (await tryRestoreBoard(signal, seq, snapshot)) return;
-
-    let allStats: StatRecord[] = [];
-    try {
-      allStats = await getAllStats();
-    } catch (cause) {
-      if (!isCurrent(seq)) return;
-      statusText = 'Could not read local history';
-      stageState = {
-        kind: 'alert',
-        alert: {
-          tone: 'error',
-          title: 'Could not read local history',
-          body: 'The Mistake Book is stored in this browser and could not be read.',
-          detail: errorMessage(cause, 'Unknown error'),
-          actions: [{ action: 'retry', label: 'Retry', primary: true }],
-        },
-      };
-      syncShell();
-      renderStage();
-      return;
-    }
-    if (!isCurrent(seq)) return;
-
-    const backend = prefs.backend;
-    const threshold = prefs.mistakeThreshold;
-    const rowsAll = allStats.filter((stat) => isMistake(stat, threshold));
-    setMistakeCount(rowsAll.length);
-
-    if (rowsAll.length === 0) {
-      statusText = 'No Mistake Book words yet';
-      stageState = {
-        kind: 'alert',
-        alert: {
-          tone: 'empty',
-          title: 'No Mistake Book words yet',
-          body: `Words join the Mistake Book once their cumulative misses reach ${threshold}. A wrong key adds 1 miss on Normal and ${threshold} on Expert.`,
-          actions: [
-            { action: 'mode', value: 'anki', label: 'Back to deck pool', primary: true },
-            { action: 'open-config', label: 'Open Config' },
-          ],
-        },
-      };
-      syncShell();
-      renderStage();
-      return;
-    }
-
-    const rowsKind = mistakeKind === 'all' ? rowsAll : rowsAll.filter((stat) => statKind(stat) === mistakeKind);
-    if (rowsKind.length === 0) {
-      statusText = 'No matching Mistake Book words';
-      stageState = {
-        kind: 'alert',
-        alert: {
-          tone: 'empty',
-          title: 'No matching Mistake Book words',
-          body: `The Mistake Book has ${rowsAll.length} word${rowsAll.length === 1 ? '' : 's'}, but none of type ${mistakeKind === 'word' ? 'Word' : 'Sentence'}. Switch Type to All, or head back to the deck pool.`,
-          actions: [
-            { action: 'mode', value: 'anki', label: 'Back to deck pool', primary: true },
-            { action: 'open-config', label: 'Open Config' },
-          ],
-        },
-      };
-      syncShell();
-      renderStage();
-      return;
-    }
-
-    const sorted = sortMistakeRows(rowsKind, prefs.order, Date.now());
-    const usable = filterDrillCardsForBackend(backend, sorted);
-    if (usable.length === 0) {
-      statusText = 'No usable Mistake Book cards';
-      stageState = {
-        kind: 'alert',
-        alert: {
-          tone: 'empty',
-          title: 'Only demo-deck rows here',
-          body: 'These Mistake Book rows come from the demo deck, so Anki cannot load them. Switch to the demo deck to review them.',
-          actions: [
-            { action: 'try-demo', label: 'Try demo deck', primary: true },
-            { action: 'mode', value: 'anki', label: 'Back to deck pool' },
-            { action: 'open-anki', label: 'Open ANKI' },
-          ],
-        },
-      };
-      syncShell();
-      renderStage();
-      return;
-    }
-
-    const config = buildMistakeConfig(prefs, usable);
-
-    let cards: StudyCard[] = [];
-    try {
-      const source = getDeckSource(backend);
-      cards = await buildSessionCards(source, config, allStats, Date.now(), Math.random, {
-        signal,
-        onProgress: (loaded, _examined, total) => {
-          if (!isCurrent(seq)) return;
-          const message = progressMessage(loaded, total, usable.length);
-          stageState = { kind: 'loading', message };
-          setStatus(message);
-          renderStage();
-        },
-      });
-    } catch (cause) {
-      if (!isCurrent(seq) || isAbort(cause)) return;
-      console.error('Could not build the typing board', cause);
-      if (cause instanceof AnkiUnavailableError) {
-        offlineError = errorMessage(cause, 'Anki is not answering.');
-        statusText = 'Anki offline';
-        stageState = { kind: 'alert', alert: offlineAlert(cause) };
-      } else {
-        statusText = 'Could not load Mistake Book cards';
-        stageState = { kind: 'alert', alert: genericErrorAlert(cause) };
-      }
-      syncShell();
-      renderStage();
-      return;
-    }
-    if (!isCurrent(seq)) return;
-
-    if (cards.length === 0) {
-      statusText = 'Could not load Mistake Book cards';
-      stageState = {
-        kind: 'alert',
-        alert: {
-          tone: 'empty',
-          title: 'Could not load Mistake Book cards',
-          body: 'Anki returned no usable cards for these rows. Refresh the book, or review from the deck pool instead.',
-          actions: [
-            { action: 'retry', label: 'Refresh', primary: true },
-            { action: 'open-anki', label: 'Open ANKI' },
-            { action: 'mode', value: 'anki', label: 'Back to deck pool' },
-          ],
-        },
-      };
-      syncShell();
-      renderStage();
-      return;
-    }
-
-    await mountFresh(cards, config, allStats, signal, seq);
-  }
-
   async function loadBoard(options?: { fresh?: boolean; clearCache?: boolean }): Promise<void> {
-    if (destroyed) return;
+    if (destroyed || booting) return;
     const fresh = Boolean(options?.fresh);
     controller?.abort();
     const ac = new AbortController();
     controller = ac;
     const seq = ++loadSeq;
     destroyBoard(!fresh);
-    if (fresh) discardSnapshot(profileId);
     offlineError = null;
     if (options?.clearCache) {
       countsSeq += 1;
@@ -779,14 +405,34 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       }
       if (!isCurrent(seq) || ac.signal.aborted) return;
       if (poolMode === 'anki') void loadCounts();
+    } else {
+      showLoading('Loading…');
     }
-    const snapshot = await prepareSnapshot(currentScope(), fresh);
+    const result = await loadBoardData({
+      scope: currentScope(),
+      fresh,
+      signal: ac.signal,
+      isStale: () => !isCurrent(seq) || ac.signal.aborted,
+      onProgress: (message) => {
+        if (!isCurrent(seq) || ac.signal.aborted) return;
+        stageState = { kind: 'loading', message };
+        setStatus(message);
+        renderStage();
+      },
+    });
     if (!isCurrent(seq) || ac.signal.aborted) return;
-    const restoring = snapshot !== null;
-    const checking = !restoring && poolMode === 'anki' && prefs.backend === 'anki';
-    showLoading(restoring ? 'Restoring board…' : checking ? 'Checking Anki…' : 'Loading…');
-    if (poolMode === 'anki') await loadAnkiBoard(ac.signal, seq, snapshot);
-    else await loadMistakeBoard(ac.signal, seq, snapshot);
+    if (result.status === 'aborted') return;
+    if (result.mistakeCount !== undefined) setMistakeCount(result.mistakeCount);
+    if (result.status === 'alert') {
+      if (result.offlineError) offlineError = result.offlineError;
+      statusText = result.statusText;
+      stageState = { kind: 'alert', alert: result.alert };
+      syncShell();
+      renderStage();
+      return;
+    }
+    const { cards, config, allStats, sessionId, restore, poolKey } = result.session;
+    mountStage(cards, config, allStats, sessionId, restore, poolKey);
   }
 
   /* ------------------------------------------------------------- actions */
@@ -804,6 +450,10 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   }
 
   function handleAction(action: string, value: string): void {
+    if (booting) {
+      queuedActions.push({ action, value });
+      return;
+    }
     switch (action) {
       case 'mode': {
         if (value !== 'anki' && value !== 'mistakes') return;
@@ -906,6 +556,11 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
 
   function handlePrefsChange(next: SavedPrefs): void {
     if (destroyed) return;
+    if (booting) {
+      prefs = next;
+      syncShell();
+      return;
+    }
     const prev = prefs;
     prefs = next;
     const prevDeck = effectiveDeck(prev);
@@ -944,15 +599,37 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     if (reload) void loadBoard();
   }
 
+  async function boot(): Promise<void> {
+    const fromMistakeBook = pendingMistakePool;
+    if (fromMistakeBook) pendingMistakePool = false;
+    let bootSnapshot: SessionSnapshotMeta | null = null;
+    try {
+      bootSnapshot = await readSnapshotMeta(profileId);
+    } catch {
+      bootSnapshot = null;
+    }
+    if (destroyed) return;
+    if (fromMistakeBook) poolMode = 'mistakes';
+    else if (bootSnapshot) poolMode = bootSnapshot.poolMode;
+    else poolMode = 'anki';
+    mistakeKind =
+      poolMode === 'mistakes' && bootSnapshot?.poolMode === 'mistakes' ? bootSnapshot.mistakeKind : 'all';
+    booting = false;
+    syncShell();
+    const beforeSeq = loadSeq;
+    const queued = queuedActions.splice(0);
+    for (const item of queued) handleAction(item.action, item.value);
+    if (destroyed) return;
+    if (poolMode === 'anki' && effectiveDeck(prefs) && !counts) void loadCounts();
+    if (loadSeq === beforeSeq) void loadBoard();
+  }
+
   const unsubscribePrefs = onPrefsChange(handlePrefsChange);
   root.addEventListener('click', onRootClick);
 
   syncShell();
   renderStage();
-  if (poolMode === 'anki' && effectiveDeck(prefs)) {
-    void loadCounts();
-  }
-  void loadBoard();
+  void boot();
 
   return {
     destroy(): void {

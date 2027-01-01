@@ -8,6 +8,7 @@ import type {
   OrderMode,
   SessionLogEntry,
 } from '../types';
+import { bumpMappingsEpoch } from './poolIdentity';
 
 const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
 const PREFS_KEY = 'kotoba-lab.prefs.v1';
@@ -59,12 +60,14 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
-function writeJson(key: string, value: unknown): void {
-  if (!storageAvailable()) return;
+function writeJson(key: string, value: unknown): boolean {
+  if (!storageAvailable()) return false;
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
     // Storage can be full or disabled; the in-memory state still works.
+    return false;
   }
 }
 
@@ -91,7 +94,7 @@ export function loadSavedMappings(): MappingsMap {
 }
 
 export function saveMappings(all: MappingsMap): void {
-  writeJson(MAPPINGS_KEY, all);
+  if (writeJson(MAPPINGS_KEY, all)) bumpMappingsEpoch();
 }
 
 export function saveMapping(key: string, mapping: FieldMapping): void {
@@ -100,6 +103,7 @@ export function saveMapping(key: string, mapping: FieldMapping): void {
     const all = loadSavedMappings();
     all[key] = mapping;
     localStorage.setItem(MAPPINGS_KEY, JSON.stringify(all));
+    bumpMappingsEpoch();
   } catch {
     // Storage can be full or disabled; mapping still works for this session.
   }

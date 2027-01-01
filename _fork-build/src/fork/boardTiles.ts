@@ -201,15 +201,43 @@ export function syncActiveTileDom(tiles: TileState[], active: TileState | null):
   for (const tile of tiles) tile.el.classList.toggle('tt-active', tile === active);
 }
 
-export function syncMeaningsDom(
-  tiles: TileState[],
+/** Meaning visibility rule shared by the DOM sync and click toggling. */
+export function meaningShown(
+  cardId: number,
+  meaningClosed: ReadonlySet<number>,
+  meaningOpen: ReadonlySet<number>,
+  allMeanings: boolean,
+): boolean {
+  return meaningClosed.has(cardId) ? false : allMeanings || meaningOpen.has(cardId);
+}
+
+/** Flip one word's meaning, respecting the global Shift toggle and per-card overrides. */
+export function toggleMeaningShown(
+  cardId: number,
   meaningClosed: Set<number>,
   meaningOpen: Set<number>,
   allMeanings: boolean,
 ): void {
+  const shown = meaningShown(cardId, meaningClosed, meaningOpen, allMeanings);
+  if (allMeanings) {
+    if (shown) meaningClosed.add(cardId);
+    else meaningClosed.delete(cardId);
+  } else if (shown) {
+    meaningOpen.delete(cardId);
+  } else {
+    meaningOpen.add(cardId);
+    meaningClosed.delete(cardId);
+  }
+}
+
+export function syncMeaningsDom(
+  tiles: TileState[],
+  meaningClosed: ReadonlySet<number>,
+  meaningOpen: ReadonlySet<number>,
+  allMeanings: boolean,
+): void {
   for (const tile of tiles) {
-    const id = tile.card.cardId;
-    const show = meaningClosed.has(id) ? false : allMeanings || meaningOpen.has(id);
+    const show = meaningShown(tile.card.cardId, meaningClosed, meaningOpen, allMeanings);
     tile.el.classList.toggle('is-meaning', show);
   }
 }
