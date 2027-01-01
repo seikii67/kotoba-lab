@@ -1,4 +1,4 @@
-import type { Difficulty, SessionConfig, SessionFailReason, SessionOutcome, SessionSummaryData } from '../types';
+import type { SessionConfig, SessionOutcome, SessionSummaryData } from '../types';
 import { esc, icon, setHTML, type ViewHandle } from './helpers';
 
 export interface SummaryProps {
@@ -10,10 +10,6 @@ export interface SummaryProps {
 
 const POOL_LABEL = { whole: 'Whole deck', 'due-today': 'Due today', 'due-tomorrow': 'Due tomorrow' } as const;
 const ORDER_LABEL = { 'weak-first': 'Weak first', shuffle: 'Shuffle', 'deck-order': 'Deck order' } as const;
-const DIFFICULTY_LABEL: Record<Difficulty, string> = { normal: 'Normal', expert: 'Expert', master: 'Master' };
-const FAIL_REASON_SHORT: Record<SessionFailReason, string> = {
-  'wrong-key': 'one wrong key ends a Master test',
-};
 
 function formatDuration(ms: number): string {
   const safe = Math.max(0, Math.round(ms));
@@ -31,8 +27,7 @@ function readingFor(outcome: SessionOutcome): string {
 function summaryMeta(config: SessionConfig): string {
   const source = config.mistakeBook ? 'Mistake Book' : POOL_LABEL[config.source];
   const deck = config.mistakeBook ? 'Mistake Book' : config.deckName;
-  const difficulty = DIFFICULTY_LABEL[config.difficulty] ?? DIFFICULTY_LABEL.normal;
-  return `${deck} · ${source} · ${ORDER_LABEL[config.order]} · ${difficulty} difficulty`;
+  return `${deck} · ${source} · ${ORDER_LABEL[config.order]}`;
 }
 
 function missedListHTML(missed: SessionOutcome[], zeroTyped: boolean): string {
@@ -61,14 +56,12 @@ function missedListHTML(missed: SessionOutcome[], zeroTyped: boolean): string {
     .join('')}</ul>`;
 }
 
-function cleanListHTML(clean: SessionOutcome[], zeroTyped: boolean, failed: boolean): string {
+function cleanListHTML(clean: SessionOutcome[], zeroTyped: boolean): string {
   if (clean.length === 0) {
     return `<p class="kl-summary-empty">${
-      failed
-        ? 'No clean first-try clears before the test failed.'
-        : zeroTyped
-          ? 'No cards were touched before the test ended.'
-          : 'No clean first-try clears this session. Missed words stay in the loop until cleared.'
+      zeroTyped
+        ? 'No cards were touched before the test ended.'
+        : 'No clean first-try clears this session. Missed words stay in the loop until cleared.'
     }</p>`;
   }
   return `<ul class="kl-summary-list">${clean
@@ -97,28 +90,12 @@ export function mountSummary(root: HTMLElement, props: SummaryProps): ViewHandle
   const avgCleanMs =
     cleanList.length > 0 ? cleanList.reduce((sum, outcome) => sum + outcome.elapsedMs, 0) / cleanList.length : 0;
 
-  const failed = summary.failReason;
-  const eyebrow = failed ? 'Test failed' : zeroTyped ? 'Test ended' : 'Session complete';
-  const title = failed
-    ? 'Failed on a wrong key'
-    : zeroTyped
-      ? 'Nothing typed this time'
-      : `${summary.clean} of ${summary.unique} clean`;
+  const eyebrow = zeroTyped ? 'Test ended' : 'Session complete';
+  const title = zeroTyped ? 'Nothing typed this time' : `${summary.clean} of ${summary.unique} clean`;
   const cyclesLabel = `${summary.cycles} full cycle${summary.cycles === 1 ? '' : 's'}`;
-  const cardsWord = `card${summary.loaded === 1 ? '' : 's'}`;
-  const lead = failed
-    ? `${summaryMeta(config)} · Failed: ${FAIL_REASON_SHORT[failed]} · ${summary.unique} of ${summary.loaded} ${cardsWord} touched · ${formatDuration(summary.elapsedMs)}`
-    : zeroTyped
-      ? `${summaryMeta(config)} · ${summary.loaded} ${cardsWord} loaded · ended before any card was cleared`
-      : `${summaryMeta(config)} · ${summary.unique} of ${summary.loaded} ${cardsWord} touched · ${formatDuration(summary.elapsedMs)}`;
-  const threshold = config.mistakeThreshold;
-  const thresholdNote =
-    threshold === null
-      ? 'Anki was not touched — this test only updates local stats. The Mistake Book is off (threshold None), so no words were added.'
-      : `Anki was not touched — this test only updates local stats and the Mistake Book. Words at ${threshold} cumulative miss${threshold === 1 ? '' : 'es'} or more appear there.`;
-  const summaryNote = failed
-    ? `${thresholdNote} The test stopped early and kept the stats recorded so far.`
-    : thresholdNote;
+  const lead = zeroTyped
+    ? `${summaryMeta(config)} · ${summary.loaded} card${summary.loaded === 1 ? '' : 's'} loaded · ended before any card was cleared`
+    : `${summaryMeta(config)} · ${summary.unique} of ${summary.loaded} card${summary.loaded === 1 ? '' : 's'} touched · ${formatDuration(summary.elapsedMs)}`;
 
   setHTML(
     root,
@@ -149,7 +126,7 @@ export function mountSummary(root: HTMLElement, props: SummaryProps): ViewHandle
           <div class="kl-summary-stat">
             <p class="kl-stat-num kl-tabular${summary.misses > 0 ? ' kl-text-bad' : ''}">${summary.misses}</p>
             <p class="kl-stat-label">Wrong keys</p>
-            <p class="kl-stat-sub">${summary.misses === 0 ? 'none this test' : failed ? 'ended the test' : 'still in the loop'}</p>
+            <p class="kl-stat-sub">${summary.misses === 0 ? 'none this test' : 'still in the loop'}</p>
           </div>
           <div class="kl-summary-stat">
             <p class="kl-stat-num kl-tabular">${summary.cycles}</p>
@@ -167,7 +144,7 @@ export function mountSummary(root: HTMLElement, props: SummaryProps): ViewHandle
           <section class="kl-panel kl-panel-pad" aria-label="Missed first">
             <div class="kl-section-head">
               <h2 class="kl-section-title">Missed first (${missed.length})</h2>
-              <span class="kl-section-note">${failed ? 'Ended the test' : 'Still in the loop'} · Anki untouched</span>
+              <span class="kl-section-note">Still in the loop · Anki untouched</span>
             </div>
             ${missedListHTML(missed, zeroTyped)}
           </section>
@@ -177,11 +154,15 @@ export function mountSummary(root: HTMLElement, props: SummaryProps): ViewHandle
               <h2 class="kl-section-title">Clean first try (${cleanList.length})</h2>
               <span class="kl-section-note">No wrong keys</span>
             </div>
-            ${cleanListHTML(cleanList, zeroTyped, Boolean(failed))}
+            ${cleanListHTML(cleanList, zeroTyped)}
           </section>
         </div>
 
-        <p class="kl-send-note tt-summary-note">${esc(summaryNote)}</p>
+        <p class="kl-send-note tt-summary-note">${
+          config.mistakeThreshold === null
+            ? 'Anki was not touched — this test only updates local stats. The Mistake Book is off because the threshold is set to None.'
+            : `Anki was not touched — this test only updates local stats and the Mistake Book. Words at ${config.mistakeThreshold} cumulative miss${config.mistakeThreshold === 1 ? '' : 'es'} or more appear there.`
+        }</p>
 
         <div class="kl-summary-actions">
           <button type="button" class="kl-btn kl-btn-primary kl-btn-lg" data-action="back-typing">${icon('arrowRight', 15)} Back to typing</button>

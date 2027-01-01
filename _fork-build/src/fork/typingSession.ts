@@ -1,8 +1,6 @@
 import type {
-  Difficulty,
   FirstTry,
   SessionConfig,
-  SessionFailReason,
   SessionOutcome,
   SessionSummaryData,
   StatRecord,
@@ -61,6 +59,14 @@ export interface TypingSessionOptions {
   onStatsError?: (error: unknown) => void;
 }
 
+function commonPrefixLength(a: string, b: string): number {
+  const left = [...a.toLowerCase()];
+  const right = [...b.toLowerCase()];
+  let index = 0;
+  while (index < left.length && index < right.length && left[index] === right[index]) index += 1;
+  return index;
+}
+
 function normalizeWhitespaceFree(text: string): string {
   return text.replace(/\s+/g, '');
 }
@@ -115,8 +121,6 @@ export class TypingSession {
   private readonly elapsedBaseMs: number;
 
   private _threshold: number | null;
-  private _difficulty: Difficulty;
-  private _failReason: SessionFailReason | null = null;
   private _romajiOn: boolean;
   private _allMeanings: boolean;
   private _activeSlot = 0;
@@ -152,13 +156,10 @@ export class TypingSession {
     };
 
     for (const row of options.initialStats) this.stats.set(row.cardId, row);
-    const threshold = options.config.mistakeThreshold;
     this._threshold =
-      threshold === null || !Number.isFinite(threshold) ? null : Math.max(1, Math.round(threshold));
-    this._difficulty =
-      options.config.difficulty === 'expert' || options.config.difficulty === 'master'
-        ? options.config.difficulty
-        : 'normal';
+      options.config.mistakeThreshold === null || !Number.isFinite(options.config.mistakeThreshold)
+        ? null
+        : Math.max(1, Math.round(options.config.mistakeThreshold));
     this._romajiOn = restore ? restore.romajiOn : true;
     this.meaningOpenSet = new Set(restore ? restore.meaningOpen : []);
     this.meaningClosedSet = new Set(restore ? restore.meaningClosed : []);
@@ -190,11 +191,6 @@ export class TypingSession {
 
   get finished(): boolean {
     return this._finished;
-  }
-
-  /** Set when Master difficulty has failed the test; the shell ends it now. */
-  get failReason(): SessionFailReason | null {
-    return this._failReason;
   }
 
   get attemptToken(): number {
@@ -313,7 +309,7 @@ export class TypingSession {
       poolKey: this.poolKey,
       poolMode: this.poolMode,
       mistakeKind: this.mistakeKind,
-      config: configForSnapshot(this.baseConfig, this._threshold, this._difficulty),
+      config: configForSnapshot(this.baseConfig, this._threshold),
       queue: this.queue.exportState(),
       activeSlot: rowLocked ? 0 : this._activeSlot,
       typedTotal: this._typedTotal,
@@ -354,21 +350,18 @@ export class TypingSession {
       }
     } else {
       const word = wordForCard(card);
+      const canonical = typedRomajiFor(word);
       const wordSession = new WordTypingSession(word, {
-        // Keeps Normal-mode mistakes visible; Expert and Master still reset via onMistake.
-        keepMistakes: true,
+        keepMistakes: false,
         onKeySound: () => this.callbacks.onKeySound?.(),
         onDisplayChange: () => {
           if (token !== this._attemptToken || this._lockState !== 'none' || this._finished || this._disposed) return;
           this.notifyChange();
         },
-        onMistake: () => {
+        onMistake: (typed) => {
           if (token !== this._attemptToken || this._lockState !== 'none' || this._finished || this._disposed) return;
-          if (this._difficulty === 'normal') {
-            this.handleSoftMiss(card);
-            return;
-          }
-          this.handleWrong(card);
+          const valid = commonPrefixLength(typed, canonical);
+          this.handleWrong(card, Math.max(1, typed.length - valid));
         },
         onComplete: () => {
           if (token !== this._attemptToken || this._lockState !== 'none' || this._finished || this._disposed) return;
@@ -399,16 +392,15 @@ export class TypingSession {
       }
       if (key.length !== 1) return;
       this.callbacks.onKeySound?.();
-      const previousRaw = this.sentenceRaw;
       this.sentenceRaw += key;
-      this.processSentenceRaw(card, previousRaw);
+      this.processSentenceRaw(card);
       return;
     }
     if (key !== 'Backspace' && key.length !== 1) return;
     this.wordSession?.handleKey(key);
   }
 
-  private processSentenceRaw(card: StudyCard, previousRaw: string): void {
+  private processSentenceRaw(card: StudyCard): void {
     if (this._lockState !== 'none' || this._finished || this._disposed) return;
     const raw = this.sentenceRaw;
     const normalized = normalizeSentenceAnswer(raw);
@@ -425,18 +417,16 @@ export class TypingSession {
       this.notifyChange();
       return;
     }
-    if (this._difficulty === 'normal') {
-      // Normal drops only the offending key and keeps the accepted prefix.
-      this.sentenceRaw = previousRaw;
-      this.handleSoftMiss(card);
-      return;
-    }
-    // Expert and Master: clear the sentence, shake and lock on the same card.
+    // Wrong key: stay on the same sentence, shake and lock briefly.
     this.sentenceRaw = '';
-    this.handleWrong(card);
+    this.handleWrong(card, 1);
   }
 
-  private recordMiss(card: StudyCard): void {
+  private handleWrong(card: StudyCard, wrongCount: number): void {
+    void wrongCount;
+    if (this._lockState !== 'none' || this._finished || this._disposed) return;
+    this._attemptToken += 1;
+    this._lockState = 'wrong';
     const elapsedMs = Math.max(0, Math.round(performance.now() - this.cardStartedAt));
     this._missesTotal += 1;
     const entry = this.touch(card.cardId);
@@ -454,25 +444,9 @@ export class TypingSession {
     this.stats.set(card.cardId, result.stat);
     if (result.error) this.callbacks.onStatsError?.(result.error);
     this.notifyMistakeCount();
-  }
-
-  /** Normal difficulty: record the miss without locking, clearing, or failing the test. */
-  private handleSoftMiss(card: StudyCard): void {
-    if (this._lockState !== 'none' || this._finished || this._disposed) return;
-    this.recordMiss(card);
-    this.notifyChange();
-  }
-
-  private handleWrong(card: StudyCard): void {
-    if (this._lockState !== 'none' || this._finished || this._disposed) return;
-    this._attemptToken += 1;
-    this._lockState = 'wrong';
-    this.recordMiss(card);
-    // Expert and Master clear the input at once, but keep the same card active.
+    // Clear the input and word session at once, but keep the same card active.
     this.wordSession = null;
     this.sentenceRaw = '';
-    // Master fails on the first wrong key — 100% accuracy or fail.
-    if (this._difficulty === 'master') this._failReason = 'wrong-key';
     this.notifyChange();
   }
 
@@ -525,19 +499,10 @@ export class TypingSession {
 
   setThreshold(next: number | null): void {
     if (this._finished || this._disposed) return;
-    if (next !== null && !Number.isFinite(next)) return;
-    const value = next === null ? null : Math.max(1, Math.round(next));
+    const value = next === null || !Number.isFinite(next) ? null : Math.max(1, Math.round(next));
     if (value === this._threshold) return;
     this._threshold = value;
     this.notifyMistakeCount();
-    this.notifyChange();
-  }
-
-  setDifficulty(next: Difficulty): void {
-    if (this._finished || this._disposed) return;
-    if (next !== 'normal' && next !== 'expert' && next !== 'master') return;
-    if (next === this._difficulty) return;
-    this._difficulty = next;
     this.notifyChange();
   }
 
@@ -569,7 +534,6 @@ export class TypingSession {
       elapsedMs: this.currentElapsedMs(),
       outcomes,
     };
-    if (this._failReason) summary.failReason = this._failReason;
     clearSessionSnapshot(this.profileId, this.sessionId);
     return summary;
   }

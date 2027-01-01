@@ -1,4 +1,4 @@
-import type { CardKind, Difficulty, FirstTry, MappingsMap, SessionConfig, StudyCard } from '../types';
+import type { CardKind, FirstTry, MappingsMap, SessionConfig, StudyCard } from '../types';
 import type { CycleQueueState } from './typingQueue';
 import type { SessionMistakeKind, SessionPoolMode } from './poolIdentity';
 import { openIdbDatabase } from './idb';
@@ -67,12 +67,8 @@ export function newSessionId(): string {
 }
 
 /** Snapshot configs only carry what the board itself needs; mappings are overlaid on restore. */
-export function configForSnapshot(
-  config: SessionConfig,
-  threshold: number | null,
-  difficulty: Difficulty,
-): SessionConfig {
-  return { ...config, mistakeThreshold: threshold, difficulty, mappings: {} };
+export function configForSnapshot(config: SessionConfig, threshold: number | null): SessionConfig {
+  return { ...config, mistakeThreshold: threshold, mappings: {} };
 }
 
 /* ------------------------------------------------------------ local storage */
@@ -228,8 +224,6 @@ function sanitizeConfig(raw: unknown): SessionConfig | null {
     cardType: c.cardType,
     mistakeThreshold:
       c.mistakeThreshold === null ? null : Math.max(1, wholeNumber(c.mistakeThreshold, 3)),
-    difficulty:
-      c.difficulty === 'expert' || c.difficulty === 'master' ? c.difficulty : 'normal',
     mappings: c.mappings as MappingsMap,
   };
   if (c.mistakeBook === true) config.mistakeBook = true;

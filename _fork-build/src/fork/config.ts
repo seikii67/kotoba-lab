@@ -1,7 +1,5 @@
 import {
-  DIFFICULTY_CHOICES,
   MISTAKE_THRESHOLD_LIMITS,
-  isDifficulty,
   loadFullPrefs,
   updatePrefs,
   type SavedPrefs,
@@ -117,12 +115,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
     const thresholdHint = thresholdOff
       ? 'Mistake Book is off: no words are flagged or collected. Untick None or type a number to turn it back on.'
       : 'Cumulative misses needed to put a word in the Mistake Book. Any whole number from 1 up (chips in Session go 1–10, then type your own, e.g. 15). Each wrong key adds 1 miss; misses never reset.';
-    const activeDifficulty =
-      DIFFICULTY_CHOICES.find((choice) => choice.value === prefs.difficulty) ?? DIFFICULTY_CHOICES[0];
-    const difficultyButtons = DIFFICULTY_CHOICES.map(
-      (choice) =>
-        `<button type="button" class="kl-seg-btn${prefs.difficulty === choice.value ? ' is-active' : ''}" data-action="difficulty" data-value="${esc(choice.value)}" aria-pressed="${prefs.difficulty === choice.value}">${esc(choice.label)}</button>`,
-    ).join('');
     const rows = appearance.rowCount;
     const rowsText = String(rows);
 
@@ -159,14 +151,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
             <section class="kl-panel kl-config-panel" aria-label="Session and appearance">
               <h2 class="kl-config-panel-title">Session &amp; appearance</h2>
               <div class="kl-config-rows">
-                <div class="kl-row">
-                  <span id="difficulty-label" class="kl-row-label">Difficulty</span>
-                  <div class="kl-row-body">
-                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="difficulty-label">${difficultyButtons}</div>
-                    <p class="kl-hint">${esc(activeDifficulty.hint)} Applies live to the next key.</p>
-                  </div>
-                </div>
-
                 <div class="kl-row">
                   <label for="mistake-threshold" class="kl-row-label">Mistake Book threshold</label>
                   <div class="kl-row-body">
@@ -314,17 +298,8 @@ export function mountConfig(root: HTMLElement): ViewHandle {
         ignoreNotify = true;
         resetAppearance();
         ignoreNotify = false;
-        prefs = updatePrefs({
-          mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default,
-          difficulty: 'normal',
-        });
+        prefs = updatePrefs({ mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default });
         appearance = getAppearance();
-        render();
-        break;
-      case 'difficulty':
-        if (!isDifficulty(value)) return;
-        if (prefs.difficulty === value) return;
-        prefs = updatePrefs({ difficulty: value });
         render();
         break;
       case 'spacing-normal':

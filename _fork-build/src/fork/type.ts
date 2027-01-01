@@ -1,7 +1,6 @@
 import type {
   CardKind,
   CardSource,
-  Difficulty,
   OrderMode,
   SessionConfig,
   StatRecord,
@@ -11,10 +10,8 @@ import { getDeckSource } from '../lib/anki';
 import { readSnapshotMeta, type SessionSnapshotMeta } from '../lib/snapshot';
 import {
   COUNT_CHOICES,
-  DIFFICULTY_CHOICES,
   MISTAKE_THRESHOLD_LIMITS,
   activeProfileId,
-  isDifficulty,
   loadFullPrefs,
   onPrefsChange,
   updatePrefs,
@@ -220,18 +217,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         ),
       );
     }
-    const activeDifficulty =
-      DIFFICULTY_CHOICES.find((choice) => choice.value === prefs.difficulty) ?? DIFFICULTY_CHOICES[0];
-    parts.push(
-      group(
-        'Difficulty',
-        DIFFICULTY_CHOICES.map((choice) =>
-          chip('difficulty', choice.value, choice.label, prefs.difficulty === choice.value),
-        ).join(''),
-        `<span class="tt-chip-hint">${esc(activeDifficulty.hint)}</span>`,
-      ),
-    );
-
     const threshold = prefs.mistakeThreshold;
     const customThreshold =
       threshold !== null && threshold > MISTAKE_THRESHOLD_LIMITS.chipMax ? String(threshold) : '';
@@ -418,9 +403,8 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       },
     });
     board = mounted;
-    // A reload can finish after the user changed difficulty or threshold; live prefs win.
+    // A reload can finish after the user changed the threshold; live prefs win.
     mounted.setThreshold(prefs.mistakeThreshold);
-    mounted.setDifficulty(prefs.difficulty);
     syncShell();
     mounted.focus();
   }
@@ -543,12 +527,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         updatePrefs({ mistakeThreshold: threshold });
         break;
       }
-      case 'difficulty': {
-        if (!isDifficulty(value)) return;
-        if (prefs.difficulty === value) return;
-        updatePrefs({ difficulty: value as Difficulty });
-        break;
-      }
       case 'cardType': {
         if (value !== 'word' && value !== 'sentence') return;
         if (prefs.cardType === value) return;
@@ -667,9 +645,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     const thresholdChanged = prev.mistakeThreshold !== next.mistakeThreshold;
     if (thresholdChanged) {
       board?.setThreshold(next.mistakeThreshold);
-    }
-    if (prev.difficulty !== next.difficulty) {
-      board?.setDifficulty(next.difficulty);
     }
     if (poolMode === 'anki' && deckChanged) {
       void loadCounts();

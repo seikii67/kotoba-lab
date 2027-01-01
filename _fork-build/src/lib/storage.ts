@@ -2,7 +2,6 @@ import type {
   Backend,
   CardKind,
   CardSource,
-  Difficulty,
   FieldMapping,
   MappingsMap,
   OrderMode,
@@ -18,16 +17,6 @@ const GOOGLE_CLIENT_ID_RE = /^[A-Za-z0-9._-]{8,256}$/;
 
 /** Cumulative misses before a word enters the Mistake Book; custom values have no upper cap. */
 export const MISTAKE_THRESHOLD_LIMITS = { min: 1, step: 1, default: 3, chipMax: 10 } as const;
-
-export const DIFFICULTY_CHOICES: { value: Difficulty; label: string; hint: string }[] = [
-  { value: 'normal', label: 'Normal', hint: 'Wrong keys stay red and cost a miss, but typing keeps its progress; Backspace removes the wrong key.' },
-  { value: 'expert', label: 'Expert', hint: 'A wrong key adds a miss and clears the whole word, so you retype it — the test continues.' },
-  { value: 'master', label: 'Master', hint: 'A single wrong key fails the test immediately — 100% accuracy or fail.' },
-];
-
-export function isDifficulty(value: unknown): value is Difficulty {
-  return value === 'normal' || value === 'expert' || value === 'master';
-}
 
 /** Chips offered for "How many"; 0 is Max (every card in the pool). */
 export const COUNT_CHOICES = [10, 25, 50, 100] as const;
@@ -45,7 +34,6 @@ export interface SavedPrefs {
   cardType: CardKind;
   /** Cumulative misses needed for a word to join the Mistake Book; null = off. */
   mistakeThreshold: number | null;
-  difficulty: Difficulty;
 }
 
 const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
@@ -132,10 +120,6 @@ function normalizeThreshold(value: unknown): number | null {
   return Math.max(MISTAKE_THRESHOLD_LIMITS.min, Math.round(threshold));
 }
 
-function normalizeDifficulty(value: unknown): Difficulty {
-  return isDifficulty(value) ? value : 'normal';
-}
-
 export function loadPrefs(): Partial<SavedPrefs> {
   const parsed = readJson<Record<string, unknown>>(PREFS_KEY, {});
   if (!parsed || typeof parsed !== 'object') return {};
@@ -148,16 +132,13 @@ export function loadPrefs(): Partial<SavedPrefs> {
     prefs.count = parsed.count;
   }
   if (CARD_TYPES.includes(parsed.cardType as CardKind)) prefs.cardType = parsed.cardType as CardKind;
-  // Legacy keys (mode, retryDelayMin) are ignored on purpose. Difficulty is honored
-  // only from version 2 prefs so untouched old prefs can't switch it on.
+  // Legacy keys (mode, retryDelayMin, difficulty) are ignored on purpose.
   prefs.mistakeThreshold = normalizeThreshold(parsed.mistakeThreshold);
-  if (parsed.version === 2 && isDifficulty(parsed.difficulty)) prefs.difficulty = parsed.difficulty;
   return prefs;
 }
 
 export function savePrefs(prefs: SavedPrefs): void {
-  const clean: SavedPrefs & { version: 2 } = {
-    version: 2,
+  const clean: SavedPrefs = {
     backend: prefs.backend,
     deckName: prefs.deckName,
     source: prefs.source,
@@ -165,7 +146,6 @@ export function savePrefs(prefs: SavedPrefs): void {
     count: normalizeCount(prefs.count),
     cardType: prefs.cardType,
     mistakeThreshold: normalizeThreshold(prefs.mistakeThreshold),
-    difficulty: normalizeDifficulty(prefs.difficulty),
   };
   writeJson(PREFS_KEY, clean);
 }
@@ -178,7 +158,6 @@ const DEFAULT_PREFS: SavedPrefs = {
   count: 10,
   cardType: 'word',
   mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default,
-  difficulty: 'normal',
 };
 
 /** All preferences with defaults filled in for first-time users. */
@@ -192,7 +171,6 @@ export function loadFullPrefs(): SavedPrefs {
     count: saved.count ?? DEFAULT_PREFS.count,
     cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
     mistakeThreshold: saved.mistakeThreshold === undefined ? DEFAULT_PREFS.mistakeThreshold : saved.mistakeThreshold,
-    difficulty: saved.difficulty ?? DEFAULT_PREFS.difficulty,
   };
 }
 
@@ -224,7 +202,6 @@ export function updatePrefs(patch: Partial<SavedPrefs>): SavedPrefs {
     mistakeThreshold: normalizeThreshold(
       patch.mistakeThreshold !== undefined ? patch.mistakeThreshold : current.mistakeThreshold,
     ),
-    difficulty: normalizeDifficulty(patch.difficulty !== undefined ? patch.difficulty : current.difficulty),
   };
   savePrefs(next);
   notifyPrefs(next);
