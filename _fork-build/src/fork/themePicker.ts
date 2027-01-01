@@ -1,7 +1,7 @@
 import { THEME_GROUPS, getAppearance, onAppearanceChange, themeName, updateAppearance } from './appearance';
 import { esc, icon } from './helpers';
 
-const TRIGGER_SELECTOR = '#footer-theme-btn';
+const TRIGGER_SELECTOR = '.theme-trigger';
 
 export function initThemePicker(): void {
   const pop = document.createElement('div');
@@ -162,8 +162,14 @@ export function initThemePicker(): void {
 
   for (const trigger of triggers) {
     trigger.addEventListener('click', () => {
-      if (pop.hidden) open(trigger, true);
-      else close(false);
+      if (pop.hidden) {
+        open(trigger, true);
+      } else if (lastTrigger === trigger) {
+        close(false);
+      } else {
+        close(false);
+        open(trigger, true);
+      }
     });
   }
 

@@ -189,9 +189,9 @@ export function themeName(id: string): string {
 }
 
 export const SIZE_LIMITS = {
-  main: { min: 1.2, max: 4.0, step: 0.1, default: 2.6 },
-  sub: { min: 0.6, max: 2.0, step: 0.05, default: 1.3 },
-  meaning: { min: 0.5, max: 2.0, step: 0.05, default: 1.0 },
+  main: { min: 1.2, max: 4.0, step: 0.1, default: 2.2 },
+  sub: { min: 0.6, max: 2.0, step: 0.05, default: 0.9 },
+  meaning: { min: 0.5, max: 2.0, step: 0.05, default: 0.85 },
 } as const;
 
 export const ROW_LIMITS = { min: 1, max: 5, default: 3 } as const;

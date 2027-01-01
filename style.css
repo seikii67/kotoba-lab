@@ -10766,3 +10766,222 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
         padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px));
     }
 }
+
+/* ==========================================================================
+   Linear board, compact stage, top theme trigger
+   ========================================================================== */
+
+.nav-theme-btn {
+    padding: 0 9px;
+}
+
+.nav-theme-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* TYPE fills the space between the nav and footer and centers the board vertically. */
+.kl-main > .tt-page {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    padding-top: 8px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.tt-page > .tt-shell {
+    flex: 1 1 auto;
+    gap: 6px;
+}
+
+.tt-stage {
+    flex: 1 1 auto;
+    min-height: 420px;
+}
+
+/* Auto block margins center the board when there is room and let it start at
+   the top (instead of clipping) when the viewport is shorter than the board. */
+.tt-board {
+    gap: 8px;
+    padding-top: 0;
+    margin-block: auto;
+}
+
+/* Words sit as plain text in linear rows instead of cards. */
+.tt-grid {
+    gap: 4px;
+}
+
+.tt-row {
+    gap: 2px 12px;
+    align-items: start;
+}
+
+.tt-tile,
+.tt-tile.tt-active,
+.tt-tile.is-cleared,
+.tt-tile.is-meaning,
+.tt-tile.tt-wrong,
+.tt-tile.is-correct {
+    min-height: 0;
+    padding: 3px 4px 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.tt-tile {
+    justify-content: flex-start;
+    gap: 0;
+    transition: opacity 140ms ease;
+}
+
+.tt-tile.is-sentence {
+    min-height: 0;
+    padding: 4px 6px;
+}
+
+.tt-word {
+    line-height: 1.1;
+}
+
+.tt-romaji {
+    line-height: 1.15;
+}
+
+.tt-tile.is-sentence .tt-word {
+    line-height: 1.5;
+}
+
+.tt-tile.is-sentence .tt-romaji {
+    line-height: 1.2;
+}
+
+.tt-meaning {
+    margin-top: 1px;
+    line-height: 1.25;
+}
+
+.tt-tile-mark {
+    top: 0;
+    right: 2px;
+    font-size: 0.6rem;
+}
+
+.tt-tile-history {
+    min-height: 9px;
+    height: 9px;
+    margin-top: 1px;
+}
+
+.tt-tile-misses {
+    font-size: 0.55rem;
+    line-height: 1;
+}
+
+.tt-streak-dot {
+    width: 3px;
+    height: 3px;
+}
+
+.tt-tile.is-correct .tt-word,
+.tt-tile.is-correct .tt-romaji {
+    color: var(--good);
+}
+
+.tt-tile.is-cleared .tt-tile-mark {
+    color: var(--good);
+}
+
+.tt-input-wrap {
+    padding: 0;
+}
+
+.tt-input-box {
+    min-height: 40px;
+    max-width: 420px;
+    padding: 6px 14px;
+    border-radius: 10px;
+}
+
+.tt-input-box:not(.is-filled) .tt-caret {
+    left: 14px;
+}
+
+.tt-footer {
+    padding-top: 0;
+    font-size: 0.7rem;
+}
+
+@media (hover: hover) {
+    .tt-tile:hover,
+    .tt-tile.is-cleared:hover,
+    .tt-tile.tt-active:hover,
+    .tt-tile.is-correct:hover,
+    .tt-tile.is-correct.is-cleared:hover,
+    .tt-tile.is-correct.is-meaning:hover {
+        opacity: 1;
+    }
+
+    .tt-tile:hover .tt-word,
+    .tt-tile:hover .tt-romaji {
+        color: var(--text);
+    }
+
+    .tt-tile.is-correct:hover .tt-word,
+    .tt-tile.is-correct:hover .tt-romaji {
+        color: var(--good);
+    }
+}
+
+@media (max-width: 700px) {
+    .top-navbar .nav-theme-btn {
+        width: 34px;
+        padding: 0;
+        gap: 0;
+    }
+
+    .top-navbar .nav-theme-label {
+        display: none;
+    }
+}
+
+@media (max-width: 680px) {
+    .tt-row {
+        gap: 2px 6px;
+    }
+
+    .tt-tile,
+    .tt-tile.tt-active,
+    .tt-tile.is-cleared,
+    .tt-tile.is-meaning,
+    .tt-tile.tt-wrong,
+    .tt-tile.is-correct {
+        padding: 2px 2px 3px;
+    }
+
+    .tt-word {
+        font-size: min(var(--kanji-font-size), 1.8rem);
+        line-height: 1.08;
+    }
+
+    .tt-romaji {
+        font-size: min(var(--sub-font-size), 0.85rem);
+        line-height: 1.12;
+    }
+
+    .tt-meaning {
+        font-size: min(var(--meaning-font-size), 0.8rem);
+    }
+
+    .tt-input-box {
+        min-height: 38px;
+        max-width: none;
+        padding: 6px 12px;
+    }
+
+    .tt-input-box:not(.is-filled) .tt-caret {
+        left: 12px;
+    }
+}
