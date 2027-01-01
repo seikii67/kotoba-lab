@@ -10733,15 +10733,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
    Linear board, compact stage, top theme trigger
    ========================================================================== */
 
-.nav-theme-btn {
-    padding: 0 9px;
-}
-
-.nav-theme-btn svg {
-    width: 14px;
-    height: 14px;
-}
-
 /* TYPE fills the space between the nav and footer and centers the board vertically. */
 .kl-main > .tt-page {
     flex: 1 1 auto;
@@ -10877,18 +10868,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     .tt-tile.is-correct:hover .tt-word,
     .tt-tile.is-correct:hover .tt-romaji {
         color: var(--good);
-    }
-}
-
-@media (max-width: 700px) {
-    .top-navbar .nav-theme-btn {
-        width: 34px;
-        padding: 0;
-        gap: 0;
-    }
-
-    .top-navbar .nav-theme-label {
-        display: none;
     }
 }
 
