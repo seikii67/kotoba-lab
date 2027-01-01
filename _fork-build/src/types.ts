@@ -1,6 +1,5 @@
 export type CardSource = 'whole' | 'due-today' | 'due-tomorrow';
 export type OrderMode = 'weak-first' | 'shuffle' | 'deck-order';
-export type Difficulty = 'normal' | 'expert';
 export type CardKind = 'word' | 'sentence';
 export type Backend = 'anki' | 'mock';
 export type ConnectionStatus = 'checking' | 'online' | 'offline';
@@ -76,8 +75,6 @@ export interface SessionConfig {
   order: OrderMode;
   /** How many cards to load. 0 means Max: every card in the selected pool. */
   count: number;
-  /** Typing strictness; sets how many misses a wrong key adds. */
-  difficulty: Difficulty;
   cardType: CardKind;
   /** Cumulative misses needed for a word to count as a mistake. */
   mistakeThreshold: number;
@@ -123,6 +120,9 @@ export interface SessionSummaryData {
 export interface SessionLogEntry {
   at: number;
   deckName: string;
+  /** Correct clears, including repeats across cycles. */
+  wordsTyped: number;
+  /** Unique cards touched. */
   total: number;
   clean: number;
   misses: number;

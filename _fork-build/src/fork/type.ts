@@ -1,7 +1,6 @@
 import type {
   CardKind,
   CardSource,
-  Difficulty,
   OrderMode,
   SessionConfig,
   StatRecord,
@@ -11,6 +10,7 @@ import { getDeckSource } from '../lib/anki';
 import { readSnapshotMeta, type SessionSnapshotMeta } from '../lib/snapshot';
 import {
   COUNT_CHOICES,
+  MISTAKE_THRESHOLD_LIMITS,
   activeProfileId,
   loadFullPrefs,
   onPrefsChange,
@@ -48,11 +48,6 @@ const MISTAKE_ORDERS: { value: OrderMode; label: string }[] = [
   { value: 'deck-order', label: 'Most misses' },
 ];
 
-const DIFFICULTIES: { value: Difficulty; label: string }[] = [
-  { value: 'normal', label: 'Normal' },
-  { value: 'expert', label: 'Expert' },
-];
-
 const CARD_TYPES: { value: CardKind; label: string }[] = [
   { value: 'word', label: 'Word' },
   { value: 'sentence', label: 'Sentence' },
@@ -65,10 +60,6 @@ const MISTAKE_KINDS: { value: MistakeKind; label: string }[] = [
   { value: 'word', label: 'Word' },
   { value: 'sentence', label: 'Sentence' },
 ];
-
-function difficultyHint(threshold: number): string {
-  return `Normal +1 miss · Expert +${threshold} (whole threshold)`;
-}
 
 type PoolMode = 'anki' | 'mistakes';
 
@@ -139,7 +130,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
           <span class="tt-status" role="status" aria-live="polite"></span>
         </div>
         <div class="tt-session-pop" id="tt-session-panel" data-session-panel hidden>
-          <p class="tt-session-summary" data-session-summary></p>
           <div class="tt-chips" data-chips></div>
           <div class="tt-shortcuts" aria-label="Shortcuts">
             <span class="tt-shortcut"><kbd class="tt-key">TAB</kbd> Romaji readings</span>
@@ -164,7 +154,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   const tabAnki = root.querySelector<HTMLElement>('.tt-tab[data-value="anki"]') as HTMLElement;
   const tabMistakes = root.querySelector<HTMLElement>('.tt-tab[data-value="mistakes"]') as HTMLElement;
   const sessionPanelEl = root.querySelector<HTMLElement>('[data-session-panel]') as HTMLElement;
-  const sessionSummaryEl = root.querySelector<HTMLElement>('[data-session-summary]') as HTMLElement;
   const sessionToggleEl = root.querySelector<HTMLButtonElement>('.tt-session-toggle') as HTMLButtonElement;
 
   /* ------------------------------------------------------------- shell sync */
@@ -228,34 +217,18 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         ),
       );
     }
+    const thresholdChips: string[] = [];
+    for (let n = MISTAKE_THRESHOLD_LIMITS.min; n <= MISTAKE_THRESHOLD_LIMITS.max; n += 1) {
+      thresholdChips.push(chip('mistake-threshold', String(n), String(n), prefs.mistakeThreshold === n));
+    }
     parts.push(
       group(
-        'Level',
-        DIFFICULTIES.map((level) =>
-          chip('difficulty', level.value, level.label, prefs.difficulty === level.value),
-        ).join(''),
-        `<span class="tt-chip-hint">${esc(difficultyHint(prefs.mistakeThreshold))}</span>`,
+        'Mistake threshold',
+        thresholdChips.join(''),
+        '<span class="tt-chip-hint">Each wrong key adds 1 miss. Words reach the Mistake Book at this many misses.</span>',
       ),
     );
     return parts.join('');
-  }
-
-  function labelFor<T extends string>(items: readonly { value: T; label: string }[], value: T): string {
-    return items.find((item) => item.value === value)?.label ?? value;
-  }
-
-  function sessionSummary(): string {
-    const difficulty = labelFor(DIFFICULTIES, prefs.difficulty);
-    if (poolMode === 'anki') {
-      const source = labelFor(SOURCES, prefs.source);
-      const count = prefs.count === 0 ? 'Max cards' : `${formatCount(prefs.count)} card${prefs.count === 1 ? '' : 's'}`;
-      const order = labelFor(ORDERS, prefs.order);
-      const cardType = labelFor(CARD_TYPES, prefs.cardType);
-      return `${source} · ${count} · ${order} · ${cardType} · ${difficulty}`;
-    }
-    const order = labelFor(MISTAKE_ORDERS, prefs.order);
-    const kind = labelFor(MISTAKE_KINDS, mistakeKind);
-    return `Mistake pool · ${kind} · ${order} · ${difficulty}`;
   }
 
   function updateBookNote(): void {
@@ -266,7 +239,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     }
     const threshold = prefs.mistakeThreshold;
     bookNoteEl.hidden = false;
-    bookNoteEl.innerHTML = `<span class="tt-book-note-text">Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? '' : 'es'}. Each wrong key adds 1 miss on Normal and ${threshold} on Expert.</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
+    bookNoteEl.innerHTML = `<span class="tt-book-note-text">Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? '' : 'es'}. Each wrong key adds 1 miss.</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
   }
 
   function syncShell(): void {
@@ -285,7 +258,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     sessionPanelEl.hidden = !sessionOpen;
     sessionToggleEl.setAttribute('aria-expanded', String(sessionOpen));
     sessionToggleEl.classList.toggle('is-active', sessionOpen);
-    sessionSummaryEl.textContent = sessionSummary();
     chipsEl.innerHTML = chipsHTML();
     updateBookNote();
   }
@@ -526,10 +498,17 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         updatePrefs({ count });
         break;
       }
-      case 'difficulty': {
-        if (value !== 'normal' && value !== 'expert') return;
-        if (prefs.difficulty === value) return;
-        updatePrefs({ difficulty: value });
+      case 'mistake-threshold': {
+        const threshold = Number(value);
+        if (
+          !Number.isInteger(threshold) ||
+          threshold < MISTAKE_THRESHOLD_LIMITS.min ||
+          threshold > MISTAKE_THRESHOLD_LIMITS.max
+        ) {
+          return;
+        }
+        if (prefs.mistakeThreshold === threshold) return;
+        updatePrefs({ mistakeThreshold: threshold });
         break;
       }
       case 'cardType': {
@@ -605,9 +584,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       counts = null;
       countsKey = '';
       offlineError = null;
-    }
-    if (prev.difficulty !== next.difficulty) {
-      board?.setDifficulty(next.difficulty);
     }
     if (prev.mistakeThreshold !== next.mistakeThreshold) {
       board?.setThreshold(next.mistakeThreshold);

@@ -15,8 +15,6 @@ export interface TileState {
   meaningEl: HTMLElement;
   historyEl: HTMLElement;
   missEl: HTMLElement;
-  streakEl: HTMLElement;
-  streakDots: HTMLElement[];
   sentence: boolean;
 }
 
@@ -129,20 +127,10 @@ function createTile(card: StudyCard, index: number, fontClass: string): TileStat
   const missEl = document.createElement('span');
   missEl.className = 'tt-tile-misses';
   missEl.hidden = true;
-  const streakEl = document.createElement('span');
-  streakEl.className = 'tt-tile-streak';
-  streakEl.setAttribute('role', 'img');
-  streakEl.setAttribute('aria-label', 'Clean streak');
-  const streakDots = [0, 1, 2].map(() => {
-    const dot = document.createElement('span');
-    dot.className = 'tt-streak-dot';
-    streakEl.appendChild(dot);
-    return dot;
-  });
-  historyEl.append(missEl, streakEl);
+  historyEl.append(missEl);
 
   el.append(mark, wordEl, romajiEl, meaningEl, historyEl);
-  return { index, card, el, wordEl, romajiEl, meaningEl, historyEl, missEl, streakEl, streakDots, sentence };
+  return { index, card, el, wordEl, romajiEl, meaningEl, historyEl, missEl, sentence };
 }
 
 /** Build `count` tiles starting at `startOffset` relative to the queue cursor. */
@@ -254,22 +242,18 @@ export function syncMeaningsDom(
   }
 }
 
-/** Paint each tile's miss tally and three clean-streak dots from its saved stats. */
+/** Paint each tile's miss tally and mistake-book state from its saved stats. */
 export function syncTileHistory(
   tiles: TileState[],
   statFor: (cardId: number) => StatRecord | undefined,
+  isMistakeFor: (cardId: number) => boolean,
 ): void {
   for (const tile of tiles) {
     const stat = statFor(tile.card.cardId);
     const misses = Math.max(0, stat?.misses ?? 0);
     tile.missEl.hidden = misses === 0;
     tile.missEl.textContent = misses > 0 ? `${misses} miss${misses === 1 ? '' : 'es'}` : '';
-    const streak = clamp(stat?.currentCleanStreak ?? 0, 0, 3);
-    tile.streakDots.forEach((dot, index) => dot.classList.toggle('is-filled', index < streak));
-    tile.streakEl.setAttribute(
-      'aria-label',
-      streak === 0 ? 'Clean streak 0 of 3' : `Clean streak ${streak} of 3`,
-    );
+    tile.el.classList.toggle('is-mistake', isMistakeFor(tile.card.cardId));
   }
 }
 

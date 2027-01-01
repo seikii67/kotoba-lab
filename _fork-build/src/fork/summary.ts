@@ -10,7 +10,6 @@ export interface SummaryProps {
 
 const POOL_LABEL = { whole: 'Whole deck', 'due-today': 'Due today', 'due-tomorrow': 'Due tomorrow' } as const;
 const ORDER_LABEL = { 'weak-first': 'Weak first', shuffle: 'Shuffle', 'deck-order': 'Deck order' } as const;
-const DIFFICULTY_LABEL = { normal: 'Normal', expert: 'Expert' } as const;
 
 function formatDuration(ms: number): string {
   const safe = Math.max(0, Math.round(ms));
@@ -28,7 +27,7 @@ function readingFor(outcome: SessionOutcome): string {
 function summaryMeta(config: SessionConfig): string {
   const source = config.mistakeBook ? 'Mistake Book' : POOL_LABEL[config.source];
   const deck = config.mistakeBook ? 'Mistake Book' : config.deckName;
-  return `${deck} · ${source} · ${ORDER_LABEL[config.order]} · ${DIFFICULTY_LABEL[config.difficulty]}`;
+  return `${deck} · ${source} · ${ORDER_LABEL[config.order]}`;
 }
 
 function missedListHTML(missed: SessionOutcome[], zeroTyped: boolean): string {

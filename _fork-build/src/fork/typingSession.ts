@@ -1,5 +1,4 @@
 import type {
-  Difficulty,
   FirstTry,
   SessionConfig,
   SessionOutcome,
@@ -8,7 +7,7 @@ import type {
   StudyCard,
 } from '../types';
 import { countMistakes, recordAttempt } from '../lib/history';
-import { missWeightFor } from '../lib/grade';
+import { isMistake } from '../lib/grade';
 import { toRomaji } from '../lib/romaji';
 import { normalizeSentenceAnswer } from '../lib/sentence';
 import {
@@ -121,7 +120,6 @@ export class TypingSession {
   private readonly startedAt: number;
   private readonly elapsedBaseMs: number;
 
-  private _difficulty: Difficulty;
   private _threshold: number;
   private _romajiOn: boolean;
   private _allMeanings: boolean;
@@ -158,7 +156,6 @@ export class TypingSession {
     };
 
     for (const row of options.initialStats) this.stats.set(row.cardId, row);
-    this._difficulty = options.config.difficulty;
     this._threshold = Math.max(1, Math.round(options.config.mistakeThreshold));
     this._romajiOn = restore ? restore.romajiOn : true;
     this.meaningOpenSet = new Set(restore ? restore.meaningOpen : []);
@@ -223,6 +220,11 @@ export class TypingSession {
 
   statFor(cardId: number): StatRecord | undefined {
     return this.stats.get(cardId);
+  }
+
+  cardIsMistake(cardId: number): boolean {
+    const stat = this.stats.get(cardId);
+    return stat ? isMistake(stat, this._threshold) : false;
   }
 
   setActiveSlot(slot: number): void {
@@ -304,7 +306,7 @@ export class TypingSession {
       poolKey: this.poolKey,
       poolMode: this.poolMode,
       mistakeKind: this.mistakeKind,
-      config: configForSnapshot(this.baseConfig, this._difficulty, this._threshold),
+      config: configForSnapshot(this.baseConfig, this._threshold),
       queue: this.queue.exportState(),
       activeSlot: rowLocked ? 0 : this._activeSlot,
       typedTotal: this._typedTotal,
@@ -433,12 +435,7 @@ export class TypingSession {
     const result = recordAttempt(
       card,
       this.stats.get(card.cardId),
-      {
-        firstTry: 'miss',
-        elapsedMs,
-        now: Date.now(),
-        missWeight: missWeightFor(this._difficulty, this._threshold),
-      },
+      { firstTry: 'miss', elapsedMs, now: Date.now() },
       this.profileId,
     );
     this.stats.set(card.cardId, result.stat);
@@ -494,12 +491,6 @@ export class TypingSession {
   toggleRomaji(): void {
     if (this._finished || this._disposed) return;
     this._romajiOn = !this._romajiOn;
-    this.notifyChange();
-  }
-
-  setDifficulty(next: Difficulty): void {
-    if (this._finished || this._disposed || this._difficulty === next) return;
-    this._difficulty = next;
     this.notifyChange();
   }
 

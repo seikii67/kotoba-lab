@@ -1,10 +1,4 @@
-import type {
-  Difficulty,
-  SessionConfig,
-  SessionSummaryData,
-  StatRecord,
-  StudyCard,
-} from '../types';
+import type { SessionConfig, SessionSummaryData, StatRecord, StudyCard } from '../types';
 import {
   clearSessionSnapshot,
   saveSnapshotMeta,
@@ -57,7 +51,6 @@ export interface BoardProps {
 
 export interface BoardHandle {
   destroy(options?: { keepSnapshot?: boolean }): void;
-  setDifficulty(difficulty: Difficulty): void;
   setThreshold(threshold: number): void;
   focus(): void;
 }
@@ -153,7 +146,11 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
     syncActiveTileDom(tiles, active);
     syncMeaningsDom(tiles, session.meaningClosed, session.meaningOpen, session.allMeanings);
-    syncTileHistory(tiles, (cardId) => session.statFor(cardId));
+    syncTileHistory(
+      tiles,
+      (cardId) => session.statFor(cardId),
+      (cardId) => session.cardIsMistake(cardId),
+    );
     updateRomajiDom(tiles, active, session.liveDisplay());
     const input = session.inputDisplay();
     renderInputChars(inputBoxEl, inputTextEl, input.chars, input.wrong);
@@ -587,9 +584,6 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       focusExitEl.removeEventListener('click', exitFocusMode);
       endTestEl.removeEventListener('click', finish);
       boardEl.remove();
-    },
-    setDifficulty(next: Difficulty): void {
-      session.setDifficulty(next);
     },
     setThreshold(next: number): void {
       session.setThreshold(next);

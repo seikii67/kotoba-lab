@@ -61,7 +61,6 @@ export interface RecordAttemptInput {
   firstTry: FirstTry;
   elapsedMs: number;
   now: number;
-  missWeight?: number;
 }
 
 export interface RecordAttemptResult {

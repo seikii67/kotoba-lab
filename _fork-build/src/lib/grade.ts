@@ -1,4 +1,4 @@
-import type { Difficulty, FirstTry, StatRecord, StudyCard } from '../types';
+import type { FirstTry, StatRecord, StudyCard } from '../types';
 
 export function localDateKey(timestamp: number): string {
   const date = new Date(timestamp);
@@ -36,13 +36,11 @@ export interface AttemptInput {
   firstTry: FirstTry;
   elapsedMs: number;
   now: number;
-  /** How many misses a wrong attempt adds. Defaults to 1. */
-  missWeight?: number;
 }
 
 /**
  * Fold one attempt result into a card's local history.
- * A miss adds its weight to the cumulative miss count and resets the clean streak;
+ * A miss adds 1 to the cumulative miss count and resets the clean streak;
  * a correct clear builds the streak. Cumulative misses never go down.
  */
 export function applyAttempt(existing: StatRecord | undefined, card: StudyCard, input: AttemptInput): StatRecord {
@@ -75,8 +73,7 @@ export function applyAttempt(existing: StatRecord | undefined, card: StudyCard, 
     next.lastCleanDates = dates;
     next.lastResult = 'pass';
   } else {
-    const weight = Math.max(1, Math.round(input.missWeight ?? 1));
-    next.misses = base.misses + weight;
+    next.misses = base.misses + 1;
     next.currentCleanStreak = 0;
     next.lastCleanDates = [];
     next.lastMissAt = input.now;
@@ -121,13 +118,4 @@ export function weaknessScore(stat: StatRecord, now: number): number {
 /** Cumulative misses at or above the threshold put a card in the Mistake Book. */
 export function isMistake(stat: Pick<StatRecord, 'misses'>, threshold: number): boolean {
   return stat.misses >= Math.max(1, Math.round(threshold));
-}
-
-/**
- * How many misses one wrong key adds:
- * Normal +1, Expert adds the whole current threshold (one wrong key = instant Mistake Book).
- */
-export function missWeightFor(difficulty: Difficulty, threshold: number): number {
-  if (difficulty === 'expert') return Math.max(1, Math.round(threshold));
-  return 1;
 }

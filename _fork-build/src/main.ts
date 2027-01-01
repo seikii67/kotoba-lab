@@ -54,6 +54,14 @@ function updateChrome(): void {
   }
 }
 
+function animateViewEntry(): void {
+  const child = main.firstElementChild;
+  if (!(child instanceof HTMLElement)) return;
+  child.classList.remove('animate-in');
+  void child.offsetWidth;
+  child.classList.add('animate-in');
+}
+
 function renderCurrentView(): void {
   currentHandle = null;
 
@@ -99,6 +107,7 @@ function showView(next: AppView): void {
   window.scrollTo(0, 0);
   updateChrome();
   renderCurrentView();
+  animateViewEntry();
 }
 
 function go(next: MainTab): void {
@@ -120,6 +129,7 @@ function handleSessionFinish(summary: SessionSummaryData, config: SessionConfig)
     appendDailyLog({
       at: Date.now(),
       deckName: config.mistakeBook ? 'Mistake Book' : config.deckName,
+      wordsTyped: summary.wordsTyped,
       total: summary.unique,
       clean: summary.clean,
       misses: summary.misses,
@@ -162,6 +172,7 @@ function init(): void {
   view = 'type';
   updateChrome();
   renderCurrentView();
+  animateViewEntry();
 }
 
 if (document.readyState === 'loading') {

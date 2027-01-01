@@ -72,13 +72,6 @@ function percent(value: number, min: number, max: number): string {
   return `${Math.round(ratio * 10) / 10}%`;
 }
 
-function thresholdWeightText(difficulty: SavedPrefs['difficulty'], threshold: number): string {
-  if (difficulty === 'expert') {
-    return `${threshold} miss${threshold === 1 ? '' : 'es'} per wrong key (Expert — one wrong key adds the whole threshold)`;
-  }
-  return '1 miss per wrong key (Normal)';
-}
-
 export function mountConfig(root: HTMLElement): ViewHandle {
   let destroyed = false;
   let ignoreNotify = false;
@@ -113,7 +106,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
 
     const threshold = prefs.mistakeThreshold;
     const thresholdText = `${threshold} miss${threshold === 1 ? '' : 'es'}`;
-    const weightText = thresholdWeightText(prefs.difficulty, threshold);
     const rows = appearance.rowCount;
     const rowsText = String(rows);
 
@@ -157,7 +149,7 @@ export function mountConfig(root: HTMLElement): ViewHandle {
                       <input id="mistake-threshold" type="range" class="kl-slider kl-config-slider" data-slider="threshold" min="${MISTAKE_THRESHOLD_LIMITS.min}" max="${MISTAKE_THRESHOLD_LIMITS.max}" step="${MISTAKE_THRESHOLD_LIMITS.step}" value="${threshold}" style="--pct: ${percent(threshold, MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max)}" aria-valuetext="${esc(thresholdText)}" />
                       <output for="mistake-threshold" class="kl-slider-value kl-tabular" data-slider-output="threshold" aria-live="polite">${esc(thresholdText)}</output>
                     </div>
-                    <p class="kl-hint">Cumulative misses needed to put a word in the Mistake Book (1–10). Misses come from wrong keys: <span data-threshold-weight>${esc(weightText)}</span>. Misses never reset.</p>
+                    <p class="kl-hint">Cumulative misses needed to put a word in the Mistake Book (1–10). Each wrong key adds 1 miss. Misses never reset.</p>
                   </div>
                 </div>
 
@@ -345,8 +337,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       prefs = updatePrefs({ mistakeThreshold: next });
       const label = `${next} miss${next === 1 ? '' : 'es'}`;
       updateSliderUI(slider, label, next, MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max, label);
-      const weight = root.querySelector<HTMLElement>('[data-threshold-weight]');
-      if (weight) weight.textContent = thresholdWeightText(prefs.difficulty, next);
     } else if (kind === 'rows') {
       const next = clamp(Math.round(value), ROW_LIMITS.min, ROW_LIMITS.max);
       ignoreNotify = true;

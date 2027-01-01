@@ -1,4 +1,4 @@
-import type { CardKind, CardSource, Difficulty, OrderMode } from '../types';
+import type { CardKind, CardSource, OrderMode } from '../types';
 import {
   COUNT_CHOICES,
   MISTAKE_THRESHOLD_LIMITS,
@@ -46,7 +46,6 @@ interface FlatOption {
 const GROUP_ORDER = [
   'Pages',
   'Theme',
-  'Difficulty',
   'Card type',
   'Pool',
   'Order',
@@ -58,18 +57,6 @@ const GROUP_ORDER = [
   'Reset',
   'Profile',
 ];
-
-const DIFFICULTY_OPTIONS: { value: Difficulty; label: string }[] = [
-  { value: 'normal', label: 'Normal' },
-  { value: 'expert', label: 'Expert' },
-];
-
-function difficultyHint(value: Difficulty, threshold: number): string {
-  if (value === 'expert') {
-    return `Expert — one wrong key adds ${threshold} miss${threshold === 1 ? '' : 'es'} (whole threshold)`;
-  }
-  return 'Normal — one wrong key adds 1 miss';
-}
 
 function flatOptions(groups: OptionGroup[]): FlatOption[] {
   return groups.flatMap((group) => group.options.map((option) => ({ ...option, group: group.label })));
@@ -155,19 +142,6 @@ export function initPalette(options: PaletteOptions): void {
       active: appearance.theme === option.value,
       run: () => {
         updateAppearance({ theme: option.value });
-        refresh();
-      },
-    }));
-
-    const difficulties: Command[] = DIFFICULTY_OPTIONS.map((option) => ({
-      id: `difficulty-${option.value}`,
-      group: 'Difficulty',
-      label: option.label,
-      hint: difficultyHint(option.value, prefs.mistakeThreshold),
-      keywords: 'typing strictness mode',
-      active: prefs.difficulty === option.value,
-      run: () => {
-        updatePrefs({ difficulty: option.value });
         refresh();
       },
     }));
@@ -426,7 +400,6 @@ export function initPalette(options: PaletteOptions): void {
     return [
       ...pages,
       ...themes,
-      ...difficulties,
       ...cardTypeCommands,
       ...poolCommands,
       ...orderCommands,

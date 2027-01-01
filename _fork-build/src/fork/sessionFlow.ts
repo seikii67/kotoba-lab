@@ -40,11 +40,10 @@ export function currentPoolKey(scope: SessionScope): string {
   });
 }
 
-/** Current difficulty, mistake threshold and field mappings always win over saved ones. */
+/** Current mistake threshold and field mappings always win over saved ones. */
 export function latestSessionConfig(base: SessionConfig, prefs: SavedPrefs): SessionConfig {
   return {
     ...base,
-    difficulty: prefs.difficulty,
     mistakeThreshold: prefs.mistakeThreshold,
     mappings: loadSavedMappings(),
   };
@@ -57,7 +56,6 @@ export function buildAnkiConfig(prefs: SavedPrefs): SessionConfig {
     source: prefs.source,
     order: prefs.order,
     count: prefs.count,
-    difficulty: prefs.difficulty,
     cardType: prefs.cardType,
     mistakeThreshold: prefs.mistakeThreshold,
     mappings: loadSavedMappings(),
@@ -73,7 +71,6 @@ export function buildMistakeConfig(prefs: SavedPrefs, usable: StatRecord[]): Ses
     source: prefs.source,
     order: prefs.order,
     count: usable.length,
-    difficulty: prefs.difficulty,
     cardType: statKind(usable[0]),
     mistakeThreshold: prefs.mistakeThreshold,
     mistakeBook: true,

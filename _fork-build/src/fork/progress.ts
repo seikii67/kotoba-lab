@@ -1,5 +1,5 @@
 import { readStats, summarizeDesk } from '../lib/history';
-import { loadDailyLog, getActiveProfile } from '../lib/storage';
+import { loadDailyLog } from '../lib/storage';
 import type { SessionLogEntry } from '../types';
 import { esc, icon, type AppContext, type ViewHandle } from './helpers';
 
@@ -10,6 +10,7 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 interface DayStats {
+  words: number;
   total: number;
   clean: number;
   sessions: number;
@@ -52,11 +53,11 @@ function formatSessionTime(at: number): string {
   return `${MONTH_NAMES[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()} · ${time}`;
 }
 
-function heatLevel(total: number): number {
-  if (total <= 0) return 0;
-  if (total < 10) return 1;
-  if (total < 25) return 2;
-  if (total < 50) return 3;
+function heatLevel(words: number): number {
+  if (words <= 0) return 0;
+  if (words < 10) return 1;
+  if (words < 25) return 2;
+  if (words < 50) return 3;
   return 4;
 }
 
@@ -64,33 +65,36 @@ function tipText(date: Date, stats: DayStats | undefined): string {
   const dateLabel = formatLongDate(date);
   if (!stats || stats.sessions === 0) return `No sessions · ${dateLabel}`;
   const sessionsLabel = `${stats.sessions} session${stats.sessions === 1 ? '' : 's'}`;
-  return `${formatCount(stats.total)} card${stats.total === 1 ? '' : 's'} typed · ${sessionsLabel} · ${formatCount(stats.clean)} first try · ${dateLabel}`;
+  return `${formatCount(stats.words)} word${stats.words === 1 ? '' : 's'} typed · ${sessionsLabel} · ${formatCount(stats.clean)} first try · ${dateLabel}`;
 }
 
 export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
   let destroyed = false;
   const rows: SessionLogEntry[] = loadDailyLog();
-  const profile = getActiveProfile();
   let desk = { total: 0, weak: 0, steady: 0 };
   try {
-    desk = summarizeDesk(readStats(profile.id));
+    desk = summarizeDesk(readStats());
   } catch {
     // Keep the zeroed rollup if local history cannot be read.
   }
 
   const dayStats = new Map<string, DayStats>();
+  let totalWords = 0;
   let totalCards = 0;
   let cleanCards = 0;
   let weightedCleanMs = 0;
 
   for (const entry of rows) {
+    const words = Math.max(0, entry.wordsTyped);
     const total = Math.max(0, entry.total);
     const clean = Math.min(total, Math.max(0, entry.clean));
+    totalWords += words;
     totalCards += total;
     cleanCards += clean;
     weightedCleanMs += entry.avgCleanMs * clean;
     const key = dayKey(new Date(entry.at));
-    const day = dayStats.get(key) ?? { total: 0, clean: 0, sessions: 0 };
+    const day = dayStats.get(key) ?? { words: 0, total: 0, clean: 0, sessions: 0 };
+    day.words += words;
     day.total += total;
     day.clean += clean;
     day.sessions += 1;
@@ -167,11 +171,11 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
         continue;
       }
       const stats = dayStats.get(dayKey(date));
-      const level = heatLevel(stats?.total ?? 0);
+      const level = heatLevel(stats?.words ?? 0);
       if (level > 0) activeHeatDays += 1;
       const tip = tipText(date, stats);
       const levelText = stats
-        ? `${formatCount(stats.total)} card${stats.total === 1 ? '' : 's'} typed, ${stats.sessions} session${stats.sessions === 1 ? '' : 's'}`
+        ? `${formatCount(stats.words)} word${stats.words === 1 ? '' : 's'} typed, ${stats.sessions} session${stats.sessions === 1 ? '' : 's'}`
         : 'No sessions';
       cellsHTML += `<span class="kl-heat-cell lvl-${level}" role="img" data-heat-cell data-tip="${esc(tip)}" aria-label="${esc(`${formatLongDate(date)}: ${levelText}`)}"></span>`;
     }
@@ -181,7 +185,7 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
     { label: 'Tracked', value: formatCount(desk.total), note: 'Cards with saved history' },
     { label: 'Need work', value: formatCount(desk.weak), note: 'Missed, not steady yet' },
     { label: 'Steady', value: formatCount(desk.steady), note: 'Three clean clears over 2 days' },
-    { label: 'Cards typed', value: sessionsValue(totalCards), note: 'Last 12 months' },
+    { label: 'Words typed', value: typedValue(totalWords), note: 'Last 12 months' },
     { label: 'First-try', value: firstTryPct === null ? '—' : `${firstTryPct}%`, note: `${formatCount(cleanCards)} clean of ${formatCount(totalCards)}` },
     { label: 'Sessions', value: formatCount(rows.length), note: `${activeDays} active day${activeDays === 1 ? '' : 's'}` },
     { label: 'Active days', value: formatCount(activeDays), note: 'In the last 53 weeks' },
@@ -221,7 +225,6 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
       <header class="kl-view-header kl-progress-header">
         <p class="kl-view-eyebrow">Progress</p>
         <h1 class="kl-view-title">Your progress</h1>
-        <p class="kl-view-lead">Typing history for ${esc(profile.name)}, saved in this browser and kept separate for each profile.</p>
       </header>
 
       <div class="kl-progress-stats">
@@ -240,7 +243,7 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
         <div class="kl-progress-panel-head">
           <div>
             <h2 class="kl-progress-panel-title">Activity</h2>
-            <p class="kl-hint">${activeHeatDays} active day${activeHeatDays === 1 ? '' : 's'} in the last 53 weeks · ${formatCount(totalCards)} cards typed.</p>
+            <p class="kl-hint">${activeHeatDays} active day${activeHeatDays === 1 ? '' : 's'} in the last 53 weeks · ${formatCount(totalWords)} words typed.</p>
           </div>
         </div>
         <div class="kl-heat">
@@ -258,7 +261,7 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
               <div class="kl-heat-months" aria-hidden="true">
                 ${monthLabels.map((label) => `<span style="grid-column: ${label.col + 1}">${esc(label.text)}</span>`).join('')}
               </div>
-              <div class="kl-heat-grid" role="group" aria-label="Typing activity over the last 53 weeks: ${activeDays} active days and ${formatCount(totalCards)} cards typed.">
+              <div class="kl-heat-grid" role="group" aria-label="Typing activity over the last 53 weeks: ${activeDays} active days and ${formatCount(totalWords)} words typed.">
                 ${cellsHTML}
               </div>
             </div>
@@ -358,6 +361,6 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
   };
 }
 
-function sessionsValue(totalCards: number): string {
-  return totalCards > 0 ? formatCount(totalCards) : '0';
+function typedValue(totalWords: number): string {
+  return totalWords > 0 ? formatCount(totalWords) : '0';
 }

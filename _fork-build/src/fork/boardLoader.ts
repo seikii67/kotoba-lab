@@ -298,7 +298,7 @@ async function loadMistakeBoard(
       {
         tone: 'empty',
         title: 'No Mistake Book words yet',
-        body: `Words join the Mistake Book once their cumulative misses reach ${threshold}. A wrong key adds 1 miss on Normal and ${threshold} on Expert.`,
+        body: `Words join the Mistake Book once their cumulative misses reach ${threshold}. Each wrong key adds 1 miss.`,
         actions: [
           { action: 'mode', value: 'anki', label: 'Back to deck pool', primary: true },
           { action: 'open-config', label: 'Open Config' },

@@ -2,7 +2,6 @@ import type {
   Backend,
   CardKind,
   CardSource,
-  Difficulty,
   FieldMapping,
   MappingsMap,
   OrderMode,
@@ -33,8 +32,6 @@ export interface SavedPrefs {
   /** 0 = Max (every card in the selected pool). */
   count: number;
   cardType: CardKind;
-  /** Typing strictness: sets how many misses one wrong key adds. */
-  difficulty: Difficulty;
   /** Cumulative misses needed for a word to join the Mistake Book. */
   mistakeThreshold: number;
 }
@@ -42,7 +39,6 @@ export interface SavedPrefs {
 const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
 const ORDERS: OrderMode[] = ['weak-first', 'shuffle', 'deck-order'];
 const CARD_TYPES: CardKind[] = ['word', 'sentence'];
-const DIFFICULTIES: Difficulty[] = ['normal', 'expert'];
 
 function storageAvailable(): boolean {
   return typeof localStorage !== 'undefined';
@@ -136,9 +132,7 @@ export function loadPrefs(): Partial<SavedPrefs> {
     prefs.count = parsed.count;
   }
   if (CARD_TYPES.includes(parsed.cardType as CardKind)) prefs.cardType = parsed.cardType as CardKind;
-  if (DIFFICULTIES.includes(parsed.difficulty as Difficulty)) prefs.difficulty = parsed.difficulty as Difficulty;
-  else if (parsed.difficulty === 'master') prefs.difficulty = 'expert';
-  // Legacy keys (mode, retryDelayMin) are ignored on purpose.
+  // Legacy keys (mode, retryDelayMin, difficulty) are ignored on purpose.
   prefs.mistakeThreshold = normalizeThreshold(parsed.mistakeThreshold);
   return prefs;
 }
@@ -151,7 +145,6 @@ export function savePrefs(prefs: SavedPrefs): void {
     order: prefs.order,
     count: normalizeCount(prefs.count),
     cardType: prefs.cardType,
-    difficulty: prefs.difficulty === 'expert' ? 'expert' : 'normal',
     mistakeThreshold: normalizeThreshold(prefs.mistakeThreshold),
   };
   writeJson(PREFS_KEY, clean);
@@ -164,7 +157,6 @@ const DEFAULT_PREFS: SavedPrefs = {
   order: 'weak-first',
   count: 10,
   cardType: 'word',
-  difficulty: 'normal',
   mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default,
 };
 
@@ -178,7 +170,6 @@ export function loadFullPrefs(): SavedPrefs {
     order: saved.order ?? DEFAULT_PREFS.order,
     count: saved.count ?? DEFAULT_PREFS.count,
     cardType: saved.cardType ?? DEFAULT_PREFS.cardType,
-    difficulty: saved.difficulty ?? DEFAULT_PREFS.difficulty,
     mistakeThreshold: saved.mistakeThreshold ?? DEFAULT_PREFS.mistakeThreshold,
   };
 }
@@ -451,10 +442,13 @@ export function loadDailyLog(): SessionLogEntry[] {
     if (!item || typeof item !== 'object') continue;
     const row = item as Record<string, unknown>;
     if (typeof row.at !== 'number') continue;
+    const total = Math.max(0, Number(row.total) || 0);
+    const wordsTyped = Number(row.wordsTyped);
     rows.push({
       at: row.at,
       deckName: typeof row.deckName === 'string' ? row.deckName : '',
-      total: Number(row.total) || 0,
+      wordsTyped: Number.isFinite(wordsTyped) ? Math.max(0, wordsTyped) : total,
+      total,
       clean: Number(row.clean) || 0,
       misses: Number(row.misses) || 0,
       typos: Number(row.typos) || 0,
