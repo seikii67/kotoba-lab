@@ -245,12 +245,21 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
     return true;
   }
 
-  async function loadConnection(): Promise<void> {
+  async function loadConnection(options: { clearCache?: boolean } = {}): Promise<void> {
     if (destroyed) return;
     const seq = ++connectionSeq;
     ++poolSeq;
     poolLoading = false;
     sampleLoading = false;
+
+    if (options.clearCache) {
+      try {
+        await getDeckSource(backend).clearCache?.();
+      } catch (cause) {
+        console.warn('Could not clear the card cache', cause);
+      }
+      if (destroyed || seq !== connectionSeq) return;
+    }
 
     if (backend === 'mock') {
       connection = 'online';
@@ -263,7 +272,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
     }
 
     const src = getDeckSource('anki');
-    src.clearCache?.();
     try {
       const list = await src.listDecks();
       if (destroyed || seq !== connectionSeq) return;
@@ -739,8 +747,10 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
             changeCardType((element.dataset.value as CardKind) || 'word');
             break;
           case 'retry':
-          case 'reload':
             void loadConnection();
+            break;
+          case 'reload':
+            void loadConnection({ clearCache: true });
             break;
           case 'try-demo':
             changeBackend('mock');

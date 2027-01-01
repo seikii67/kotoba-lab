@@ -112,7 +112,7 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
       <div class="kl-mistakes-heading">
         <h1 class="kl-view-title">Mistake book</h1>
         <p class="kl-mistakes-lead">Words join the Book once their cumulative misses reach <strong class="kl-strong">${threshold}</strong>. Nothing here writes to Anki — review book words in the live typing board instead.</p>
-        <p class="kl-mistakes-legend">Wrong keys add misses: Normal +1 · Expert +2 · Master +${threshold} (instant). Misses are cumulative, so the Book keeps what needs work. Change the threshold in Config — currently ${missLabel(threshold)}.</p>
+        <p class="kl-mistakes-legend">Wrong keys add misses: Normal +1 · Expert +${threshold}. Misses are cumulative, so the Book keeps what needs work. Change the threshold in Config — currently ${missLabel(threshold)}.</p>
       </div>
       <div class="kl-mistakes-summary">
         <span>${stats.length} tracked</span>

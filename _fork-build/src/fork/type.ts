@@ -45,7 +45,6 @@ const MISTAKE_ORDERS: { value: OrderMode; label: string }[] = [
 const DIFFICULTIES: { value: Difficulty; label: string }[] = [
   { value: 'normal', label: 'Normal' },
   { value: 'expert', label: 'Expert' },
-  { value: 'master', label: 'Master' },
 ];
 
 const CARD_TYPES: { value: CardKind; label: string }[] = [
@@ -61,7 +60,9 @@ const MISTAKE_KINDS: { value: MistakeKind; label: string }[] = [
   { value: 'sentence', label: 'Sentence' },
 ];
 
-const DIFFICULTY_HINT = 'Normal 1 miss · Expert 2 · Master threshold = instant Mistake Book';
+function difficultyHint(threshold: number): string {
+  return `Normal +1 miss · Expert +${threshold} (whole threshold)`;
+}
 
 type PoolMode = 'anki' | 'mistakes';
 
@@ -258,7 +259,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         DIFFICULTIES.map((level) =>
           chip('difficulty', level.value, level.label, prefs.difficulty === level.value),
         ).join(''),
-        `<span class="tt-chip-hint">${esc(DIFFICULTY_HINT)}</span>`,
+        `<span class="tt-chip-hint">${esc(difficultyHint(prefs.mistakeThreshold))}</span>`,
       ),
     );
     return parts.join('');
@@ -272,7 +273,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     }
     const threshold = prefs.mistakeThreshold;
     bookNoteEl.hidden = false;
-    bookNoteEl.innerHTML = `<span class="tt-book-note-text">Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? '' : 'es'}. Each wrong key adds 1 miss on Normal, 2 on Expert, and ${threshold} on Master.</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
+    bookNoteEl.innerHTML = `<span class="tt-book-note-text">Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? '' : 'es'}. Each wrong key adds 1 miss on Normal and ${threshold} on Expert.</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
   }
 
   function syncShell(): void {
@@ -356,7 +357,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       countsKey = key;
     }
     const source = getDeckSource(backend);
-    source.clearCache?.();
     try {
       const results = await Promise.all(SOURCES.map((entry) => source.listCards(deck, entry.value)));
       if (destroyed || seq !== countsSeq) return;
@@ -572,7 +572,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         alert: {
           tone: 'empty',
           title: 'No Mistake Book words yet',
-          body: `Words join the Mistake Book once their cumulative misses reach ${threshold}. A wrong key adds 1 miss on Normal, 2 on Expert, and ${threshold} (instant) on Master.`,
+          body: `Words join the Mistake Book once their cumulative misses reach ${threshold}. A wrong key adds 1 miss on Normal and ${threshold} on Expert.`,
           actions: [
             { action: 'mode', value: 'anki', label: 'Back to deck pool', primary: true },
             { action: 'open-config', label: 'Open Config' },
@@ -696,6 +696,30 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     mountStage(cards, config, allStats);
   }
 
+  async function reloadAll(): Promise<void> {
+    if (destroyed) return;
+    controller?.abort();
+    controller = null;
+    loadSeq += 1;
+    countsSeq += 1;
+    destroyBoard();
+    counts = null;
+    countsKey = '';
+    offlineError = null;
+    stageState = { kind: 'loading', message: 'Reloading cards…' };
+    statusText = 'Reloading cards…';
+    syncShell();
+    renderStage();
+    try {
+      await getDeckSource(prefs.backend).clearCache?.();
+    } catch (cause) {
+      console.warn('Could not clear the card cache', cause);
+    }
+    if (destroyed) return;
+    if (poolMode === 'anki') void loadCounts();
+    await loadBoard();
+  }
+
   async function loadBoard(): Promise<void> {
     if (destroyed) return;
     controller?.abort();
@@ -762,7 +786,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         break;
       }
       case 'difficulty': {
-        if (value !== 'normal' && value !== 'expert' && value !== 'master') return;
+        if (value !== 'normal' && value !== 'expert') return;
         if (prefs.difficulty === value) return;
         updatePrefs({ difficulty: value });
         break;
@@ -782,12 +806,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         break;
       }
       case 'reload': {
-        getDeckSource(prefs.backend).clearCache?.();
-        counts = null;
-        countsKey = '';
-        offlineError = null;
-        if (poolMode === 'anki') void loadCounts();
-        void loadBoard();
+        void reloadAll();
         break;
       }
       case 'retry': {

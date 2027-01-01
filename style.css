@@ -8215,6 +8215,136 @@ body.typing-focus .top-navbar {
     display: none;
 }
 
+/* ---------- profile: Google sign-in scaffold ---------- */
+
+.kl-profile-google {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--line);
+}
+
+.kl-profile-google-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.kl-profile-google-title {
+    margin: 0 0 2px;
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 0.86rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text);
+}
+
+.kl-profile-google-head .kl-hint {
+    margin: 0;
+}
+
+.kl-profile-google-setup {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.65rem 0.7rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+
+.kl-profile-google-setup[hidden] {
+    display: none;
+}
+
+.kl-profile-google-setup .kl-label {
+    margin-bottom: 0;
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.kl-profile-google-setup .kl-profile-form-row {
+    flex-wrap: wrap;
+}
+
+.kl-profile-google-setup .kl-profile-form-row .kl-input {
+    flex: 1 1 170px;
+}
+
+.kl-profile-google-setup .kl-hint {
+    margin: 0;
+    font-size: 0.72rem;
+    line-height: 1.5;
+}
+
+.kl-profile-google-setup code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: 0.7rem;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.kl-profile-google-slot {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    max-width: 100%;
+}
+
+.kl-profile-google-loading {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+.kl-google-button {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: 40px;
+    overflow: hidden;
+}
+
+.kl-profile-google-status {
+    margin: 0;
+    font-size: 0.76rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.kl-profile-google-status:empty {
+    display: none;
+}
+
+.kl-profile-google-status.is-error {
+    color: var(--bad);
+    font-weight: 600;
+}
+
+.kl-profile-google-status.is-ok {
+    color: var(--good);
+}
+
+.kl-profile-avatar-photo {
+    padding: 0;
+    overflow: hidden;
+    background: var(--surface-2);
+}
+
+.kl-profile-avatar-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
 /* ---------- Ctrl+K command palette ---------- */
 
 body.palette-open {
@@ -9372,6 +9502,13 @@ body.palette-open {
 }
 
 .tt-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    width: 100%;
+}
+
+.tt-row {
     display: grid;
     grid-template-columns: repeat(var(--tt-cols, 6), minmax(0, 1fr));
     gap: 7px;
@@ -9395,9 +9532,9 @@ body.palette-open {
     opacity: 0.36;
     cursor: pointer;
     transition:
-        opacity 140ms ease,
-        background-color 140ms ease,
-        border-color 140ms ease;
+        opacity 180ms ease,
+        background-color 180ms ease,
+        border-color 180ms ease;
 }
 
 .tt-tile-mark {
@@ -9461,7 +9598,7 @@ body.palette-open {
 .tt-meaning {
     display: none;
     max-width: 34ch;
-    font-size: 0.74rem;
+    font-size: var(--meaning-font-size, 0.74rem);
     line-height: 1.45;
     color: var(--muted);
     overflow-wrap: anywhere;
@@ -9504,8 +9641,9 @@ body.palette-open {
 
 .tt-tile.tt-wrong {
     border-color: var(--bad);
-    background: color-mix(in srgb, var(--bad) 15%, var(--surface));
-    animation: tt-shake 140ms ease;
+    background: color-mix(in srgb, var(--bad) 16%, var(--surface));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 38%, transparent);
+    animation: tt-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
 .tt-tile.tt-wrong .tt-word {
@@ -9514,6 +9652,18 @@ body.palette-open {
 
 .tt-tile.tt-wrong .tt-romaji .ch.cur {
     color: var(--bad);
+}
+
+.tt-tile.is-correct {
+    opacity: 0.14;
+    border-color: color-mix(in srgb, var(--good) 26%, transparent);
+    background: color-mix(in srgb, var(--good) 6%, transparent);
+    pointer-events: none;
+    cursor: default;
+}
+
+.tt-tile.is-correct .tt-tile-mark {
+    opacity: 1;
 }
 
 .tt-tile.is-sentence {
@@ -9547,13 +9697,25 @@ body.palette-open {
 @keyframes tt-shake {
     0%,
     100% {
-        transform: translateX(0);
+        transform: translateX(0) rotate(0deg);
     }
-    25% {
-        transform: translateX(-4px);
+    12% {
+        transform: translateX(-8px) rotate(-0.6deg);
     }
-    75% {
-        transform: translateX(4px);
+    26% {
+        transform: translateX(7px) rotate(0.5deg);
+    }
+    40% {
+        transform: translateX(-6px) rotate(-0.4deg);
+    }
+    55% {
+        transform: translateX(5px) rotate(0.25deg);
+    }
+    70% {
+        transform: translateX(-3px);
+    }
+    84% {
+        transform: translateX(2px);
     }
 }
 
@@ -9762,6 +9924,72 @@ body.palette-open {
     transform: translate(-50%, 0);
 }
 
+/* ---------- focus mode: hide chrome while typing, keep its space ---------- */
+
+.top-navbar,
+.app-footer,
+.tt-head,
+.tt-chips,
+.tt-book-note,
+.tt-hint-row,
+.tt-footer {
+    transition: opacity 180ms ease, visibility 180ms ease;
+}
+
+body.tt-focus-mode .top-navbar,
+body.tt-focus-mode .app-footer,
+body.tt-focus-mode .tt-head,
+body.tt-focus-mode .tt-chips,
+body.tt-focus-mode .tt-book-note,
+body.tt-focus-mode .tt-hint-row,
+body.tt-focus-mode .tt-footer {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.tt-focus-exit {
+    position: fixed;
+    right: 14px;
+    bottom: 14px;
+    z-index: 55;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    color: var(--muted);
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+        opacity 180ms ease,
+        visibility 180ms ease,
+        color 120ms ease,
+        border-color 120ms ease;
+}
+
+body.tt-focus-mode .tt-focus-exit {
+    opacity: 0.66;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+body.tt-focus-mode .tt-focus-exit:hover,
+body.tt-focus-mode .tt-focus-exit:focus-visible {
+    opacity: 1;
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--accent-main) 50%, var(--line));
+}
+
 /* ---------- hover / focus (mouse only for hover) ---------- */
 
 @media (hover: hover) {
@@ -9797,6 +10025,12 @@ body.palette-open {
 
     .tt-tile.tt-active:hover {
         opacity: 1;
+    }
+
+    .tt-tile.is-correct:hover,
+    .tt-tile.is-correct.is-cleared:hover,
+    .tt-tile.is-correct.is-meaning:hover {
+        opacity: 0.14;
     }
 }
 
@@ -9963,7 +10197,8 @@ body.palette-open {
         font-size: 0.72rem;
     }
 
-    .tt-grid {
+    .tt-grid,
+    .tt-row {
         gap: 5px;
     }
 
@@ -9971,6 +10206,10 @@ body.palette-open {
         min-height: 82px;
         padding: 13px 4px 10px;
         border-radius: 10px;
+    }
+
+    .tt-meaning {
+        font-size: min(var(--meaning-font-size, 0.74rem), 0.86rem);
     }
 
     .tt-word {
@@ -10052,6 +10291,17 @@ body.palette-open {
     }
 
     .tt-toast {
+        transition: none;
+    }
+
+    .top-navbar,
+    .app-footer,
+    .tt-head,
+    .tt-chips,
+    .tt-book-note,
+    .tt-hint-row,
+    .tt-footer,
+    .tt-focus-exit {
         transition: none;
     }
 }

@@ -125,10 +125,9 @@ export function isMistake(stat: Pick<StatRecord, 'misses'>, threshold: number): 
 
 /**
  * How many misses one wrong key adds:
- * Normal 1, Expert 2, Master the whole threshold (one wrong key = instant Mistake Book).
+ * Normal +1, Expert adds the whole current threshold (one wrong key = instant Mistake Book).
  */
 export function missWeightFor(difficulty: Difficulty, threshold: number): number {
-  if (difficulty === 'expert') return 2;
-  if (difficulty === 'master') return Math.max(1, Math.round(threshold));
+  if (difficulty === 'expert') return Math.max(1, Math.round(threshold));
   return 1;
 }

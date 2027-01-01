@@ -8,6 +8,12 @@ import {
 } from './mapping';
 import { enrichSentenceCard } from './sentence';
 import { isSteady, isWeak, weaknessScore } from './grade';
+import {
+  cardCacheEpoch,
+  readCachedSelection,
+  selectionCacheKey,
+  writeCachedSelection,
+} from './cardCache';
 
 /** The fork has no Jisho proxy; cards without a meaning stay with an empty meaning. */
 function fillMissingMeanings(cards: StudyCard[]): StudyCard[] {
@@ -138,7 +144,7 @@ export async function buildSessionCards(
   options: BuildSessionOptions = {},
 ): Promise<StudyCard[]> {
   const { onProgress, signal } = options;
-  source.clearCache?.();
+  const startEpoch = cardCacheEpoch();
   const resolvedMappings = new Map<string, FieldMapping>();
   throwIfAborted(signal);
 
@@ -178,7 +184,29 @@ export async function buildSessionCards(
     return [];
   }
 
-  const candidates = orderCandidates(pool, config.order, stats, now, rng);
+  const selectKey = selectionCacheKey({
+    backend: config.backend,
+    deckName: config.deckName,
+    source: config.source,
+    cardType: config.cardType,
+    count: config.count,
+    order: config.order,
+  });
+  const cachedSelection = await readCachedSelection(selectKey);
+  throwIfAborted(signal);
+  const poolIds = new Set(pool);
+  const firstIds: number[] = [];
+  const firstSeen = new Set<number>();
+  if (cachedSelection) {
+    for (const value of cachedSelection) {
+      const id = Number(value);
+      if (!poolIds.has(id) || firstSeen.has(id)) continue;
+      firstSeen.add(id);
+      firstIds.push(id);
+    }
+  }
+  const remainingPool = pool.filter((id) => !firstSeen.has(id));
+  const candidates = [...firstIds, ...orderCandidates(remainingPool, config.order, stats, now, rng)];
   const total = candidates.length;
   const isMax = config.count <= 0;
   const maxExamined = isMax ? total : Math.min(total, Math.max(config.count * 8, 80));
@@ -191,9 +219,15 @@ export async function buildSessionCards(
   while (isMax ? cursor < maxExamined : cards.length < config.count && cursor < maxExamined) {
     throwIfAborted(signal);
     const remaining = isMax ? maxExamined - cursor : config.count - cards.length;
+    // The cached selection already sits at the front of `candidates`. Ask for just the
+    // cards still needed first, so a reload reuses cached cards without prefetching
+    // uncached candidates from Anki.
+    const reuseFirst = !isMax && cursor === 0 && firstIds.length > 0;
     const batchSize = isMax
       ? Math.min(240, maxExamined - cursor)
-      : Math.min(60, maxExamined - cursor, Math.max(12, remaining * 3));
+      : reuseFirst
+        ? Math.min(60, maxExamined - cursor, remaining)
+        : Math.min(60, maxExamined - cursor, Math.max(12, remaining * 3));
     const ids = candidates.slice(cursor, cursor + batchSize);
     cursor += ids.length;
 
@@ -211,5 +245,9 @@ export async function buildSessionCards(
     onProgress?.(cards.length, cursor, total);
   }
 
+  throwIfAborted(signal);
+  if (cardCacheEpoch() === startEpoch) {
+    await writeCachedSelection(selectKey, cards.map((card) => card.cardId), startEpoch);
+  }
   return fillMissingMeanings(cards);
 }

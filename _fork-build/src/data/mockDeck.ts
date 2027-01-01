@@ -1,4 +1,5 @@
 import type { AnkiCardInfo, CardSource, DeckSource, FieldValue } from '../types';
+import { clearCardCache } from '../lib/cardCache';
 
 export const MOCK_DECK_NAME = 'Demo Deck · JLPT N3 Starter';
 
@@ -265,6 +266,9 @@ export const mockDeckSource: DeckSource = {
   async getMediaUrl(filename) {
     // Demo deck: no real media files. Return null so TypingView falls back to Web Speech.
     return null;
+  },
+  async clearCache() {
+    await clearCardCache();
   },
 };
 

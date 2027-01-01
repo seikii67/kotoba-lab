@@ -12,6 +12,9 @@ import type {
 const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
 const PREFS_KEY = 'kotoba-lab.prefs.v1';
 const PROFILES_KEY = 'kotoba-lab.profiles.v1';
+const GOOGLE_CLIENT_KEY = 'kotoba-lab.googleClientId.v1';
+const GOOGLE_SUB_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const GOOGLE_CLIENT_ID_RE = /^[A-Za-z0-9._-]{8,256}$/;
 
 /** Cumulative misses before a word enters the Mistake Book. */
 export const MISTAKE_THRESHOLD_LIMITS = { min: 1, max: 10, step: 1, default: 3 } as const;
@@ -39,7 +42,7 @@ export interface SavedPrefs {
 const SOURCES: CardSource[] = ['whole', 'due-today', 'due-tomorrow'];
 const ORDERS: OrderMode[] = ['weak-first', 'shuffle', 'deck-order'];
 const CARD_TYPES: CardKind[] = ['word', 'sentence'];
-const DIFFICULTIES: Difficulty[] = ['normal', 'expert', 'master'];
+const DIFFICULTIES: Difficulty[] = ['normal', 'expert'];
 
 function storageAvailable(): boolean {
   return typeof localStorage !== 'undefined';
@@ -131,13 +134,24 @@ export function loadPrefs(): Partial<SavedPrefs> {
   }
   if (CARD_TYPES.includes(parsed.cardType as CardKind)) prefs.cardType = parsed.cardType as CardKind;
   if (DIFFICULTIES.includes(parsed.difficulty as Difficulty)) prefs.difficulty = parsed.difficulty as Difficulty;
+  else if (parsed.difficulty === 'master') prefs.difficulty = 'expert';
   // Legacy keys (mode, retryDelayMin) are ignored on purpose.
   prefs.mistakeThreshold = normalizeThreshold(parsed.mistakeThreshold);
   return prefs;
 }
 
 export function savePrefs(prefs: SavedPrefs): void {
-  writeJson(PREFS_KEY, prefs);
+  const clean: SavedPrefs = {
+    backend: prefs.backend,
+    deckName: prefs.deckName,
+    source: prefs.source,
+    order: prefs.order,
+    count: normalizeCount(prefs.count),
+    cardType: prefs.cardType,
+    difficulty: prefs.difficulty === 'expert' ? 'expert' : 'normal',
+    mistakeThreshold: normalizeThreshold(prefs.mistakeThreshold),
+  };
+  writeJson(PREFS_KEY, clean);
 }
 
 const DEFAULT_PREFS: SavedPrefs = {
@@ -206,6 +220,73 @@ export interface Profile {
   id: string;
   name: string;
   createdAt: number;
+  /** Set for profiles created with Google sign-in; progress stays local to this browser. */
+  googleSub?: string;
+  email?: string;
+  picture?: string;
+}
+
+export interface GoogleIdentity {
+  sub: string;
+  name?: string;
+  email?: string;
+  picture?: string;
+}
+
+function sanitizeGoogleClientId(raw: unknown): string {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  return GOOGLE_CLIENT_ID_RE.test(value) ? value : '';
+}
+
+/** Google OAuth Client ID from local settings, falling back to the page meta tag. */
+export function loadGoogleClientId(): string {
+  if (storageAvailable()) {
+    try {
+      const stored = sanitizeGoogleClientId(localStorage.getItem(GOOGLE_CLIENT_KEY));
+      if (stored) return stored;
+    } catch {
+      // Ignore storage failures and try the meta tag.
+    }
+  }
+  if (typeof document !== 'undefined') {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="google-oauth-client-id"]');
+    return sanitizeGoogleClientId(meta?.content ?? '');
+  }
+  return '';
+}
+
+export function saveGoogleClientId(raw: string): string {
+  const value = sanitizeGoogleClientId(raw);
+  if (!value) throw new Error('Enter a valid Google OAuth Client ID.');
+  if (storageAvailable()) {
+    try {
+      localStorage.setItem(GOOGLE_CLIENT_KEY, value);
+    } catch {
+      // The value still works for this page view when storage is unavailable.
+    }
+  }
+  return value;
+}
+
+export function clearGoogleClientId(): void {
+  if (!storageAvailable()) return;
+  try {
+    localStorage.removeItem(GOOGLE_CLIENT_KEY);
+  } catch {
+    // Nothing else to clear.
+  }
+}
+
+function cleanOptionalText(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLength) return undefined;
+  return trimmed;
+}
+
+function cleanPicture(value: unknown): string | undefined {
+  const picture = cleanOptionalText(value, 2048);
+  return picture && /^https:\/\//i.test(picture) ? picture : undefined;
 }
 
 export interface ProfilesState {
@@ -243,7 +324,21 @@ function loadProfilesState(): ProfilesState {
     const record = parsed as Record<string, unknown>;
     if (Array.isArray(record.profiles)) {
       for (const item of record.profiles) {
-        if (isProfile(item)) profiles.push({ id: item.id, name: sanitizeProfileName(item.name), createdAt: Number(item.createdAt) || Date.now() });
+        if (!isProfile(item)) continue;
+        const profile: Profile = {
+          id: item.id,
+          name: sanitizeProfileName(item.name),
+          createdAt: Number(item.createdAt) || Date.now(),
+        };
+        const extra = item as unknown as Record<string, unknown>;
+        if (typeof extra.googleSub === 'string' && GOOGLE_SUB_RE.test(extra.googleSub)) {
+          profile.googleSub = extra.googleSub;
+          const email = cleanOptionalText(extra.email, 254);
+          if (email && email.includes('@')) profile.email = email;
+          const picture = cleanPicture(extra.picture);
+          if (picture) profile.picture = picture;
+        }
+        profiles.push(profile);
       }
     }
     if (typeof record.activeId === 'string') activeId = record.activeId;
@@ -304,7 +399,9 @@ export function signInProfile(rawName: string): { profile: Profile; created: boo
   const name = sanitizeProfileName(rawName);
   if (!name) throw new Error('Enter a name to sign in.');
   const state = loadProfilesState();
-  const existing = state.profiles.find((profile) => profile.id !== GUEST_ID && profile.name.toLowerCase() === name.toLowerCase());
+  const existing = state.profiles.find(
+    (profile) => profile.id !== GUEST_ID && !profile.googleSub && profile.name.toLowerCase() === name.toLowerCase(),
+  );
   if (existing) {
     const changed = state.activeId !== existing.id;
     state.activeId = existing.id;
@@ -313,6 +410,47 @@ export function signInProfile(rawName: string): { profile: Profile; created: boo
     return { profile: { ...existing }, created: false };
   }
   const profile: Profile = { id: newProfileId(), name, createdAt: Date.now() };
+  state.profiles.push(profile);
+  state.activeId = profile.id;
+  persistProfiles();
+  notifyProfileChange();
+  return { profile: { ...profile }, created: true };
+}
+
+/** Sign in with a verified Google identity. Progress stays in this browser. */
+export function signInGoogleProfile(identity: GoogleIdentity): { profile: Profile; created: boolean } {
+  const sub = typeof identity?.sub === 'string' ? identity.sub.trim() : '';
+  if (!GOOGLE_SUB_RE.test(sub)) throw new Error('Google sign-in returned an invalid account id.');
+  const email = cleanOptionalText(identity.email, 254);
+  const safeEmail = email && email.includes('@') ? email : undefined;
+  const fallbackName = safeEmail ? safeEmail.split('@')[0] : 'Google user';
+  const name = sanitizeProfileName(identity.name || fallbackName) || 'Google user';
+  const picture = cleanPicture(identity.picture);
+  const id = `g-${sub}`;
+
+  const state = loadProfilesState();
+  const existing = state.profiles.find((profile) => profile.id === id);
+  if (existing) {
+    const changed =
+      state.activeId !== existing.id ||
+      existing.name !== name ||
+      existing.email !== safeEmail ||
+      existing.picture !== picture;
+    existing.name = name;
+    existing.googleSub = sub;
+    if (safeEmail) existing.email = safeEmail;
+    else delete existing.email;
+    if (picture) existing.picture = picture;
+    else delete existing.picture;
+    state.activeId = existing.id;
+    persistProfiles();
+    if (changed) notifyProfileChange();
+    return { profile: { ...existing }, created: false };
+  }
+
+  const profile: Profile = { id, name, createdAt: Date.now(), googleSub: sub };
+  if (safeEmail) profile.email = safeEmail;
+  if (picture) profile.picture = picture;
   state.profiles.push(profile);
   state.activeId = profile.id;
   persistProfiles();

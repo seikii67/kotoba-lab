@@ -1,6 +1,6 @@
 export type CardSource = 'whole' | 'due-today' | 'due-tomorrow';
 export type OrderMode = 'weak-first' | 'shuffle' | 'deck-order';
-export type Difficulty = 'normal' | 'expert' | 'master';
+export type Difficulty = 'normal' | 'expert';
 export type CardKind = 'word' | 'sentence';
 export type Backend = 'anki' | 'mock';
 export type ConnectionStatus = 'checking' | 'online' | 'offline';
@@ -160,6 +160,6 @@ export interface DeckSource {
   cardsInfo(cardIds: number[]): Promise<AnkiCardInfo[]>;
   /** Resolve an Anki media filename to a playable object URL, when the backend has media. */
   getMediaUrl?(filename: string): Promise<string | null>;
-  /** Drop cached card-ID lists, e.g. before building a fresh session. */
-  clearCache?(): void;
+  /** Drop cached pool IDs, card data and selections (explicit Reload only). */
+  clearCache?(): void | Promise<void>;
 }

@@ -3,6 +3,9 @@
 	const MAPPINGS_KEY = "kotoba-lab.mappings.v1";
 	const PREFS_KEY = "kotoba-lab.prefs.v1";
 	const PROFILES_KEY = "kotoba-lab.profiles.v1";
+	const GOOGLE_CLIENT_KEY = "kotoba-lab.googleClientId.v1";
+	const GOOGLE_SUB_RE$1 = /^[A-Za-z0-9_-]{1,128}$/;
+	const GOOGLE_CLIENT_ID_RE = /^[A-Za-z0-9._-]{8,256}$/;
 	/** Cumulative misses before a word enters the Mistake Book. */
 	const MISTAKE_THRESHOLD_LIMITS = {
 		min: 1,
@@ -30,11 +33,7 @@
 		"deck-order"
 	];
 	const CARD_TYPES$2 = ["word", "sentence"];
-	const DIFFICULTIES$1 = [
-		"normal",
-		"expert",
-		"master"
-	];
+	const DIFFICULTIES$1 = ["normal", "expert"];
 	function storageAvailable() {
 		return typeof localStorage !== "undefined";
 	}
@@ -103,11 +102,22 @@
 		if (typeof parsed.count === "number" && Number.isFinite(parsed.count) && Number.isInteger(parsed.count) && parsed.count >= 0) prefs.count = parsed.count;
 		if (CARD_TYPES$2.includes(parsed.cardType)) prefs.cardType = parsed.cardType;
 		if (DIFFICULTIES$1.includes(parsed.difficulty)) prefs.difficulty = parsed.difficulty;
+		else if (parsed.difficulty === "master") prefs.difficulty = "expert";
 		prefs.mistakeThreshold = normalizeThreshold(parsed.mistakeThreshold);
 		return prefs;
 	}
 	function savePrefs(prefs) {
-		writeJson(PREFS_KEY, prefs);
+		const clean = {
+			backend: prefs.backend,
+			deckName: prefs.deckName,
+			source: prefs.source,
+			order: prefs.order,
+			count: normalizeCount(prefs.count),
+			cardType: prefs.cardType,
+			difficulty: prefs.difficulty === "expert" ? "expert" : "normal",
+			mistakeThreshold: normalizeThreshold(prefs.mistakeThreshold)
+		};
+		writeJson(PREFS_KEY, clean);
 	}
 	const DEFAULT_PREFS = {
 		backend: "anki",
@@ -161,6 +171,43 @@
 		notifyPrefs(next);
 		return next;
 	}
+	function sanitizeGoogleClientId(raw) {
+		const value = typeof raw === "string" ? raw.trim() : "";
+		return GOOGLE_CLIENT_ID_RE.test(value) ? value : "";
+	}
+	/** Google OAuth Client ID from local settings, falling back to the page meta tag. */
+	function loadGoogleClientId() {
+		if (storageAvailable()) try {
+			const stored = sanitizeGoogleClientId(localStorage.getItem(GOOGLE_CLIENT_KEY));
+			if (stored) return stored;
+		} catch {}
+		if (typeof document !== "undefined") return sanitizeGoogleClientId(document.querySelector("meta[name=\"google-oauth-client-id\"]")?.content ?? "");
+		return "";
+	}
+	function saveGoogleClientId(raw) {
+		const value = sanitizeGoogleClientId(raw);
+		if (!value) throw new Error("Enter a valid Google OAuth Client ID.");
+		if (storageAvailable()) try {
+			localStorage.setItem(GOOGLE_CLIENT_KEY, value);
+		} catch {}
+		return value;
+	}
+	function clearGoogleClientId() {
+		if (!storageAvailable()) return;
+		try {
+			localStorage.removeItem(GOOGLE_CLIENT_KEY);
+		} catch {}
+	}
+	function cleanOptionalText(value, maxLength) {
+		if (typeof value !== "string") return void 0;
+		const trimmed = value.trim();
+		if (!trimmed || trimmed.length > maxLength) return void 0;
+		return trimmed;
+	}
+	function cleanPicture(value) {
+		const picture = cleanOptionalText(value, 2048);
+		return picture && /^https:\/\//i.test(picture) ? picture : void 0;
+	}
 	const GUEST_PROFILE = {
 		id: GUEST_ID,
 		name: GUEST_NAME,
@@ -186,12 +233,22 @@
 		let activeId = GUEST_ID;
 		if (parsed && typeof parsed === "object") {
 			const record = parsed;
-			if (Array.isArray(record.profiles)) {
-				for (const item of record.profiles) if (isProfile(item)) profiles.push({
+			if (Array.isArray(record.profiles)) for (const item of record.profiles) {
+				if (!isProfile(item)) continue;
+				const profile = {
 					id: item.id,
 					name: sanitizeProfileName(item.name),
 					createdAt: Number(item.createdAt) || Date.now()
-				});
+				};
+				const extra = item;
+				if (typeof extra.googleSub === "string" && GOOGLE_SUB_RE$1.test(extra.googleSub)) {
+					profile.googleSub = extra.googleSub;
+					const email = cleanOptionalText(extra.email, 254);
+					if (email && email.includes("@")) profile.email = email;
+					const picture = cleanPicture(extra.picture);
+					if (picture) profile.picture = picture;
+				}
+				profiles.push(profile);
 			}
 			if (typeof record.activeId === "string") activeId = record.activeId;
 		}
@@ -248,7 +305,7 @@
 		const name = sanitizeProfileName(rawName);
 		if (!name) throw new Error("Enter a name to sign in.");
 		const state = loadProfilesState();
-		const existing = state.profiles.find((profile) => profile.id !== "guest" && profile.name.toLowerCase() === name.toLowerCase());
+		const existing = state.profiles.find((profile) => profile.id !== "guest" && !profile.googleSub && profile.name.toLowerCase() === name.toLowerCase());
 		if (existing) {
 			const changed = state.activeId !== existing.id;
 			state.activeId = existing.id;
@@ -264,6 +321,51 @@
 			name,
 			createdAt: Date.now()
 		};
+		state.profiles.push(profile);
+		state.activeId = profile.id;
+		persistProfiles();
+		notifyProfileChange();
+		return {
+			profile: { ...profile },
+			created: true
+		};
+	}
+	/** Sign in with a verified Google identity. Progress stays in this browser. */
+	function signInGoogleProfile(identity) {
+		const sub = typeof identity?.sub === "string" ? identity.sub.trim() : "";
+		if (!GOOGLE_SUB_RE$1.test(sub)) throw new Error("Google sign-in returned an invalid account id.");
+		const email = cleanOptionalText(identity.email, 254);
+		const safeEmail = email && email.includes("@") ? email : void 0;
+		const fallbackName = safeEmail ? safeEmail.split("@")[0] : "Google user";
+		const name = sanitizeProfileName(identity.name || fallbackName) || "Google user";
+		const picture = cleanPicture(identity.picture);
+		const id = `g-${sub}`;
+		const state = loadProfilesState();
+		const existing = state.profiles.find((profile) => profile.id === id);
+		if (existing) {
+			const changed = state.activeId !== existing.id || existing.name !== name || existing.email !== safeEmail || existing.picture !== picture;
+			existing.name = name;
+			existing.googleSub = sub;
+			if (safeEmail) existing.email = safeEmail;
+			else delete existing.email;
+			if (picture) existing.picture = picture;
+			else delete existing.picture;
+			state.activeId = existing.id;
+			persistProfiles();
+			if (changed) notifyProfileChange();
+			return {
+				profile: { ...existing },
+				created: false
+			};
+		}
+		const profile = {
+			id,
+			name,
+			createdAt: Date.now(),
+			googleSub: sub
+		};
+		if (safeEmail) profile.email = safeEmail;
+		if (picture) profile.picture = picture;
 		state.profiles.push(profile);
 		state.activeId = profile.id;
 		persistProfiles();
@@ -1051,6 +1153,276 @@
 			notify();
 		}
 	}
+	// _fork-build/src/lib/cardCache.ts
+	/**
+	* Persistent browser cache for loaded Anki pools, raw card data and the last
+	* selection picked for each session config. It is kept in IndexedDB with a
+	* small in-memory mirror, and only an explicit Reload clears it.
+	*/
+	const DB_NAME = "kotoba-lab-cache";
+	const DB_VERSION = 1;
+	const STORE_POOLS = "pools";
+	const STORE_CARDS = "cards";
+	const STORE_SELECTIONS = "selections";
+	const STORES = [
+		STORE_POOLS,
+		STORE_CARDS,
+		STORE_SELECTIONS
+	];
+	let epoch = 0;
+	const pools = /* @__PURE__ */ new Map();
+	const cards = /* @__PURE__ */ new Map();
+	const selections = /* @__PURE__ */ new Map();
+	let dbPromise = null;
+	let queue = Promise.resolve();
+	function poolCacheKey(backend, deckName, source) {
+		return `${backend}\u241F${deckName}\u241F${source}`;
+	}
+	function selectionCacheKey(input) {
+		return [
+			input.backend,
+			input.deckName,
+			input.source,
+			input.cardType,
+			String(input.count),
+			input.order
+		].join("␟");
+	}
+	/** Changes on every clear so older in-flight work cannot write stale data. */
+	function cardCacheEpoch() {
+		return epoch;
+	}
+	function openDb() {
+		if (dbPromise) return dbPromise;
+		if (typeof indexedDB === "undefined") {
+			dbPromise = Promise.resolve(null);
+			return dbPromise;
+		}
+		const opening = new Promise((resolve) => {
+			let request;
+			try {
+				request = indexedDB.open(DB_NAME, DB_VERSION);
+			} catch {
+				resolve(null);
+				return;
+			}
+			let settled = false;
+			const finish = (db) => {
+				if (settled) return;
+				settled = true;
+				resolve(db);
+			};
+			request.onupgradeneeded = () => {
+				const db = request.result;
+				for (const name of STORES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+			};
+			request.onsuccess = () => {
+				const db = request.result;
+				db.onversionchange = () => {
+					db.close();
+					dbPromise = null;
+				};
+				db.onclose = () => {
+					dbPromise = null;
+				};
+				finish(db);
+			};
+			request.onerror = () => finish(null);
+			request.onblocked = () => finish(null);
+		}).then((db) => {
+			if (!db) dbPromise = null;
+			return db;
+		});
+		dbPromise = opening;
+		return opening;
+	}
+	function requestResult(request) {
+		return new Promise((resolve) => {
+			request.onsuccess = () => resolve(request.result ?? null);
+			request.onerror = () => resolve(null);
+		});
+	}
+	async function idbGet(store, key) {
+		const db = await openDb();
+		if (!db) return null;
+		try {
+			return await requestResult(db.transaction(store, "readonly").objectStore(store).get(key));
+		} catch {
+			return null;
+		}
+	}
+	async function idbPutMany(store, entries) {
+		if (entries.length === 0) return;
+		const db = await openDb();
+		if (!db) return;
+		try {
+			await new Promise((resolve) => {
+				let settled = false;
+				const finish = () => {
+					if (settled) return;
+					settled = true;
+					resolve();
+				};
+				const tx = db.transaction(store, "readwrite");
+				const objectStore = tx.objectStore(store);
+				for (const [key, value] of entries) objectStore.put(value, key);
+				tx.oncomplete = finish;
+				tx.onerror = finish;
+				tx.onabort = finish;
+			});
+		} catch {}
+	}
+	function enqueue(task) {
+		const run = queue.then(task, task).catch(() => {});
+		queue = run;
+		return run;
+	}
+	function normalizeIdList(raw) {
+		let source = raw;
+		if (source && typeof source === "object" && !Array.isArray(source)) source = source.ids;
+		if (!Array.isArray(source)) return null;
+		const ids = [];
+		for (const value of source) {
+			const id = Number(value);
+			if (Number.isFinite(id)) ids.push(id);
+		}
+		return ids;
+	}
+	async function readCachedPool(key) {
+		const startEpoch = epoch;
+		const memory = pools.get(key);
+		if (memory) return [...memory];
+		const raw = await idbGet(STORE_POOLS, key);
+		if (startEpoch !== epoch || raw === null) return null;
+		const ids = normalizeIdList(raw);
+		if (!ids) return null;
+		pools.set(key, ids);
+		return [...ids];
+	}
+	function writeCachedPool(key, ids, expectedEpoch = epoch) {
+		if (expectedEpoch !== epoch) return Promise.resolve();
+		const copy = [...ids];
+		pools.set(key, copy);
+		return enqueue(async () => {
+			if (expectedEpoch !== epoch) return;
+			await idbPutMany(STORE_POOLS, [[key, {
+				ids: copy,
+				at: Date.now()
+			}]]);
+		});
+	}
+	function normalizeCardInfo(raw, expectedId) {
+		if (!raw || typeof raw !== "object") return null;
+		const record = raw;
+		if (Number(record.cardId) !== expectedId) return null;
+		const noteId = Number(record.noteId);
+		if (!Number.isFinite(noteId)) return null;
+		const rawFields = record.fields;
+		if (!rawFields || typeof rawFields !== "object") return null;
+		const fields = {};
+		for (const [name, value] of Object.entries(rawFields)) {
+			if (!value || typeof value !== "object") continue;
+			const cell = value;
+			fields[name] = {
+				value: cell.value == null ? "" : String(cell.value),
+				order: Number.isFinite(Number(cell.order)) ? Number(cell.order) : 0
+			};
+		}
+		return {
+			cardId: expectedId,
+			noteId,
+			deckName: typeof record.deckName === "string" ? record.deckName : "",
+			modelName: typeof record.modelName === "string" ? record.modelName : "",
+			fields
+		};
+	}
+	async function readCachedCardInfos(cardIds) {
+		const startEpoch = epoch;
+		const result = /* @__PURE__ */ new Map();
+		const missing = [];
+		const seen = /* @__PURE__ */ new Set();
+		for (const value of cardIds) {
+			const id = Number(value);
+			if (!Number.isFinite(id) || seen.has(id)) continue;
+			seen.add(id);
+			const memory = cards.get(id);
+			if (memory) result.set(id, memory);
+			else missing.push(id);
+		}
+		if (missing.length === 0) return result;
+		const found = await Promise.all(missing.map(async (id) => [id, await idbGet(STORE_CARDS, String(id))]));
+		if (startEpoch !== epoch) return /* @__PURE__ */ new Map();
+		for (const [id, raw] of found) {
+			const info = normalizeCardInfo(raw, id);
+			if (!info) continue;
+			cards.set(id, info);
+			result.set(id, info);
+		}
+		return result;
+	}
+	function writeCachedCardInfos(infos, expectedEpoch = epoch) {
+		if (expectedEpoch !== epoch || infos.length === 0) return Promise.resolve();
+		const entries = [];
+		for (const info of infos) {
+			const id = Number(info?.cardId);
+			if (!Number.isFinite(id)) continue;
+			cards.set(id, info);
+			entries.push([String(id), info]);
+		}
+		return enqueue(async () => {
+			if (expectedEpoch !== epoch) return;
+			await idbPutMany(STORE_CARDS, entries);
+		});
+	}
+	async function readCachedSelection(key) {
+		const startEpoch = epoch;
+		const memory = selections.get(key);
+		if (memory) return [...memory];
+		const raw = await idbGet(STORE_SELECTIONS, key);
+		if (startEpoch !== epoch || raw === null) return null;
+		const ids = normalizeIdList(raw);
+		if (!ids) return null;
+		selections.set(key, ids);
+		return [...ids];
+	}
+	function writeCachedSelection(key, ids, expectedEpoch = epoch) {
+		if (expectedEpoch !== epoch) return Promise.resolve();
+		const copy = [...ids];
+		selections.set(key, copy);
+		return enqueue(async () => {
+			if (expectedEpoch !== epoch) return;
+			await idbPutMany(STORE_SELECTIONS, [[key, {
+				ids: copy,
+				at: Date.now()
+			}]]);
+		});
+	}
+	/** Drop every cached pool, card and selection. Bumps the epoch synchronously. */
+	function clearCardCache() {
+		epoch += 1;
+		pools.clear();
+		cards.clear();
+		selections.clear();
+		return enqueue(async () => {
+			const db = await openDb();
+			if (!db) return;
+			try {
+				await new Promise((resolve) => {
+					let settled = false;
+					const finish = () => {
+						if (settled) return;
+						settled = true;
+						resolve();
+					};
+					const tx = db.transaction(STORES, "readwrite");
+					for (const name of STORES) tx.objectStore(name).clear();
+					tx.oncomplete = finish;
+					tx.onerror = finish;
+					tx.onabort = finish;
+				});
+			} catch {}
+		});
+	}
 	// _fork-build/src/data/mockDeck.ts
 	const MOCK_DECK_NAME = "Demo Deck · JLPT N3 Starter";
 	const WORDS = [
@@ -1296,6 +1668,9 @@
 		},
 		async getMediaUrl(filename) {
 			return null;
+		},
+		async clearCache() {
+			await clearCardCache();
 		}
 	};
 	// _fork-build/src/lib/anki.ts
@@ -1364,28 +1739,41 @@
 	}
 	var AnkiDeckSource = class {
 		backend = "anki";
-		cardIdCache = /* @__PURE__ */ new Map();
+		poolRequests = /* @__PURE__ */ new Map();
 		mediaUrls = /* @__PURE__ */ new Map();
-		clearCache() {
-			this.cardIdCache.clear();
+		async clearCache() {
+			this.poolRequests.clear();
+			await clearCardCache();
 		}
 		async listDecks() {
 			await ankiRequest("version");
 			return [...await ankiRequest("deckNames") ?? []].sort((a, b) => a.localeCompare(b));
 		}
 		async listCards(deck, source) {
-			const key = `${deck}\u241F${source}`;
-			const cached = this.cardIdCache.get(key);
+			const key = poolCacheKey(this.backend, deck, source);
+			const cached = await readCachedPool(key);
 			if (cached) return cached;
-			const normalized = (await ankiRequest("findCards", { query: buildAnkiQuery(deck, source) }) ?? []).map(Number).filter(Number.isFinite);
-			this.cardIdCache.set(key, normalized);
-			return normalized;
+			const startEpoch = cardCacheEpoch();
+			const flightKey = `${startEpoch}\u241E${key}`;
+			const existing = this.poolRequests.get(flightKey);
+			if (existing) return existing;
+			const pending = (async () => {
+				const normalized = (await ankiRequest("findCards", { query: buildAnkiQuery(deck, source) }) ?? []).map(Number).filter(Number.isFinite);
+				writeCachedPool(key, normalized, startEpoch);
+				return normalized;
+			})();
+			this.poolRequests.set(flightKey, pending);
+			pending.then(() => {
+				if (this.poolRequests.get(flightKey) === pending) this.poolRequests.delete(flightKey);
+			}, () => {
+				if (this.poolRequests.get(flightKey) === pending) this.poolRequests.delete(flightKey);
+			});
+			return pending;
 		}
-		async cardsInfo(cardIds) {
-			if (cardIds.length === 0) return [];
+		async fetchCardsInfo(ids) {
 			const noteByCard = /* @__PURE__ */ new Map();
-			for (let start = 0; start < cardIds.length; start += 100) {
-				const chunk = cardIds.slice(start, start + 100);
+			for (let start = 0; start < ids.length; start += 100) {
+				const chunk = ids.slice(start, start + 100);
 				const notes = await ankiRequest("cardsToNotes", { cards: chunk }) ?? [];
 				chunk.forEach((cardId, index) => {
 					const noteId = Number(notes[index]);
@@ -1399,14 +1787,11 @@
 				for (const note of raw) if (note && Number.isFinite(Number(note.noteId))) noteById.set(Number(note.noteId), note);
 			}
 			const cards = [];
-			const seen = /* @__PURE__ */ new Set();
-			for (const cardId of cardIds) {
-				if (seen.has(cardId)) continue;
+			for (const cardId of ids) {
 				const noteId = noteByCard.get(cardId);
 				if (noteId === void 0) continue;
 				const note = noteById.get(noteId);
 				if (!note) continue;
-				seen.add(cardId);
 				cards.push({
 					cardId,
 					noteId,
@@ -1414,6 +1799,33 @@
 					modelName: String(note.modelName ?? ""),
 					fields: mapFields(note.fields)
 				});
+			}
+			return cards;
+		}
+		async cardsInfo(cardIds) {
+			if (cardIds.length === 0) return [];
+			const uniqueIds = [];
+			const seen = /* @__PURE__ */ new Set();
+			for (const value of cardIds) {
+				const id = Number(value);
+				if (!Number.isFinite(id) || seen.has(id)) continue;
+				seen.add(id);
+				uniqueIds.push(id);
+			}
+			if (uniqueIds.length === 0) return [];
+			const startEpoch = cardCacheEpoch();
+			const cached = await readCachedCardInfos(uniqueIds);
+			const missing = uniqueIds.filter((id) => !cached.has(id));
+			const fetchedById = /* @__PURE__ */ new Map();
+			if (missing.length > 0) {
+				const fetched = await this.fetchCardsInfo(missing);
+				for (const info of fetched) fetchedById.set(info.cardId, info);
+				if (fetched.length > 0 && startEpoch === cardCacheEpoch()) writeCachedCardInfos(fetched, startEpoch);
+			}
+			const cards = [];
+			for (const id of uniqueIds) {
+				const info = cached.get(id) ?? fetchedById.get(id);
+				if (info) cards.push(info);
 			}
 			return cards;
 		}
@@ -1556,11 +1968,10 @@
 	}
 	/**
 	* How many misses one wrong key adds:
-	* Normal 1, Expert 2, Master the whole threshold (one wrong key = instant Mistake Book).
+	* Normal +1, Expert adds the whole current threshold (one wrong key = instant Mistake Book).
 	*/
 	function missWeightFor(difficulty, threshold) {
-		if (difficulty === "expert") return 2;
-		if (difficulty === "master") return Math.max(1, Math.round(threshold));
+		if (difficulty === "expert") return Math.max(1, Math.round(threshold));
 		return 1;
 	}
 	// node_modules/wanakana/esm/index.js
@@ -3865,7 +4276,7 @@
 	*/
 	async function buildSessionCards(source, config, stats, now = Date.now(), rng = Math.random, options = {}) {
 		const { onProgress, signal } = options;
-		source.clearCache?.();
+		const startEpoch = cardCacheEpoch();
 		const resolvedMappings = /* @__PURE__ */ new Map();
 		throwIfAborted(signal);
 		if (config.drillCardIds) {
@@ -3904,7 +4315,27 @@
 			onProgress?.(0, 0, 0);
 			return [];
 		}
-		const candidates = orderCandidates(pool, config.order, stats, now, rng);
+		const selectKey = selectionCacheKey({
+			backend: config.backend,
+			deckName: config.deckName,
+			source: config.source,
+			cardType: config.cardType,
+			count: config.count,
+			order: config.order
+		});
+		const cachedSelection = await readCachedSelection(selectKey);
+		throwIfAborted(signal);
+		const poolIds = new Set(pool);
+		const firstIds = [];
+		const firstSeen = /* @__PURE__ */ new Set();
+		if (cachedSelection) for (const value of cachedSelection) {
+			const id = Number(value);
+			if (!poolIds.has(id) || firstSeen.has(id)) continue;
+			firstSeen.add(id);
+			firstIds.push(id);
+		}
+		const remainingPool = pool.filter((id) => !firstSeen.has(id));
+		const candidates = [...firstIds, ...orderCandidates(remainingPool, config.order, stats, now, rng)];
 		const total = candidates.length;
 		const isMax = config.count <= 0;
 		const maxExamined = isMax ? total : Math.min(total, Math.max(config.count * 8, 80));
@@ -3915,7 +4346,8 @@
 		while (isMax ? cursor < maxExamined : cards.length < config.count && cursor < maxExamined) {
 			throwIfAborted(signal);
 			const remaining = isMax ? maxExamined - cursor : config.count - cards.length;
-			const batchSize = isMax ? Math.min(240, maxExamined - cursor) : Math.min(60, maxExamined - cursor, Math.max(12, remaining * 3));
+			const reuseFirst = !isMax && cursor === 0 && firstIds.length > 0;
+			const batchSize = isMax ? Math.min(240, maxExamined - cursor) : reuseFirst ? Math.min(60, maxExamined - cursor, remaining) : Math.min(60, maxExamined - cursor, Math.max(12, remaining * 3));
 			const ids = candidates.slice(cursor, cursor + batchSize);
 			cursor += ids.length;
 			const infos = await source.cardsInfo(ids);
@@ -3930,6 +4362,8 @@
 			}
 			onProgress?.(cards.length, cursor, total);
 		}
+		throwIfAborted(signal);
+		if (cardCacheEpoch() === startEpoch) await writeCachedSelection(selectKey, cards.map((card) => card.cardId), startEpoch);
 		return fillMissingMeanings(cards);
 	}
 	// _fork-build/src/lib/typingQueue.ts
@@ -3938,8 +4372,8 @@
 	*
 	* The cursor points at the active card. Clearing a card correctly marks it done for this
 	* cycle; once every card has been cleared once the cycle is complete, the marks reset and
-	* the next cycle begins. A wrong key never clears a card: the cursor simply moves on, so
-	* the missed card stays in the cycle and comes back after the remaining cards.
+	* the next cycle begins. A wrong key never clears a card and never moves the cursor, so
+	* the same card stays active until it is typed correctly.
 	*/
 	var CycleQueue = class {
 		items;
@@ -4353,8 +4787,10 @@
 		}
 	};
 	// _fork-build/src/fork/typing.ts
-	/** How long a wrong key flashes red on the active tile before the next card comes up. */
-	const WRONG_FLASH_MS = 140;
+	/** How long the finished top row stays visible before it is removed and the next row rises. */
+	const ROW_LOCK_MS = 180;
+	/** How long the active word stays locked and shaking after a wrong key. */
+	const WRONG_LOCK_MS = 450;
 	const TOAST_MS = 1600;
 	const NARROW_BREAKPOINT = 680;
 	function sentenceSegmentsHTML(segments) {
@@ -4406,10 +4842,11 @@
 	/**
 	* The live TangoType-style typing board.
 	*
-	* Loaded cards sit in an endless cycle: the active word is the top-left tile, upcoming
-	* words follow after it. A clean clear marks the tile done and moves it behind the rest;
-	* a wrong key flashes the tile red and moves on without clearing, so the word comes back
-	* later in the cycle. Clearing every card once completes a cycle and starts the next.
+	* Fixed slots form a contiguous cyclic window of the loaded cards. The active word sits
+	* in the top row; a correct answer fades its tile in place and moves to the tile on its
+	* right. When the row is used up it fades out, the remaining rows shift up and a fresh
+	* row enters at the bottom. A wrong key shakes the active tile and keeps the same word
+	* active after a short lock. Clearing every card finishes a cycle; the loop continues.
 	*/
 	function mountBoard(stage, props) {
 		const { cards, config } = props;
@@ -4448,9 +4885,13 @@
 		boardEl.className = "tt-board";
 		boardEl.innerHTML = `
     <div class="tt-hint-row" aria-hidden="true">
-      <span class="tt-hint"><kbd class="tt-key">TAB</kbd> TOGGLE ROMAJI READINGS</span>
+      <span class="tt-hint"><kbd class="tt-key">TAB</kbd> ROMAJI READINGS</span>
       <span class="tt-hint-dot">•</span>
-      <span class="tt-hint"><kbd class="tt-key">CLICK WORD</kbd> SHOW MEANING</span>
+      <span class="tt-hint"><kbd class="tt-key">SHIFT</kbd> HOLD FOR MEANING</span>
+      <span class="tt-hint-dot">•</span>
+      <span class="tt-hint"><kbd class="tt-key">CLICK WORD</kbd> TOGGLE MEANING</span>
+      <span class="tt-hint-dot">•</span>
+      <span class="tt-hint"><kbd class="tt-key">ESC</kbd> SHOW UI</span>
     </div>
     <div class="tt-grid" id="tt-grid"></div>
     <div class="tt-input-wrap">
@@ -4470,6 +4911,7 @@
       <span class="tt-foot-sep" aria-hidden="true">/</span>
       <span class="tt-foot tt-foot-end">CTRL + ENTER TO END TEST</span>
     </div>
+    <button type="button" class="tt-focus-exit" id="tt-focus-exit" aria-label="Show typing UI">Show UI <kbd class="tt-key">ESC</kbd></button>
     <div class="tt-toast" id="tt-toast" role="status" aria-live="polite"></div>`;
 		stage.appendChild(boardEl);
 		const gridEl = boardEl.querySelector("#tt-grid");
@@ -4479,22 +4921,29 @@
 		const wordsTypedEl = boardEl.querySelector("#tt-words-typed");
 		const cycleEl = boardEl.querySelector("#tt-cycle");
 		const toastEl = boardEl.querySelector("#tt-toast");
+		const focusExitEl = boardEl.querySelector("#tt-focus-exit");
 		let destroyed = false;
 		let finished = false;
-		let locked = false;
+		let lockState = "none";
 		let attemptToken = 0;
 		let wrongTimer = null;
+		let rowTimer = null;
 		let toastTimer = null;
 		let session = null;
 		let sentenceRaw = "";
 		let cardStartedAt = performance.now();
 		const startedAt = performance.now();
 		let mobileInputLast = "";
-		let flash = null;
 		let typedTotal = 0;
 		let missesTotal = 0;
 		const touches = /* @__PURE__ */ new Map();
+		/** Meaning toggled by click, keyed by cardId. */
 		const meaningOpen = /* @__PURE__ */ new Set();
+		let shiftHeld = false;
+		let focusMode = false;
+		/** Persistent slot tiles, ordered row by row from the top-left slot. */
+		const tiles = [];
+		let activeSlot = 0;
 		function touch(cardId) {
 			let entry = touches.get(cardId);
 			if (!entry) {
@@ -4524,71 +4973,108 @@
 			boardEl.classList.toggle("tt-no-input", appearance.inputBoxHidden);
 			boardEl.classList.toggle("tt-hide-romaji", !romajiOn);
 		}
-		function renderGrid() {
-			const rows = clamp(Math.round(appearance.rowCount), ROW_LIMITS.min, ROW_LIMITS.max);
-			const windowSize = Math.min(rows * currentCols, cards.length);
-			gridEl.style.setProperty("--tt-cols", String(currentCols));
-			let html = "";
-			for (let offset = 0; offset < windowSize; offset += 1) {
-				const index = queue.indexAtOffset(offset);
-				const card = cards[index];
-				if (!card) continue;
-				const sentence = isSentenceCard(card);
-				let wordHTML = "";
-				let romajiHTML = "";
-				if (sentence && card.sentence) {
-					wordHTML = card.sentence.segments.length ? sentenceSegmentsHTML(card.sentence.segments) : esc(card.sentence.text);
-					romajiHTML = esc(card.sentence.reading || "");
-				} else {
-					const word = wordForCard(card);
-					wordHTML = esc(displayTextFor(word));
-					romajiHTML = [...typedRomajiFor(word)].map((ch) => `<span class="ch">${esc(ch)}</span>`).join("");
+		function activeTileRaw() {
+			return tiles[activeSlot] ?? null;
+		}
+		/** The active tile; during a row lock the next word is not highlighted yet. */
+		function activeTile() {
+			return lockState === "row" ? null : activeTileRaw();
+		}
+		function createTile(index, sentence) {
+			const card = cards[index];
+			const el = document.createElement("div");
+			el.className = "tt-tile";
+			el.dataset.index = String(index);
+			if (sentence) el.classList.add("is-sentence");
+			const mark = document.createElement("span");
+			mark.className = "tt-tile-mark";
+			mark.setAttribute("aria-hidden", "true");
+			mark.textContent = "✓";
+			const wordEl = document.createElement("div");
+			wordEl.className = `tt-word ${fontClass}`;
+			const romajiEl = document.createElement("div");
+			romajiEl.className = "tt-romaji";
+			if (sentence && card.sentence) {
+				wordEl.innerHTML = card.sentence.segments.length ? sentenceSegmentsHTML(card.sentence.segments) : esc(card.sentence.text);
+				romajiEl.textContent = card.sentence.reading || "";
+			} else {
+				const word = wordForCard(card);
+				wordEl.textContent = displayTextFor(word);
+				for (const ch of [...typedRomajiFor(word)]) {
+					const span = document.createElement("span");
+					span.className = "ch";
+					span.textContent = ch;
+					romajiEl.appendChild(span);
 				}
-				const classes = ["tt-tile"];
-				if (offset === 0) classes.push("tt-active");
-				if (queue.isCleared(index)) classes.push("is-cleared");
-				if (meaningOpen.has(index)) classes.push("is-meaning");
-				if (sentence) classes.push("is-sentence");
-				if (offset === 0 && locked) classes.push("tt-wrong");
-				html += `<div class="${classes.join(" ")}" data-index="${index}" data-offset="${offset}">
-        <span class="tt-tile-mark" aria-hidden="true">✓</span>
-        <div class="tt-word ${fontClass}">${wordHTML}</div>
-        <div class="tt-romaji">${romajiHTML}</div>
-        <div class="tt-meaning">${esc(card.meaning || "")}</div>
-      </div>`;
 			}
-			gridEl.innerHTML = html;
+			const meaningEl = document.createElement("div");
+			meaningEl.className = "tt-meaning";
+			meaningEl.textContent = card.meaning || "";
+			el.append(mark, wordEl, romajiEl, meaningEl);
+			return {
+				index,
+				card,
+				el,
+				wordEl,
+				romajiEl,
+				meaningEl,
+				sentence
+			};
+		}
+		/** Lay the persistent tiles out into rows of `currentCols` columns. */
+		function layoutRows() {
+			gridEl.style.setProperty("--tt-cols", String(currentCols));
+			gridEl.innerHTML = "";
+			const fragment = document.createDocumentFragment();
+			for (let start = 0; start < tiles.length; start += currentCols) {
+				const row = document.createElement("div");
+				row.className = "tt-row";
+				const end = Math.min(start + currentCols, tiles.length);
+				for (let index = start; index < end; index += 1) row.appendChild(tiles[index].el);
+				fragment.appendChild(row);
+			}
+			gridEl.appendChild(fragment);
+		}
+		function syncActiveTile() {
+			const active = activeTile();
+			for (const tile of tiles) tile.el.classList.toggle("tt-active", tile === active);
+		}
+		function syncMeanings() {
+			const active = activeTile();
+			for (const tile of tiles) {
+				const show = meaningOpen.has(tile.card.cardId) || shiftHeld && tile === active;
+				tile.el.classList.toggle("is-meaning", show);
+			}
 		}
 		function updateActiveDisplay() {
 			if (destroyed) return;
-			const tile = gridEl.querySelector(".tt-tile.tt-active");
-			if (!tile) return;
-			const card = queue.current();
-			if (!card || isSentenceCard(card) || !session) return;
-			const state = session.getState();
-			const validCount = Math.max(0, state.typed.length - state.wrong);
-			const showCaret = !locked && state.wrong === 0;
-			tile.querySelectorAll(".tt-romaji .ch").forEach((span, index) => {
-				span.classList.toggle("done", index < validCount);
-				span.classList.toggle("cur", showCaret && index === validCount);
-			});
+			const active = activeTile();
+			for (const tile of tiles) {
+				const spans = tile.romajiEl.querySelectorAll(".ch");
+				if (!(tile === active && session !== null && !finished && lockState === "none" && !tile.sentence) || !session) {
+					spans.forEach((span) => span.classList.remove("done", "cur"));
+					continue;
+				}
+				const state = session.getState();
+				const validCount = Math.max(0, state.typed.length - state.wrong);
+				const showCaret = state.wrong === 0;
+				spans.forEach((span, index) => {
+					span.classList.toggle("done", index < validCount);
+					span.classList.toggle("cur", showCaret && index === validCount);
+				});
+			}
 		}
 		function renderInputBox() {
 			inputTextEl.innerHTML = "";
 			let chars = [];
 			let wrong = 0;
-			if (locked && flash) {
-				chars = [...flash.text];
-				wrong = Math.min(flash.wrong, chars.length);
-			} else {
-				const card = queue.current();
-				if (card) {
-					if (isSentenceCard(card)) chars = [...normalizeSentenceAnswer(sentenceRaw)];
-					else if (session) {
-						const state = session.getState();
-						chars = state.typed;
-						wrong = state.wrong;
-					}
+			const card = queue.current();
+			if (!finished && card && lockState === "none") {
+				if (isSentenceCard(card)) chars = [...normalizeSentenceAnswer(sentenceRaw)];
+				else if (session) {
+					const state = session.getState();
+					chars = state.typed;
+					wrong = state.wrong;
 				}
 			}
 			const validCount = Math.max(0, chars.length - wrong);
@@ -4614,6 +5100,63 @@
 				toastEl.classList.remove("is-visible");
 			}, TOAST_MS);
 		}
+		/**
+		* Build (or rebuild) the visible cyclic window around the current cursor. The window
+		* holds W = min(rows * cols, cards.length) contiguous slots starting at the cursor.
+		*/
+		function populateTiles() {
+			const rows = clamp(Math.round(appearance.rowCount), ROW_LIMITS.min, ROW_LIMITS.max);
+			const windowSize = Math.min(rows * currentCols, cards.length);
+			tiles.length = 0;
+			for (let offset = 0; offset < windowSize; offset += 1) {
+				const index = queue.indexAtOffset(offset);
+				if (index < 0) continue;
+				const card = cards[index];
+				if (!card) continue;
+				const tile = createTile(index, isSentenceCard(card));
+				if (queue.isCleared(index)) tile.el.classList.add("is-cleared");
+				tiles.push(tile);
+			}
+			activeSlot = 0;
+			layoutRows();
+		}
+		function rebuildAroundCursor() {
+			if (destroyed || finished) return;
+			const wasLock = lockState;
+			if (wasLock === "row") {
+				if (rowTimer !== null) {
+					clearTimeout(rowTimer);
+					rowTimer = null;
+				}
+				lockState = "none";
+			}
+			populateTiles();
+			if (wasLock === "wrong") {
+				session = null;
+				mobileInput.value = "";
+				mobileInputLast = "";
+				const active = tiles[0];
+				if (active) {
+					active.el.classList.add("tt-wrong");
+					active.el.classList.add("tt-shake");
+				}
+				lockState = "wrong";
+				syncActiveTile();
+				syncMeanings();
+				updateActiveDisplay();
+				renderInputBox();
+				return;
+			}
+			lockState = "none";
+			if (wasLock === "row") {
+				startActive();
+				return;
+			}
+			syncActiveTile();
+			syncMeanings();
+			updateActiveDisplay();
+			renderInputBox();
+		}
 		function startActive() {
 			if (destroyed || finished) return;
 			const card = queue.current();
@@ -4624,6 +5167,8 @@
 			sentenceRaw = "";
 			mobileInputLast = "";
 			mobileInput.value = "";
+			const tile = activeTile();
+			if (tile) tile.el.classList.remove("tt-wrong", "tt-shake");
 			if (isSentenceCard(card)) session = null;
 			else {
 				const word = wordForCard(card);
@@ -4632,30 +5177,31 @@
 					keepMistakes: false,
 					onKeySound: () => playKeySound(),
 					onDisplayChange: () => {
-						if (token !== attemptToken || locked || finished || destroyed) return;
+						if (token !== attemptToken || lockState !== "none" || finished || destroyed) return;
 						updateActiveDisplay();
 						renderInputBox();
 					},
 					onMistake: (typed) => {
-						if (token !== attemptToken || locked || finished || destroyed) return;
+						if (token !== attemptToken || lockState !== "none" || finished || destroyed) return;
 						const valid = commonPrefixLength(typed, canonical);
 						handleWrong(card, typed, Math.max(1, typed.length - valid));
 					},
 					onComplete: () => {
-						if (token !== attemptToken || locked || finished || destroyed) return;
+						if (token !== attemptToken || lockState !== "none" || finished || destroyed) return;
 						handleCorrect(card);
 					}
 				});
 			}
-			renderGrid();
+			syncActiveTile();
+			syncMeanings();
 			updateActiveDisplay();
 			renderInputBox();
 			updateFooter();
 		}
-		function handleWrong(card, typed, wrongCount) {
-			if (locked || finished || destroyed) return;
+		function handleWrong(card, _typed, _wrongCount) {
+			if (lockState !== "none" || finished || destroyed) return;
 			attemptToken += 1;
-			locked = true;
+			lockState = "wrong";
 			const elapsedMs = Math.max(0, Math.round(performance.now() - cardStartedAt));
 			missesTotal += 1;
 			const entry = touch(card.cardId);
@@ -4664,36 +5210,38 @@
 				entry.firstKind = "miss";
 				entry.firstMs = elapsedMs;
 			}
-			const now = Date.now();
 			stats.set(card.cardId, applyAttempt(stats.get(card.cardId), card, {
 				firstTry: "miss",
 				elapsedMs,
-				now,
+				now: Date.now(),
 				missWeight: missWeightFor(difficulty, threshold)
 			}));
 			dirty = true;
 			notifyMistakeCount();
 			session = null;
-			flash = {
-				text: typed,
-				wrong: Math.max(1, wrongCount)
-			};
+			sentenceRaw = "";
 			mobileInput.value = "";
 			mobileInputLast = "";
-			gridEl.querySelector(".tt-tile.tt-active")?.classList.add("tt-wrong");
+			const tile = activeTileRaw();
+			if (tile) {
+				tile.el.classList.remove("tt-shake");
+				tile.el.offsetWidth;
+				tile.el.classList.add("tt-wrong", "tt-shake");
+			}
+			updateActiveDisplay();
 			renderInputBox();
 			if (wrongTimer !== null) clearTimeout(wrongTimer);
 			wrongTimer = window.setTimeout(() => {
 				wrongTimer = null;
 				if (destroyed || finished) return;
-				locked = false;
-				flash = null;
-				queue.advance();
+				if (lockState !== "wrong") return;
+				lockState = "none";
+				activeTileRaw()?.el.classList.remove("tt-wrong", "tt-shake");
 				startActive();
-			}, WRONG_FLASH_MS);
+			}, WRONG_LOCK_MS);
 		}
 		function handleCorrect(card) {
-			if (locked || finished || destroyed) return;
+			if (lockState !== "none" || finished || destroyed) return;
 			attemptToken += 1;
 			const elapsedMs = Math.max(0, Math.round(performance.now() - cardStartedAt));
 			stats.set(card.cardId, applyAttempt(stats.get(card.cardId), card, {
@@ -4708,15 +5256,72 @@
 				entry.firstMs = elapsedMs;
 			}
 			typedTotal += 1;
-			const cycleDone = queue.clearAt(queue.currentIndex());
+			const clearedIndex = queue.currentIndex();
+			const tile = activeTileRaw();
+			const cycleDone = queue.clearAt(clearedIndex);
 			queue.advance();
-			if (cycleDone) showToast(`CYCLE ${queue.cycle} COMPLETE`);
+			session = null;
+			sentenceRaw = "";
+			mobileInput.value = "";
+			mobileInputLast = "";
+			if (tile) {
+				tile.el.classList.remove("tt-active", "tt-wrong", "tt-shake");
+				tile.el.classList.add("is-correct");
+			}
+			if (cycleDone) {
+				showToast(`CYCLE ${queue.cycle} COMPLETE`);
+				for (const visible of tiles) if (!visible.el.classList.contains("is-correct")) visible.el.classList.remove("is-cleared");
+			}
+			const topRowLength = Math.min(currentCols, tiles.length);
+			const rowDone = activeSlot >= topRowLength - 1;
+			if (rowDone) lockState = "row";
+			updateFooter();
+			syncActiveTile();
+			syncMeanings();
+			updateActiveDisplay();
+			renderInputBox();
+			if (rowDone) {
+				if (rowTimer !== null) clearTimeout(rowTimer);
+				rowTimer = window.setTimeout(() => {
+					rowTimer = null;
+					if (destroyed || finished) return;
+					if (lockState !== "row") return;
+					finishRowLock();
+				}, ROW_LOCK_MS);
+				return;
+			}
+			activeSlot += 1;
+			lockState = "none";
+			startActive();
+		}
+		/** Drop the finished top row, let the remaining rows rise and append a fresh row. */
+		function finishRowLock() {
+			if (destroyed || finished) return;
+			lockState = "none";
+			const oldLength = tiles.length;
+			if (oldLength === 0) return;
+			const rowLength = Math.min(currentCols, oldLength);
+			const removed = tiles.splice(0, rowLength);
+			for (const tile of removed) tile.el.remove();
+			const base = tiles.length;
+			for (let j = 0; j < rowLength; j += 1) {
+				const index = queue.indexAtOffset(base + j);
+				if (index < 0) continue;
+				const card = cards[index];
+				if (!card) continue;
+				const tile = createTile(index, isSentenceCard(card));
+				if (queue.isCleared(index)) tile.el.classList.add("is-cleared");
+				tiles.push(tile);
+			}
+			activeSlot = 0;
+			layoutRows();
 			startActive();
 		}
 		function handleAnswerKey(key) {
-			if (locked || finished || destroyed) return;
+			if (lockState !== "none" || finished || destroyed) return;
 			const card = queue.current();
 			if (!card) return;
+			if (key !== "Backspace" && key.length === 1) enterFocusMode();
 			if (isSentenceCard(card)) {
 				if (key === "Backspace") {
 					playKeySound();
@@ -4735,7 +5340,7 @@
 			session?.handleKey(key);
 		}
 		function processSentenceRaw(card) {
-			if (locked || finished || destroyed) return;
+			if (lockState !== "none" || finished || destroyed) return;
 			const raw = sentenceRaw;
 			const normalized = normalizeSentenceAnswer(raw);
 			if (!normalized) {
@@ -4755,12 +5360,22 @@
 			handleWrong(card, normalized, 1);
 		}
 		function readMobileInput() {
-			if (locked || finished || destroyed) {
+			if (finished || destroyed) return;
+			const incoming = mobileInput.value;
+			if (lockState === "row") {
+				if (rowTimer !== null) {
+					clearTimeout(rowTimer);
+					rowTimer = null;
+				}
+				finishRowLock();
+			}
+			if (lockState !== "none") {
 				mobileInput.value = "";
 				mobileInputLast = "";
 				return;
 			}
-			const now = mobileInput.value;
+			mobileInput.value = incoming;
+			const now = incoming;
 			const before = mobileInputLast;
 			mobileInputLast = now;
 			const token = attemptToken;
@@ -4779,6 +5394,21 @@
 				mobileInputLast = "";
 			}
 		}
+		function enterFocusMode() {
+			if (focusMode || destroyed || finished) return;
+			focusMode = true;
+			document.body.classList.add("tt-focus-mode");
+		}
+		function exitFocusMode() {
+			if (!focusMode) return;
+			focusMode = false;
+			document.body.classList.remove("tt-focus-mode");
+		}
+		function setShift(held) {
+			if (shiftHeld === held) return;
+			shiftHeld = held;
+			if (!destroyed) syncMeanings();
+		}
 		function finish() {
 			if (finished || destroyed) return;
 			finished = true;
@@ -4787,8 +5417,14 @@
 				clearTimeout(wrongTimer);
 				wrongTimer = null;
 			}
-			locked = false;
-			flash = null;
+			if (rowTimer !== null) {
+				clearTimeout(rowTimer);
+				rowTimer = null;
+			}
+			lockState = "none";
+			session = null;
+			shiftHeld = false;
+			exitFocusMode();
 			const outcomes = [];
 			for (const card of cards) {
 				const entry = touches.get(card.cardId);
@@ -4833,6 +5469,7 @@
 				if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || target.isContentEditable) return;
 			}
 			if (overlaysOpen()) return;
+			if (event.key === "Shift") setShift(true);
 			const mod = event.ctrlKey || event.metaKey;
 			if (mod && event.key === "Enter") {
 				event.preventDefault();
@@ -4845,8 +5482,33 @@
 				toggleRomaji();
 				return;
 			}
+			if (event.key === "Escape") {
+				if (focusMode) {
+					event.preventDefault();
+					exitFocusMode();
+				}
+				return;
+			}
 			if (mod || event.altKey) return;
-			if (locked) {
+			if (event.key === "Shift") return;
+			if (lockState === "row") {
+				if (event.key.length === 1) {
+					event.preventDefault();
+					if (rowTimer !== null) {
+						clearTimeout(rowTimer);
+						rowTimer = null;
+					}
+					finishRowLock();
+					handleAnswerKey(event.key);
+					return;
+				}
+				if (event.key === "Backspace") {
+					event.preventDefault();
+					return;
+				}
+				return;
+			}
+			if (lockState !== "none") {
 				if (event.key.length === 1 || event.key === "Backspace") event.preventDefault();
 				return;
 			}
@@ -4860,20 +5522,29 @@
 				handleAnswerKey(event.key);
 			}
 		}
+		function onKeyUp(event) {
+			if (destroyed) return;
+			if (event.key === "Shift") setShift(false);
+		}
+		function onWindowBlur() {
+			if (destroyed) return;
+			setShift(false);
+		}
+		function onVisibilityChange() {
+			if (destroyed) return;
+			if (document.visibilityState === "hidden") setShift(false);
+		}
 		function onBoardClick(event) {
 			const target = event.target;
 			if (!target) return;
-			const tile = target.closest(".tt-tile");
-			if (tile && gridEl.contains(tile)) {
-				const index = Number(tile.dataset.index);
-				if (Number.isFinite(index)) {
-					if (meaningOpen.has(index)) {
-						meaningOpen.delete(index);
-						tile.classList.remove("is-meaning");
-					} else {
-						meaningOpen.add(index);
-						tile.classList.add("is-meaning");
-					}
+			const tileEl = target.closest(".tt-tile");
+			if (tileEl && gridEl.contains(tileEl)) {
+				const tile = tiles.find((entry) => entry.el === tileEl);
+				if (tile) {
+					const cardId = tile.card.cardId;
+					if (meaningOpen.has(cardId)) meaningOpen.delete(cardId);
+					else meaningOpen.add(cardId);
+					syncMeanings();
 				}
 			} else if (target.closest("button, a, input, select, textarea")) return;
 			if (isTouchPointer()) {
@@ -4883,29 +5554,28 @@
 			if (document.activeElement instanceof HTMLElement && document.activeElement !== mobileInput) document.activeElement.blur();
 		}
 		function onResize() {
-			if (destroyed) return;
-			const next = computeColumns(appearance);
-			if (next === currentCols) return;
-			currentCols = next;
-			renderGrid();
-			if (locked) gridEl.querySelector(".tt-tile.tt-active")?.classList.add("tt-wrong");
-			updateActiveDisplay();
+			if (destroyed || finished) return;
+			currentCols = computeColumns(appearance);
+			rebuildAroundCursor();
 		}
 		const unsubscribeAppearance = onAppearanceChange((settings) => {
 			if (destroyed) return;
 			appearance = settings;
 			applyAppearanceToBoard();
-			renderGrid();
-			if (locked) gridEl.querySelector(".tt-tile.tt-active")?.classList.add("tt-wrong");
-			updateActiveDisplay();
+			rebuildAroundCursor();
 		});
 		window.addEventListener("keydown", onKeyDown);
+		window.addEventListener("keyup", onKeyUp);
+		window.addEventListener("blur", onWindowBlur);
+		document.addEventListener("visibilitychange", onVisibilityChange);
 		window.addEventListener("resize", onResize);
 		mobileInput.addEventListener("input", readMobileInput);
 		boardEl.addEventListener("click", onBoardClick);
+		focusExitEl.addEventListener("click", exitFocusMode);
 		applyAppearanceToBoard();
 		loadKanjiYomi();
 		notifyMistakeCount(true);
+		populateTiles();
 		startActive();
 		return {
 			destroy() {
@@ -4916,16 +5586,26 @@
 					clearTimeout(wrongTimer);
 					wrongTimer = null;
 				}
+				if (rowTimer !== null) {
+					clearTimeout(rowTimer);
+					rowTimer = null;
+				}
 				if (toastTimer !== null) {
 					clearTimeout(toastTimer);
 					toastTimer = null;
 				}
+				shiftHeld = false;
+				exitFocusMode();
 				flushStats();
 				unsubscribeAppearance();
 				window.removeEventListener("keydown", onKeyDown);
+				window.removeEventListener("keyup", onKeyUp);
+				window.removeEventListener("blur", onWindowBlur);
+				document.removeEventListener("visibilitychange", onVisibilityChange);
 				window.removeEventListener("resize", onResize);
 				mobileInput.removeEventListener("input", readMobileInput);
 				boardEl.removeEventListener("click", onBoardClick);
+				focusExitEl.removeEventListener("click", exitFocusMode);
 				boardEl.remove();
 			},
 			setDifficulty(next) {
@@ -5121,12 +5801,20 @@
 			desk = snap.desk ? { ...snap.desk } : null;
 			return true;
 		}
-		async function loadConnection() {
+		async function loadConnection(options = {}) {
 			if (destroyed) return;
 			const seq = ++connectionSeq;
 			++poolSeq;
 			poolLoading = false;
 			sampleLoading = false;
+			if (options.clearCache) {
+				try {
+					await getDeckSource(backend).clearCache?.();
+				} catch (cause) {
+					console.warn("Could not clear the card cache", cause);
+				}
+				if (destroyed || seq !== connectionSeq) return;
+			}
 			if (backend === "mock") {
 				connection = "online";
 				connectionError = null;
@@ -5137,7 +5825,6 @@
 				return;
 			}
 			const src = getDeckSource("anki");
-			src.clearCache?.();
 			try {
 				const list = await src.listDecks();
 				if (destroyed || seq !== connectionSeq) return;
@@ -5543,8 +6230,10 @@
 							changeCardType(element.dataset.value || "word");
 							break;
 						case "retry":
-						case "reload":
 							loadConnection();
+							break;
+						case "reload":
+							loadConnection({ clearCache: true });
 							break;
 						case "try-demo":
 							changeBackend("mock");
@@ -5598,7 +6287,7 @@
 			key: "meaning",
 			id: "size-meaning",
 			label: "Definition",
-			hint: "The meaning shown on a word tile when you click the word.",
+			hint: "The meaning shown on the active word while you hold Shift or click the word.",
 			limits: SIZE_LIMITS.meaning
 		}
 	];
@@ -5610,8 +6299,7 @@
 		return `${Math.round(ratio * 10) / 10}%`;
 	}
 	function thresholdWeightText(difficulty, threshold) {
-		if (difficulty === "expert") return "2 misses per wrong key (Expert)";
-		if (difficulty === "master") return `${threshold} miss${threshold === 1 ? "" : "es"} per wrong key (Master — one wrong key adds the whole threshold)`;
+		if (difficulty === "expert") return `${threshold} miss${threshold === 1 ? "" : "es"} per wrong key (Expert — one wrong key adds the whole threshold)`;
 		return "1 miss per wrong key (Normal)";
 	}
 	function mountConfig(root) {
@@ -6006,20 +6694,13 @@
 			label: "Most misses"
 		}
 	];
-	const DIFFICULTIES = [
-		{
-			value: "normal",
-			label: "Normal"
-		},
-		{
-			value: "expert",
-			label: "Expert"
-		},
-		{
-			value: "master",
-			label: "Master"
-		}
-	];
+	const DIFFICULTIES = [{
+		value: "normal",
+		label: "Normal"
+	}, {
+		value: "expert",
+		label: "Expert"
+	}];
 	const CARD_TYPES = [{
 		value: "word",
 		label: "Word"
@@ -6041,7 +6722,9 @@
 			label: "Sentence"
 		}
 	];
-	const DIFFICULTY_HINT = "Normal 1 miss · Expert 2 · Master threshold = instant Mistake Book";
+	function difficultyHint$1(threshold) {
+		return `Normal +1 miss · Expert +${threshold} (whole threshold)`;
+	}
 	/** Set by the Mistake Book view so the next mount of TYPE starts in the mistake pool. */
 	let pendingMistakePool = false;
 	function requestMistakePool() {
@@ -6155,7 +6838,7 @@
 				parts.push(group("Order", MISTAKE_ORDERS.map((order) => chip("order", order.value, order.label, prefs.order === order.value)).join("")));
 				parts.push(group("Type", MISTAKE_KINDS.map((kind) => chip("mistake-kind", kind.value, kind.label, mistakeKind === kind.value)).join("")));
 			}
-			parts.push(group("Level", DIFFICULTIES.map((level) => chip("difficulty", level.value, level.label, prefs.difficulty === level.value)).join(""), `<span class="tt-chip-hint">${esc(DIFFICULTY_HINT)}</span>`));
+			parts.push(group("Level", DIFFICULTIES.map((level) => chip("difficulty", level.value, level.label, prefs.difficulty === level.value)).join(""), `<span class="tt-chip-hint">${esc(difficultyHint$1(prefs.mistakeThreshold))}</span>`));
 			return parts.join("");
 		}
 		function updateBookNote() {
@@ -6166,7 +6849,7 @@
 			}
 			const threshold = prefs.mistakeThreshold;
 			bookNoteEl.hidden = false;
-			bookNoteEl.innerHTML = `<span class="tt-book-note-text">Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? "" : "es"}. Each wrong key adds 1 miss on Normal, 2 on Expert, and ${threshold} on Master.</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
+			bookNoteEl.innerHTML = `<span class="tt-book-note-text">Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? "" : "es"}. Each wrong key adds 1 miss on Normal and ${threshold} on Expert.</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
 		}
 		function syncShell() {
 			if (destroyed) return;
@@ -6238,7 +6921,6 @@
 				countsKey = key;
 			}
 			const source = getDeckSource(backend);
-			source.clearCache?.();
 			try {
 				const results = await Promise.all(SOURCES.map((entry) => source.listCards(deck, entry.value)));
 				if (destroyed || seq !== countsSeq) return;
@@ -6479,7 +7161,7 @@
 					alert: {
 						tone: "empty",
 						title: "No Mistake Book words yet",
-						body: `Words join the Mistake Book once their cumulative misses reach ${threshold}. A wrong key adds 1 miss on Normal, 2 on Expert, and ${threshold} (instant) on Master.`,
+						body: `Words join the Mistake Book once their cumulative misses reach ${threshold}. A wrong key adds 1 miss on Normal and ${threshold} on Expert.`,
 						actions: [{
 							action: "mode",
 							value: "anki",
@@ -6635,6 +7317,32 @@
 			}
 			mountStage(cards, config, allStats);
 		}
+		async function reloadAll() {
+			if (destroyed) return;
+			controller?.abort();
+			controller = null;
+			loadSeq += 1;
+			countsSeq += 1;
+			destroyBoard();
+			counts = null;
+			countsKey = "";
+			offlineError = null;
+			stageState = {
+				kind: "loading",
+				message: "Reloading cards…"
+			};
+			statusText = "Reloading cards…";
+			syncShell();
+			renderStage();
+			try {
+				await getDeckSource(prefs.backend).clearCache?.();
+			} catch (cause) {
+				console.warn("Could not clear the card cache", cause);
+			}
+			if (destroyed) return;
+			if (poolMode === "anki") loadCounts();
+			await loadBoard();
+		}
 		async function loadBoard() {
 			if (destroyed) return;
 			controller?.abort();
@@ -6687,7 +7395,7 @@
 					break;
 				}
 				case "difficulty":
-					if (value !== "normal" && value !== "expert" && value !== "master") return;
+					if (value !== "normal" && value !== "expert") return;
 					if (prefs.difficulty === value) return;
 					updatePrefs({ difficulty: value });
 					break;
@@ -6704,12 +7412,7 @@
 					loadBoard();
 					break;
 				case "reload":
-					getDeckSource(prefs.backend).clearCache?.();
-					counts = null;
-					countsKey = "";
-					offlineError = null;
-					if (poolMode === "anki") loadCounts();
-					loadBoard();
+					reloadAll();
 					break;
 				case "retry":
 					counts = null;
@@ -6880,7 +7583,7 @@
       <div class="kl-mistakes-heading">
         <h1 class="kl-view-title">Mistake book</h1>
         <p class="kl-mistakes-lead">Words join the Book once their cumulative misses reach <strong class="kl-strong">${threshold}</strong>. Nothing here writes to Anki — review book words in the live typing board instead.</p>
-        <p class="kl-mistakes-legend">Wrong keys add misses: Normal +1 · Expert +2 · Master +${threshold} (instant). Misses are cumulative, so the Book keeps what needs work. Change the threshold in Config — currently ${missLabel(threshold)}.</p>
+        <p class="kl-mistakes-legend">Wrong keys add misses: Normal +1 · Expert +${threshold}. Misses are cumulative, so the Book keeps what needs work. Change the threshold in Config — currently ${missLabel(threshold)}.</p>
       </div>
       <div class="kl-mistakes-summary">
         <span>${stats.length} tracked</span>
@@ -7061,14 +7764,99 @@
 		} };
 	}
 	// _fork-build/src/fork/profile.ts
+	const GIS_SRC = "https://accounts.google.com/gsi/client";
+	const GOOGLE_SUB_RE = /^[A-Za-z0-9_-]{1,128}$/;
+	let scriptPromise = null;
+	function loadGsiScript() {
+		if (window.google?.accounts?.id) return Promise.resolve();
+		if (scriptPromise) return scriptPromise;
+		scriptPromise = new Promise((resolve, reject) => {
+			const existing = document.querySelector("script[data-google-gsi]");
+			if (existing) existing.remove();
+			const script = document.createElement("script");
+			let settled = false;
+			const finish = (error) => {
+				if (settled) return;
+				settled = true;
+				script.removeEventListener("load", onLoad);
+				script.removeEventListener("error", onError);
+				if (error) {
+					scriptPromise = null;
+					if (script.parentNode) script.remove();
+					reject(error);
+					return;
+				}
+				script.dataset.loaded = "1";
+				resolve();
+			};
+			const onLoad = () => {
+				if (window.google?.accounts?.id) finish();
+				else finish(/* @__PURE__ */ new Error("Google sign-in did not finish loading. Retry in a moment."));
+			};
+			const onError = () => {
+				finish(/* @__PURE__ */ new Error("Could not load Google sign-in. Check your connection and retry."));
+			};
+			script.addEventListener("load", onLoad);
+			script.addEventListener("error", onError);
+			script.src = GIS_SRC;
+			script.async = true;
+			script.defer = true;
+			script.dataset.googleGsi = "1";
+			document.head.appendChild(script);
+		});
+		return scriptPromise;
+	}
+	function decodeJwtPayload(token) {
+		const parts = token.split(".");
+		if (parts.length !== 3) return null;
+		const body = parts[1].replace(/=+$/, "");
+		if (!body || !/^[A-Za-z0-9_-]+$/.test(body)) return null;
+		const base64 = body.replace(/-/g, "+").replace(/_/g, "/");
+		const padded = base64 + "=".repeat((4 - base64.length % 4) % 4);
+		try {
+			const binary = atob(padded);
+			const bytes = new Uint8Array(binary.length);
+			for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+			const text = new TextDecoder("utf-8").decode(bytes);
+			const parsed = JSON.parse(text);
+			return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+		} catch {
+			return null;
+		}
+	}
+	/** Verify the Google ID token locally before creating or switching a local profile. */
+	function identityFromCredential(token, clientId) {
+		const payload = decodeJwtPayload(token);
+		if (!payload) throw new Error("Google sign-in returned an unreadable response.");
+		const issuer = typeof payload.iss === "string" ? payload.iss : "";
+		if (issuer !== "accounts.google.com" && issuer !== "https://accounts.google.com") throw new Error("Google sign-in issuer did not match.");
+		if (typeof payload.aud !== "string" || payload.aud !== clientId) throw new Error("Google sign-in was meant for a different app.");
+		const exp = Number(payload.exp);
+		if (!Number.isFinite(exp) || exp * 1e3 <= Date.now()) throw new Error("Google sign-in expired. Try again.");
+		const sub = typeof payload.sub === "string" ? payload.sub : "";
+		if (!GOOGLE_SUB_RE.test(sub)) throw new Error("Google sign-in returned an invalid account id.");
+		return {
+			sub,
+			name: typeof payload.name === "string" ? payload.name : void 0,
+			email: typeof payload.email === "string" ? payload.email : void 0,
+			picture: typeof payload.picture === "string" ? payload.picture : void 0
+		};
+	}
 	function initialOf(name) {
 		const trimmed = name.trim();
 		return trimmed ? Array.from(trimmed)[0].toUpperCase() : "G";
 	}
+	function profileMeta(profile, guest) {
+		if (guest) return "Default local history";
+		if (profile.googleSub) return profile.email ? `Google account · ${profile.email}` : "Google account";
+		return "Local profile";
+	}
 	function profileRowHTML(profile, active, guest) {
-		const meta = guest ? "Default local history" : "Local profile";
+		const meta = profileMeta(profile, guest);
+		const picture = profile.googleSub ? profile.picture : void 0;
+		const avatar = picture ? `<span class="kl-profile-avatar kl-profile-avatar-photo" aria-hidden="true"><img src="${esc(picture)}" alt="" referrerpolicy="no-referrer" loading="lazy" /></span>` : `<span class="kl-profile-avatar" aria-hidden="true">${esc(initialOf(profile.name))}</span>`;
 		return `<button type="button" class="kl-profile-row${active ? " is-active" : ""}" data-profile-switch="${esc(profile.id)}" aria-pressed="${active}">
-    <span class="kl-profile-avatar" aria-hidden="true">${esc(initialOf(profile.name))}</span>
+    ${avatar}
     <span class="kl-profile-row-text">
       <span class="kl-profile-row-name">${esc(profile.name)}</span>
       <span class="kl-profile-row-meta">${esc(meta)}</span>
@@ -7085,12 +7873,12 @@
 		backdrop.innerHTML = `<div class="kl-profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
     <div class="kl-profile-modal-head">
       <div>
-        <p class="kl-view-eyebrow">Local profile</p>
+        <p class="kl-view-eyebrow">Profiles</p>
         <h2 class="kl-profile-modal-title" id="profile-modal-title">Your progress</h2>
       </div>
       <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn" data-profile-close aria-label="Close profile dialog" title="Close">${icon("x", 16)}</button>
     </div>
-    <p class="kl-profile-modal-lead">Everything stays in this browser. Sign in with a name to keep a separate history, heatmap and mistake book for each person.</p>
+    <p class="kl-profile-modal-lead">Everything stays in this browser. Sign in with a name or a Google account to keep a separate history, heatmap and mistake book for each person. Google sign-in only labels a local profile — progress is not uploaded or synced.</p>
     <div class="kl-profile-list" data-profile-list></div>
     <form class="kl-profile-form" data-profile-form novalidate>
       <label for="profile-name-input" class="kl-label">Sign in with a name</label>
@@ -7098,16 +7886,45 @@
         <input id="profile-name-input" class="kl-input" type="text" maxlength="32" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Seki" />
         <button type="submit" class="kl-btn kl-btn-primary">${icon("arrowRight", 14)} Sign in</button>
       </div>
-      <p class="kl-hint">A new name creates a fresh profile. An existing name opens it right away. Guest keeps the history you already have.</p>
+      <p class="kl-hint">A new name creates a fresh local profile. An existing name opens it right away. Guest keeps the history you already have.</p>
       <p class="kl-profile-error" role="alert" data-profile-error hidden></p>
     </form>
+    <div class="kl-profile-google" data-google-block>
+      <div class="kl-profile-google-head">
+        <div>
+          <h3 class="kl-profile-google-title">Google account</h3>
+          <p class="kl-hint">Uses Google to name your local profile. No cloud sync and nothing is sent to Anki.</p>
+        </div>
+        <button type="button" class="kl-btn kl-btn-ghost kl-btn-sm" data-google-setup-toggle aria-expanded="false" hidden>Client ID</button>
+      </div>
+      <div class="kl-profile-google-setup" data-google-setup hidden>
+        <label for="google-client-id" class="kl-label">Google OAuth Client ID</label>
+        <div class="kl-profile-form-row">
+          <input id="google-client-id" class="kl-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" />
+          <button type="button" class="kl-btn kl-btn-primary" data-google-save>Save</button>
+          <button type="button" class="kl-btn kl-btn-ghost" data-google-clear>Clear</button>
+        </div>
+        <p class="kl-hint">In Google Cloud Console, authorize <code>http://localhost:4173</code> as a JavaScript origin for this Client ID. It is stored only in this browser.</p>
+      </div>
+      <div class="kl-profile-google-slot" data-google-slot></div>
+      <p class="kl-profile-google-status" data-google-status role="status" aria-live="polite"></p>
+    </div>
   </div>`;
 		document.body.appendChild(backdrop);
 		const list = backdrop.querySelector("[data-profile-list]");
 		const form = backdrop.querySelector("[data-profile-form]");
 		const input = backdrop.querySelector("#profile-name-input");
 		const errorBox = backdrop.querySelector("[data-profile-error]");
+		const googleSetup = backdrop.querySelector("[data-google-setup]");
+		const googleSetupToggle = backdrop.querySelector("[data-google-setup-toggle]");
+		const googleInput = backdrop.querySelector("#google-client-id");
+		const googleSave = backdrop.querySelector("[data-google-save]");
+		const googleClear = backdrop.querySelector("[data-google-clear]");
+		const googleSlot = backdrop.querySelector("[data-google-slot]");
+		const googleStatus = backdrop.querySelector("[data-google-status]");
 		let opener = null;
+		let googleSeq = 0;
+		let setupOpen = false;
 		function syncChip() {
 			const active = getActiveProfile();
 			document.querySelectorAll("[data-profile-name]").forEach((label) => {
@@ -7136,6 +7953,89 @@
 			errorBox.textContent = message;
 			input.setAttribute("aria-invalid", "true");
 		}
+		function setGoogleMessage(message, tone) {
+			googleStatus.textContent = message;
+			googleStatus.classList.toggle("is-error", tone === "error");
+			googleStatus.classList.toggle("is-ok", tone === "ok");
+		}
+		function applySetupVisibility() {
+			const configured = Boolean(loadGoogleClientId());
+			if (!configured) setupOpen = true;
+			googleSetup.hidden = !setupOpen;
+			googleSetupToggle.hidden = !configured;
+			googleSetupToggle.textContent = setupOpen ? "Done" : "Client ID";
+			googleSetupToggle.setAttribute("aria-expanded", String(setupOpen));
+		}
+		function googleRetryHTML() {
+			return `<button type="button" class="kl-btn kl-btn-ghost kl-btn-sm" data-google-retry>${icon("refresh", 14)} Retry Google sign-in</button>`;
+		}
+		function handleCredential(response, clientId) {
+			const token = typeof response?.credential === "string" ? response.credential : "";
+			if (!token) {
+				setGoogleMessage("Google sign-in did not return a credential. Try again.", "error");
+				return;
+			}
+			try {
+				signInGoogleProfile(identityFromCredential(token, clientId));
+				showError(null);
+				closeModal(true);
+			} catch (cause) {
+				setGoogleMessage(cause instanceof Error && cause.message ? cause.message : "Could not sign in with Google.", "error");
+			}
+		}
+		async function renderGoogle(seq) {
+			if (seq !== googleSeq || backdrop.hidden) return;
+			const clientId = loadGoogleClientId();
+			googleSlot.innerHTML = "";
+			applySetupVisibility();
+			if (!clientId) {
+				setGoogleMessage("Google sign-in is not set up yet. Add a Client ID below to turn it on.", "neutral");
+				return;
+			}
+			setGoogleMessage("Loading Google sign-in…", "neutral");
+			googleSlot.innerHTML = `<span class="kl-profile-google-loading">${spinner(14)} Checking Google sign-in…</span>`;
+			try {
+				await loadGsiScript();
+			} catch (cause) {
+				if (seq !== googleSeq || backdrop.hidden) return;
+				setGoogleMessage(cause instanceof Error && cause.message ? cause.message : "Could not load Google sign-in. Check your connection and retry.", "error");
+				googleSlot.innerHTML = googleRetryHTML();
+				return;
+			}
+			if (seq !== googleSeq || backdrop.hidden) return;
+			const googleId = window.google?.accounts?.id;
+			if (!googleId) {
+				setGoogleMessage("Google sign-in did not finish loading. Retry in a moment.", "error");
+				googleSlot.innerHTML = googleRetryHTML();
+				return;
+			}
+			try {
+				googleSlot.innerHTML = "";
+				const buttonHost = document.createElement("div");
+				buttonHost.className = "kl-google-button";
+				googleSlot.appendChild(buttonHost);
+				googleId.initialize({
+					client_id: clientId,
+					callback: (response) => handleCredential(response, clientId),
+					auto_select: false,
+					cancel_on_tap_outside: true,
+					ux_mode: "popup"
+				});
+				googleId.renderButton(buttonHost, {
+					type: "standard",
+					theme: "outline",
+					size: "large",
+					text: "signin_with",
+					shape: "pill",
+					width: 260
+				});
+				setGoogleMessage("Sign in with Google to open a local profile for that account.", "neutral");
+			} catch {
+				if (seq !== googleSeq || backdrop.hidden) return;
+				setGoogleMessage("Could not start Google sign-in. Check the Client ID and retry.", "error");
+				googleSlot.innerHTML = googleRetryHTML();
+			}
+		}
 		function onKeyDown(event) {
 			if (event.key === "Escape") {
 				event.preventDefault();
@@ -7149,14 +8049,24 @@
 			opener = trigger;
 			showError(null);
 			renderList();
+			googleInput.value = loadGoogleClientId();
+			googleInput.removeAttribute("aria-invalid");
+			setupOpen = !loadGoogleClientId();
+			googleSlot.innerHTML = "";
+			setGoogleMessage("", "neutral");
 			backdrop.hidden = false;
 			document.addEventListener("keydown", onKeyDown);
 			backdrop.addEventListener("click", onBackdropClick);
+			renderGoogle(++googleSeq);
 			window.setTimeout(() => input.focus({ preventScroll: true }), 0);
 		}
 		function closeModal(returnFocus) {
 			if (backdrop.hidden) return;
 			backdrop.hidden = true;
+			googleSeq += 1;
+			try {
+				window.google?.accounts?.id?.disableAutoSelect?.();
+			} catch {}
 			document.removeEventListener("keydown", onKeyDown);
 			backdrop.removeEventListener("click", onBackdropClick);
 			if (returnFocus) opener?.focus({ preventScroll: true });
@@ -7192,6 +8102,34 @@
 		input.addEventListener("input", () => {
 			if (!errorBox.hidden) showError(null);
 		});
+		googleSetupToggle.addEventListener("click", () => {
+			setupOpen = !setupOpen;
+			applySetupVisibility();
+		});
+		googleSave.addEventListener("click", () => {
+			try {
+				const value = saveGoogleClientId(googleInput.value);
+				googleInput.value = value;
+				googleInput.removeAttribute("aria-invalid");
+				setupOpen = false;
+				renderGoogle(++googleSeq);
+			} catch (cause) {
+				googleInput.setAttribute("aria-invalid", "true");
+				setGoogleMessage(cause instanceof Error && cause.message ? cause.message : "Enter a valid Google OAuth Client ID.", "error");
+				googleInput.focus();
+			}
+		});
+		googleClear.addEventListener("click", () => {
+			clearGoogleClientId();
+			googleInput.value = "";
+			googleInput.removeAttribute("aria-invalid");
+			setupOpen = true;
+			renderGoogle(++googleSeq);
+		});
+		googleSlot.addEventListener("click", (event) => {
+			if (!event.target?.closest("[data-google-retry]")) return;
+			renderGoogle(++googleSeq);
+		});
 		onProfileChange(() => {
 			syncChip();
 			if (!backdrop.hidden) renderList();
@@ -7217,23 +8155,17 @@
 		"Reset",
 		"Profile"
 	];
-	const DIFFICULTY_OPTIONS = [
-		{
-			value: "normal",
-			label: "Normal",
-			hint: "Normal 1 miss per wrong key"
-		},
-		{
-			value: "expert",
-			label: "Expert",
-			hint: "Expert 2 misses per wrong key"
-		},
-		{
-			value: "master",
-			label: "Master",
-			hint: "Master threshold = instant Mistake Book"
-		}
-	];
+	const DIFFICULTY_OPTIONS = [{
+		value: "normal",
+		label: "Normal"
+	}, {
+		value: "expert",
+		label: "Expert"
+	}];
+	function difficultyHint(value, threshold) {
+		if (value === "expert") return `Expert — one wrong key adds ${threshold} miss${threshold === 1 ? "" : "es"} (whole threshold)`;
+		return "Normal — one wrong key adds 1 miss";
+	}
 	function flatOptions(groups) {
 		return groups.flatMap((group) => group.options.map((option) => ({
 			...option,
@@ -7353,7 +8285,7 @@
 				id: `difficulty-${option.value}`,
 				group: "Difficulty",
 				label: option.label,
-				hint: option.hint,
+				hint: difficultyHint(option.value, prefs.mistakeThreshold),
 				keywords: "typing strictness mode",
 				active: prefs.difficulty === option.value,
 				run: () => {
@@ -7605,8 +8537,8 @@
 					id: `profile-${profile.id}`,
 					group: "Profile",
 					label: active ? `${profile.name} (current)` : `Switch to ${profile.name}`,
-					hint: "Local profile",
-					keywords: "account user profile switch sign in",
+					hint: profile.googleSub ? `Google account${profile.email ? ` · ${profile.email}` : ""}` : "Local profile",
+					keywords: "account user profile switch sign in google",
 					active,
 					run: () => {
 						if (!active) switchProfile(profile.id);
@@ -8109,8 +9041,7 @@
 	};
 	const DIFFICULTY_LABEL = {
 		normal: "Normal",
-		expert: "Expert",
-		master: "Master"
+		expert: "Expert"
 	};
 	function formatDuration(ms) {
 		const safe = Math.max(0, Math.round(ms));
@@ -8145,7 +9076,7 @@
 		}).join("")}</ul>`;
 	}
 	function cleanListHTML(clean, zeroTyped) {
-		if (clean.length === 0) return `<p class="kl-summary-empty">${zeroTyped ? "No cards were touched before the test ended." : "No clean first-try clears this session. Missed cards went back into the cycle."}</p>`;
+		if (clean.length === 0) return `<p class="kl-summary-empty">${zeroTyped ? "No cards were touched before the test ended." : "No clean first-try clears this session. Missed words stay in the loop until cleared."}</p>`;
 		return `<ul class="kl-summary-list">${clean.map((outcome) => `<li class="kl-summary-item kl-summary-item-tight">
         <div class="kl-summary-main">
           <div class="kl-summary-title-row">
@@ -8195,7 +9126,7 @@
           <div class="kl-summary-stat">
             <p class="kl-stat-num kl-tabular${summary.misses > 0 ? " kl-text-bad" : ""}">${summary.misses}</p>
             <p class="kl-stat-label">Wrong keys</p>
-            <p class="kl-stat-sub">${summary.misses === 0 ? "none this test" : "sent back in the cycle"}</p>
+            <p class="kl-stat-sub">${summary.misses === 0 ? "none this test" : "still in the loop"}</p>
           </div>
           <div class="kl-summary-stat">
             <p class="kl-stat-num kl-tabular">${summary.cycles}</p>
@@ -8213,7 +9144,7 @@
           <section class="kl-panel kl-panel-pad" aria-label="Missed first">
             <div class="kl-section-head">
               <h2 class="kl-section-title">Missed first (${missed.length})</h2>
-              <span class="kl-section-note">Went back in the cycle · Anki untouched</span>
+              <span class="kl-section-note">Still in the loop · Anki untouched</span>
             </div>
             ${missedListHTML(missed, zeroTyped)}
           </section>

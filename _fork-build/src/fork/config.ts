@@ -48,7 +48,7 @@ const SIZE_ROWS: {
     key: 'meaning',
     id: 'size-meaning',
     label: 'Definition',
-    hint: 'The meaning shown on a word tile when you click the word.',
+    hint: 'The meaning shown on the active word while you hold Shift or click the word.',
     limits: SIZE_LIMITS.meaning,
   },
 ];
@@ -73,9 +73,8 @@ function percent(value: number, min: number, max: number): string {
 }
 
 function thresholdWeightText(difficulty: SavedPrefs['difficulty'], threshold: number): string {
-  if (difficulty === 'expert') return '2 misses per wrong key (Expert)';
-  if (difficulty === 'master') {
-    return `${threshold} miss${threshold === 1 ? '' : 'es'} per wrong key (Master — one wrong key adds the whole threshold)`;
+  if (difficulty === 'expert') {
+    return `${threshold} miss${threshold === 1 ? '' : 'es'} per wrong key (Expert — one wrong key adds the whole threshold)`;
   }
   return '1 miss per wrong key (Normal)';
 }

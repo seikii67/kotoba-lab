@@ -59,11 +59,17 @@ const GROUP_ORDER = [
   'Profile',
 ];
 
-const DIFFICULTY_OPTIONS: { value: Difficulty; label: string; hint: string }[] = [
-  { value: 'normal', label: 'Normal', hint: 'Normal 1 miss per wrong key' },
-  { value: 'expert', label: 'Expert', hint: 'Expert 2 misses per wrong key' },
-  { value: 'master', label: 'Master', hint: 'Master threshold = instant Mistake Book' },
+const DIFFICULTY_OPTIONS: { value: Difficulty; label: string }[] = [
+  { value: 'normal', label: 'Normal' },
+  { value: 'expert', label: 'Expert' },
 ];
+
+function difficultyHint(value: Difficulty, threshold: number): string {
+  if (value === 'expert') {
+    return `Expert — one wrong key adds ${threshold} miss${threshold === 1 ? '' : 'es'} (whole threshold)`;
+  }
+  return 'Normal — one wrong key adds 1 miss';
+}
 
 function flatOptions(groups: OptionGroup[]): FlatOption[] {
   return groups.flatMap((group) => group.options.map((option) => ({ ...option, group: group.label })));
@@ -157,7 +163,7 @@ export function initPalette(options: PaletteOptions): void {
       id: `difficulty-${option.value}`,
       group: 'Difficulty',
       label: option.label,
-      hint: option.hint,
+      hint: difficultyHint(option.value, prefs.mistakeThreshold),
       keywords: 'typing strictness mode',
       active: prefs.difficulty === option.value,
       run: () => {
@@ -408,8 +414,8 @@ export function initPalette(options: PaletteOptions): void {
         id: `profile-${profile.id}`,
         group: 'Profile',
         label: active ? `${profile.name} (current)` : `Switch to ${profile.name}`,
-        hint: 'Local profile',
-        keywords: 'account user profile switch sign in',
+        hint: profile.googleSub ? `Google account${profile.email ? ` · ${profile.email}` : ''}` : 'Local profile',
+        keywords: 'account user profile switch sign in google',
         active,
         run: () => {
           if (!active) switchProfile(profile.id);

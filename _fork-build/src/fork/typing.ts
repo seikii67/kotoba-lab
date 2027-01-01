@@ -46,15 +46,29 @@ export interface BoardHandle {
   focus(): void;
 }
 
-/** How long a wrong key flashes red on the active tile before the next card comes up. */
-const WRONG_FLASH_MS = 140;
+/** How long the finished top row stays visible before it is removed and the next row rises. */
+const ROW_LOCK_MS = 180;
+/** How long the active word stays locked and shaking after a wrong key. */
+const WRONG_LOCK_MS = 450;
 const TOAST_MS = 1600;
 const NARROW_BREAKPOINT = 680;
+
+type LockState = 'none' | 'wrong' | 'row';
 
 interface TouchEntry {
   misses: number;
   firstKind: FirstTry | null;
   firstMs: number;
+}
+
+interface TileState {
+  index: number;
+  card: StudyCard;
+  el: HTMLElement;
+  wordEl: HTMLElement;
+  romajiEl: HTMLElement;
+  meaningEl: HTMLElement;
+  sentence: boolean;
 }
 
 export function sentenceSegmentsHTML(segments: FuriganaSegment[]): string {
@@ -117,10 +131,11 @@ function sentenceIsPending(raw: string, normalized: string, accepted: string[]):
 /**
  * The live TangoType-style typing board.
  *
- * Loaded cards sit in an endless cycle: the active word is the top-left tile, upcoming
- * words follow after it. A clean clear marks the tile done and moves it behind the rest;
- * a wrong key flashes the tile red and moves on without clearing, so the word comes back
- * later in the cycle. Clearing every card once completes a cycle and starts the next.
+ * Fixed slots form a contiguous cyclic window of the loaded cards. The active word sits
+ * in the top row; a correct answer fades its tile in place and moves to the tile on its
+ * right. When the row is used up it fades out, the remaining rows shift up and a fresh
+ * row enters at the bottom. A wrong key shakes the active tile and keeps the same word
+ * active after a short lock. Clearing every card finishes a cycle; the loop continues.
  */
 export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   const { cards, config } = props;
@@ -171,9 +186,13 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   boardEl.className = 'tt-board';
   boardEl.innerHTML = `
     <div class="tt-hint-row" aria-hidden="true">
-      <span class="tt-hint"><kbd class="tt-key">TAB</kbd> TOGGLE ROMAJI READINGS</span>
+      <span class="tt-hint"><kbd class="tt-key">TAB</kbd> ROMAJI READINGS</span>
       <span class="tt-hint-dot">•</span>
-      <span class="tt-hint"><kbd class="tt-key">CLICK WORD</kbd> SHOW MEANING</span>
+      <span class="tt-hint"><kbd class="tt-key">SHIFT</kbd> HOLD FOR MEANING</span>
+      <span class="tt-hint-dot">•</span>
+      <span class="tt-hint"><kbd class="tt-key">CLICK WORD</kbd> TOGGLE MEANING</span>
+      <span class="tt-hint-dot">•</span>
+      <span class="tt-hint"><kbd class="tt-key">ESC</kbd> SHOW UI</span>
     </div>
     <div class="tt-grid" id="tt-grid"></div>
     <div class="tt-input-wrap">
@@ -193,6 +212,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       <span class="tt-foot-sep" aria-hidden="true">/</span>
       <span class="tt-foot tt-foot-end">CTRL + ENTER TO END TEST</span>
     </div>
+    <button type="button" class="tt-focus-exit" id="tt-focus-exit" aria-label="Show typing UI">Show UI <kbd class="tt-key">ESC</kbd></button>
     <div class="tt-toast" id="tt-toast" role="status" aria-live="polite"></div>`;
 
   stage.appendChild(boardEl);
@@ -204,26 +224,34 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   const wordsTypedEl = boardEl.querySelector<HTMLElement>('#tt-words-typed') as HTMLElement;
   const cycleEl = boardEl.querySelector<HTMLElement>('#tt-cycle') as HTMLElement;
   const toastEl = boardEl.querySelector<HTMLElement>('#tt-toast') as HTMLElement;
+  const focusExitEl = boardEl.querySelector<HTMLButtonElement>('#tt-focus-exit') as HTMLButtonElement;
 
   /* ------------------------------------------------------------ typing state */
 
   let destroyed = false;
   let finished = false;
-  let locked = false;
+  let lockState: LockState = 'none';
   let attemptToken = 0;
   let wrongTimer: number | null = null;
+  let rowTimer: number | null = null;
   let toastTimer: number | null = null;
   let session: WordTypingSession | null = null;
   let sentenceRaw = '';
   let cardStartedAt = performance.now();
   const startedAt = performance.now();
   let mobileInputLast = '';
-  let flash: { text: string; wrong: number } | null = null;
 
   let typedTotal = 0;
   let missesTotal = 0;
   const touches = new Map<number, TouchEntry>();
+  /** Meaning toggled by click, keyed by cardId. */
   const meaningOpen = new Set<number>();
+  let shiftHeld = false;
+  let focusMode = false;
+
+  /** Persistent slot tiles, ordered row by row from the top-left slot. */
+  const tiles: TileState[] = [];
+  let activeSlot = 0;
 
   function touch(cardId: number): TouchEntry {
     let entry = touches.get(cardId);
@@ -255,79 +283,121 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     boardEl.classList.toggle('tt-hide-romaji', !romajiOn);
   }
 
-  function renderGrid(): void {
-    const rows = clamp(Math.round(appearance.rowCount), ROW_LIMITS.min, ROW_LIMITS.max);
-    const windowSize = Math.min(rows * currentCols, cards.length);
-    gridEl.style.setProperty('--tt-cols', String(currentCols));
-    let html = '';
-    for (let offset = 0; offset < windowSize; offset += 1) {
-      const index = queue.indexAtOffset(offset);
-      const card = cards[index];
-      if (!card) continue;
-      const sentence = isSentenceCard(card);
-      let wordHTML = '';
-      let romajiHTML = '';
-      if (sentence && card.sentence) {
-        wordHTML = card.sentence.segments.length
-          ? sentenceSegmentsHTML(card.sentence.segments)
-          : esc(card.sentence.text);
-        romajiHTML = esc(card.sentence.reading || '');
-      } else {
-        const word = wordForCard(card);
-        wordHTML = esc(displayTextFor(word));
-        romajiHTML = [...typedRomajiFor(word)]
-          .map((ch) => `<span class="ch">${esc(ch)}</span>`)
-          .join('');
+  function activeTileRaw(): TileState | null {
+    return tiles[activeSlot] ?? null;
+  }
+
+  /** The active tile; during a row lock the next word is not highlighted yet. */
+  function activeTile(): TileState | null {
+    return lockState === 'row' ? null : activeTileRaw();
+  }
+
+  function createTile(index: number, sentence: boolean): TileState {
+    const card = cards[index];
+    const el = document.createElement('div');
+    el.className = 'tt-tile';
+    el.dataset.index = String(index);
+    if (sentence) el.classList.add('is-sentence');
+
+    const mark = document.createElement('span');
+    mark.className = 'tt-tile-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = '✓';
+
+    const wordEl = document.createElement('div');
+    wordEl.className = `tt-word ${fontClass}`;
+
+    const romajiEl = document.createElement('div');
+    romajiEl.className = 'tt-romaji';
+
+    if (sentence && card.sentence) {
+      wordEl.innerHTML = card.sentence.segments.length
+        ? sentenceSegmentsHTML(card.sentence.segments)
+        : esc(card.sentence.text);
+      romajiEl.textContent = card.sentence.reading || '';
+    } else {
+      const word = wordForCard(card);
+      wordEl.textContent = displayTextFor(word);
+      for (const ch of [...typedRomajiFor(word)]) {
+        const span = document.createElement('span');
+        span.className = 'ch';
+        span.textContent = ch;
+        romajiEl.appendChild(span);
       }
-      const classes = ['tt-tile'];
-      if (offset === 0) classes.push('tt-active');
-      if (queue.isCleared(index)) classes.push('is-cleared');
-      if (meaningOpen.has(index)) classes.push('is-meaning');
-      if (sentence) classes.push('is-sentence');
-      if (offset === 0 && locked) classes.push('tt-wrong');
-      html += `<div class="${classes.join(' ')}" data-index="${index}" data-offset="${offset}">
-        <span class="tt-tile-mark" aria-hidden="true">✓</span>
-        <div class="tt-word ${fontClass}">${wordHTML}</div>
-        <div class="tt-romaji">${romajiHTML}</div>
-        <div class="tt-meaning">${esc(card.meaning || '')}</div>
-      </div>`;
     }
-    gridEl.innerHTML = html;
+
+    const meaningEl = document.createElement('div');
+    meaningEl.className = 'tt-meaning';
+    meaningEl.textContent = card.meaning || '';
+
+    el.append(mark, wordEl, romajiEl, meaningEl);
+    return { index, card, el, wordEl, romajiEl, meaningEl, sentence };
+  }
+
+  /** Lay the persistent tiles out into rows of `currentCols` columns. */
+  function layoutRows(): void {
+    gridEl.style.setProperty('--tt-cols', String(currentCols));
+    gridEl.innerHTML = '';
+    const fragment = document.createDocumentFragment();
+    for (let start = 0; start < tiles.length; start += currentCols) {
+      const row = document.createElement('div');
+      row.className = 'tt-row';
+      const end = Math.min(start + currentCols, tiles.length);
+      for (let index = start; index < end; index += 1) {
+        row.appendChild(tiles[index].el);
+      }
+      fragment.appendChild(row);
+    }
+    gridEl.appendChild(fragment);
+  }
+
+  function syncActiveTile(): void {
+    const active = activeTile();
+    for (const tile of tiles) {
+      tile.el.classList.toggle('tt-active', tile === active);
+    }
+  }
+
+  function syncMeanings(): void {
+    const active = activeTile();
+    for (const tile of tiles) {
+      const show = meaningOpen.has(tile.card.cardId) || (shiftHeld && tile === active);
+      tile.el.classList.toggle('is-meaning', show);
+    }
   }
 
   function updateActiveDisplay(): void {
     if (destroyed) return;
-    const tile = gridEl.querySelector<HTMLElement>('.tt-tile.tt-active');
-    if (!tile) return;
-    const card = queue.current();
-    if (!card || isSentenceCard(card) || !session) return;
-    const state = session.getState();
-    const validCount = Math.max(0, state.typed.length - state.wrong);
-    const showCaret = !locked && state.wrong === 0;
-    const spans = tile.querySelectorAll<HTMLElement>('.tt-romaji .ch');
-    spans.forEach((span, index) => {
-      span.classList.toggle('done', index < validCount);
-      span.classList.toggle('cur', showCaret && index === validCount);
-    });
+    const active = activeTile();
+    for (const tile of tiles) {
+      const spans = tile.romajiEl.querySelectorAll<HTMLElement>('.ch');
+      const isLive = tile === active && session !== null && !finished && lockState === 'none' && !tile.sentence;
+      if (!isLive || !session) {
+        spans.forEach((span) => span.classList.remove('done', 'cur'));
+        continue;
+      }
+      const state = session.getState();
+      const validCount = Math.max(0, state.typed.length - state.wrong);
+      const showCaret = state.wrong === 0;
+      spans.forEach((span, index) => {
+        span.classList.toggle('done', index < validCount);
+        span.classList.toggle('cur', showCaret && index === validCount);
+      });
+    }
   }
 
   function renderInputBox(): void {
     inputTextEl.innerHTML = '';
     let chars: string[] = [];
     let wrong = 0;
-    if (locked && flash) {
-      chars = [...flash.text];
-      wrong = Math.min(flash.wrong, chars.length);
-    } else {
-      const card = queue.current();
-      if (card) {
-        if (isSentenceCard(card)) {
-          chars = [...normalizeSentenceAnswer(sentenceRaw)];
-        } else if (session) {
-          const state = session.getState();
-          chars = state.typed;
-          wrong = state.wrong;
-        }
+    const card = queue.current();
+    if (!finished && card && lockState === 'none') {
+      if (isSentenceCard(card)) {
+        chars = [...normalizeSentenceAnswer(sentenceRaw)];
+      } else if (session) {
+        const state = session.getState();
+        chars = state.typed;
+        wrong = state.wrong;
       }
     }
     const validCount = Math.max(0, chars.length - wrong);
@@ -356,6 +426,67 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }, TOAST_MS);
   }
 
+  /**
+   * Build (or rebuild) the visible cyclic window around the current cursor. The window
+   * holds W = min(rows * cols, cards.length) contiguous slots starting at the cursor.
+   */
+  function populateTiles(): void {
+    const rows = clamp(Math.round(appearance.rowCount), ROW_LIMITS.min, ROW_LIMITS.max);
+    const windowSize = Math.min(rows * currentCols, cards.length);
+    tiles.length = 0;
+    for (let offset = 0; offset < windowSize; offset += 1) {
+      const index = queue.indexAtOffset(offset);
+      if (index < 0) continue;
+      const card = cards[index];
+      if (!card) continue;
+      const tile = createTile(index, isSentenceCard(card));
+      if (queue.isCleared(index)) tile.el.classList.add('is-cleared');
+      tiles.push(tile);
+    }
+    activeSlot = 0;
+    layoutRows();
+  }
+
+  function rebuildAroundCursor(): void {
+    if (destroyed || finished) return;
+    const wasLock = lockState;
+    if (wasLock === 'row') {
+      if (rowTimer !== null) {
+        clearTimeout(rowTimer);
+        rowTimer = null;
+      }
+      lockState = 'none';
+    }
+    populateTiles();
+    if (wasLock === 'wrong') {
+      session = null;
+      mobileInput.value = '';
+      mobileInputLast = '';
+      const active = tiles[0];
+      if (active) {
+        active.el.classList.add('tt-wrong');
+        active.el.classList.add('tt-shake');
+      }
+      lockState = 'wrong';
+      syncActiveTile();
+      syncMeanings();
+      updateActiveDisplay();
+      renderInputBox();
+      return;
+    }
+    lockState = 'none';
+    if (wasLock === 'row') {
+      // The completed row is gone; the cursor already points at the next word.
+      startActive();
+      return;
+    }
+    // Unlocked: keep the live session, sentence input and mobile input untouched.
+    syncActiveTile();
+    syncMeanings();
+    updateActiveDisplay();
+    renderInputBox();
+  }
+
   /* ------------------------------------------------------------- card results */
 
   function startActive(): void {
@@ -368,6 +499,8 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     sentenceRaw = '';
     mobileInputLast = '';
     mobileInput.value = '';
+    const tile = activeTile();
+    if (tile) tile.el.classList.remove('tt-wrong', 'tt-shake');
     if (isSentenceCard(card)) {
       session = null;
     } else {
@@ -377,31 +510,32 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
         keepMistakes: false,
         onKeySound: () => playKeySound(),
         onDisplayChange: () => {
-          if (token !== attemptToken || locked || finished || destroyed) return;
+          if (token !== attemptToken || lockState !== 'none' || finished || destroyed) return;
           updateActiveDisplay();
           renderInputBox();
         },
         onMistake: (typed) => {
-          if (token !== attemptToken || locked || finished || destroyed) return;
+          if (token !== attemptToken || lockState !== 'none' || finished || destroyed) return;
           const valid = commonPrefixLength(typed, canonical);
           handleWrong(card, typed, Math.max(1, typed.length - valid));
         },
         onComplete: () => {
-          if (token !== attemptToken || locked || finished || destroyed) return;
+          if (token !== attemptToken || lockState !== 'none' || finished || destroyed) return;
           handleCorrect(card);
         },
       });
     }
-    renderGrid();
+    syncActiveTile();
+    syncMeanings();
     updateActiveDisplay();
     renderInputBox();
     updateFooter();
   }
 
-  function handleWrong(card: StudyCard, typed: string, wrongCount: number): void {
-    if (locked || finished || destroyed) return;
+  function handleWrong(card: StudyCard, _typed: string, _wrongCount: number): void {
+    if (lockState !== 'none' || finished || destroyed) return;
     attemptToken += 1;
-    locked = true;
+    lockState = 'wrong';
     const elapsedMs = Math.max(0, Math.round(performance.now() - cardStartedAt));
     missesTotal += 1;
     const entry = touch(card.cardId);
@@ -410,39 +544,45 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       entry.firstKind = 'miss';
       entry.firstMs = elapsedMs;
     }
-    const now = Date.now();
     stats.set(
       card.cardId,
       applyAttempt(stats.get(card.cardId), card, {
         firstTry: 'miss',
         elapsedMs,
-        now,
+        now: Date.now(),
         missWeight: missWeightFor(difficulty, threshold),
       }),
     );
     dirty = true;
     notifyMistakeCount();
 
+    // Clear the input and session at once, but keep the same word active.
     session = null;
-    flash = { text: typed, wrong: Math.max(1, wrongCount) };
+    sentenceRaw = '';
     mobileInput.value = '';
     mobileInputLast = '';
-    gridEl.querySelector<HTMLElement>('.tt-tile.tt-active')?.classList.add('tt-wrong');
+    const tile = activeTileRaw();
+    if (tile) {
+      tile.el.classList.remove('tt-shake');
+      void tile.el.offsetWidth; // restart the shake animation for repeated mistakes
+      tile.el.classList.add('tt-wrong', 'tt-shake');
+    }
+    updateActiveDisplay();
     renderInputBox();
 
     if (wrongTimer !== null) clearTimeout(wrongTimer);
     wrongTimer = window.setTimeout(() => {
       wrongTimer = null;
       if (destroyed || finished) return;
-      locked = false;
-      flash = null;
-      queue.advance();
+      if (lockState !== 'wrong') return;
+      lockState = 'none';
+      activeTileRaw()?.el.classList.remove('tt-wrong', 'tt-shake');
       startActive();
-    }, WRONG_FLASH_MS);
+    }, WRONG_LOCK_MS);
   }
 
   function handleCorrect(card: StudyCard): void {
-    if (locked || finished || destroyed) return;
+    if (lockState !== 'none' || finished || destroyed) return;
     attemptToken += 1;
     const elapsedMs = Math.max(0, Math.round(performance.now() - cardStartedAt));
     stats.set(
@@ -456,18 +596,90 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       entry.firstMs = elapsedMs;
     }
     typedTotal += 1;
-    const cycleDone = queue.clearAt(queue.currentIndex());
+
+    const clearedIndex = queue.currentIndex();
+    const tile = activeTileRaw();
+    const cycleDone = queue.clearAt(clearedIndex);
     queue.advance();
-    if (cycleDone) showToast(`CYCLE ${queue.cycle} COMPLETE`);
+    session = null;
+    sentenceRaw = '';
+    mobileInput.value = '';
+    mobileInputLast = '';
+
+    if (tile) {
+      tile.el.classList.remove('tt-active', 'tt-wrong', 'tt-shake');
+      tile.el.classList.add('is-correct');
+    }
+    if (cycleDone) {
+      showToast(`CYCLE ${queue.cycle} COMPLETE`);
+      // The just-completed tiles stay faded until their row disappears; every other
+      // visible tile is back in the new cycle and loses its old cleared mark now.
+      for (const visible of tiles) {
+        if (!visible.el.classList.contains('is-correct')) visible.el.classList.remove('is-cleared');
+      }
+    }
+
+    const topRowLength = Math.min(currentCols, tiles.length);
+    const rowDone = activeSlot >= topRowLength - 1;
+    if (rowDone) lockState = 'row';
+
+    updateFooter();
+    syncActiveTile();
+    syncMeanings();
+    updateActiveDisplay();
+    renderInputBox();
+
+    if (rowDone) {
+      if (rowTimer !== null) clearTimeout(rowTimer);
+      rowTimer = window.setTimeout(() => {
+        rowTimer = null;
+        if (destroyed || finished) return;
+        if (lockState !== 'row') return;
+        finishRowLock();
+      }, ROW_LOCK_MS);
+      return;
+    }
+
+    activeSlot += 1;
+    lockState = 'none';
+    startActive();
+  }
+
+  /** Drop the finished top row, let the remaining rows rise and append a fresh row. */
+  function finishRowLock(): void {
+    if (destroyed || finished) return;
+    lockState = 'none';
+    const oldLength = tiles.length;
+    if (oldLength === 0) return;
+    const rowLength = Math.min(currentCols, oldLength);
+    const removed = tiles.splice(0, rowLength);
+    for (const tile of removed) tile.el.remove();
+
+    // The cursor already advanced by `rowLength`. The remaining slots sit at offsets
+    // 0..W-rowLength-1 relative to it; the appended tiles continue at W-rowLength..W-1.
+    const base = tiles.length;
+    for (let j = 0; j < rowLength; j += 1) {
+      const index = queue.indexAtOffset(base + j);
+      if (index < 0) continue;
+      const card = cards[index];
+      if (!card) continue;
+      const tile = createTile(index, isSentenceCard(card));
+      if (queue.isCleared(index)) tile.el.classList.add('is-cleared');
+      tiles.push(tile);
+    }
+
+    activeSlot = 0;
+    layoutRows();
     startActive();
   }
 
   /* ------------------------------------------------------------- typing paths */
 
   function handleAnswerKey(key: string): void {
-    if (locked || finished || destroyed) return;
+    if (lockState !== 'none' || finished || destroyed) return;
     const card = queue.current();
     if (!card) return;
+    if (key !== 'Backspace' && key.length === 1) enterFocusMode();
     if (isSentenceCard(card)) {
       if (key === 'Backspace') {
         playKeySound();
@@ -487,7 +699,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   }
 
   function processSentenceRaw(card: StudyCard): void {
-    if (locked || finished || destroyed) return;
+    if (lockState !== 'none' || finished || destroyed) return;
     const raw = sentenceRaw;
     const normalized = normalizeSentenceAnswer(raw);
     if (!normalized) {
@@ -503,18 +715,29 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       renderInputBox();
       return;
     }
-    // A wrong key sends the sentence to the back of the cycle straight away.
+    // Wrong key: stay on the same sentence, shake and lock briefly.
     sentenceRaw = '';
     handleWrong(card, normalized, 1);
   }
 
   function readMobileInput(): void {
-    if (locked || finished || destroyed) {
+    if (finished || destroyed) return;
+    const incoming = mobileInput.value;
+    if (lockState === 'row') {
+      // Finish the row immediately so a fast mobile typist does not lose the next letter.
+      if (rowTimer !== null) {
+        clearTimeout(rowTimer);
+        rowTimer = null;
+      }
+      finishRowLock();
+    }
+    if (lockState !== 'none') {
       mobileInput.value = '';
       mobileInputLast = '';
       return;
     }
-    const now = mobileInput.value;
+    mobileInput.value = incoming;
+    const now = incoming;
     const before = mobileInputLast;
     mobileInputLast = now;
     const token = attemptToken;
@@ -534,6 +757,26 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
   }
 
+  /* ---------------------------------------------------------- focus & meaning */
+
+  function enterFocusMode(): void {
+    if (focusMode || destroyed || finished) return;
+    focusMode = true;
+    document.body.classList.add('tt-focus-mode');
+  }
+
+  function exitFocusMode(): void {
+    if (!focusMode) return;
+    focusMode = false;
+    document.body.classList.remove('tt-focus-mode');
+  }
+
+  function setShift(held: boolean): void {
+    if (shiftHeld === held) return;
+    shiftHeld = held;
+    if (!destroyed) syncMeanings();
+  }
+
   /* ------------------------------------------------------------ ending a test */
 
   function finish(): void {
@@ -544,8 +787,14 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       clearTimeout(wrongTimer);
       wrongTimer = null;
     }
-    locked = false;
-    flash = null;
+    if (rowTimer !== null) {
+      clearTimeout(rowTimer);
+      rowTimer = null;
+    }
+    lockState = 'none';
+    session = null;
+    shiftHeld = false;
+    exitFocusMode();
     const outcomes: SessionOutcome[] = [];
     for (const card of cards) {
       const entry = touches.get(card.cardId);
@@ -596,6 +845,8 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
     if (overlaysOpen()) return;
 
+    if (event.key === 'Shift') setShift(true);
+
     const mod = event.ctrlKey || event.metaKey;
     if (mod && event.key === 'Enter') {
       event.preventDefault();
@@ -608,8 +859,34 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       toggleRomaji();
       return;
     }
+    if (event.key === 'Escape') {
+      if (focusMode) {
+        event.preventDefault();
+        exitFocusMode();
+      }
+      return;
+    }
     if (mod || event.altKey) return;
-    if (locked) {
+    if (event.key === 'Shift') return;
+    if (lockState === 'row') {
+      // A new key press finishes the row right away so fast typing never loses a letter.
+      if (event.key.length === 1) {
+        event.preventDefault();
+        if (rowTimer !== null) {
+          clearTimeout(rowTimer);
+          rowTimer = null;
+        }
+        finishRowLock();
+        handleAnswerKey(event.key);
+        return;
+      }
+      if (event.key === 'Backspace') {
+        event.preventDefault();
+        return;
+      }
+      return;
+    }
+    if (lockState !== 'none') {
       if (event.key.length === 1 || event.key === 'Backspace') event.preventDefault();
       return;
     }
@@ -624,20 +901,32 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
   }
 
+  function onKeyUp(event: KeyboardEvent): void {
+    if (destroyed) return;
+    if (event.key === 'Shift') setShift(false);
+  }
+
+  function onWindowBlur(): void {
+    if (destroyed) return;
+    setShift(false);
+  }
+
+  function onVisibilityChange(): void {
+    if (destroyed) return;
+    if (document.visibilityState === 'hidden') setShift(false);
+  }
+
   function onBoardClick(event: MouseEvent): void {
     const target = event.target as HTMLElement | null;
     if (!target) return;
-    const tile = target.closest<HTMLElement>('.tt-tile');
-    if (tile && gridEl.contains(tile)) {
-      const index = Number(tile.dataset.index);
-      if (Number.isFinite(index)) {
-        if (meaningOpen.has(index)) {
-          meaningOpen.delete(index);
-          tile.classList.remove('is-meaning');
-        } else {
-          meaningOpen.add(index);
-          tile.classList.add('is-meaning');
-        }
+    const tileEl = target.closest<HTMLElement>('.tt-tile');
+    if (tileEl && gridEl.contains(tileEl)) {
+      const tile = tiles.find((entry) => entry.el === tileEl);
+      if (tile) {
+        const cardId = tile.card.cardId;
+        if (meaningOpen.has(cardId)) meaningOpen.delete(cardId);
+        else meaningOpen.add(cardId);
+        syncMeanings();
       }
     } else if (target.closest('button, a, input, select, textarea')) {
       return;
@@ -652,32 +941,31 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   }
 
   function onResize(): void {
-    if (destroyed) return;
-    const next = computeColumns(appearance);
-    if (next === currentCols) return;
-    currentCols = next;
-    renderGrid();
-    if (locked) gridEl.querySelector<HTMLElement>('.tt-tile.tt-active')?.classList.add('tt-wrong');
-    updateActiveDisplay();
+    if (destroyed || finished) return;
+    currentCols = computeColumns(appearance);
+    rebuildAroundCursor();
   }
 
   const unsubscribeAppearance = onAppearanceChange((settings) => {
     if (destroyed) return;
     appearance = settings;
     applyAppearanceToBoard();
-    renderGrid();
-    if (locked) gridEl.querySelector<HTMLElement>('.tt-tile.tt-active')?.classList.add('tt-wrong');
-    updateActiveDisplay();
+    rebuildAroundCursor();
   });
 
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onWindowBlur);
+  document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('resize', onResize);
   mobileInput.addEventListener('input', readMobileInput);
   boardEl.addEventListener('click', onBoardClick);
+  focusExitEl.addEventListener('click', exitFocusMode);
 
   applyAppearanceToBoard();
   void loadKanjiYomi();
   notifyMistakeCount(true);
+  populateTiles();
   startActive();
 
   return {
@@ -689,16 +977,26 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
         clearTimeout(wrongTimer);
         wrongTimer = null;
       }
+      if (rowTimer !== null) {
+        clearTimeout(rowTimer);
+        rowTimer = null;
+      }
       if (toastTimer !== null) {
         clearTimeout(toastTimer);
         toastTimer = null;
       }
+      shiftHeld = false;
+      exitFocusMode();
       flushStats();
       unsubscribeAppearance();
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', onResize);
       mobileInput.removeEventListener('input', readMobileInput);
       boardEl.removeEventListener('click', onBoardClick);
+      focusExitEl.removeEventListener('click', exitFocusMode);
       boardEl.remove();
     },
     setDifficulty(next: Difficulty): void {

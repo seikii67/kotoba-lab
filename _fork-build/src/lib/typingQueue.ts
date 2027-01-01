@@ -3,8 +3,8 @@
  *
  * The cursor points at the active card. Clearing a card correctly marks it done for this
  * cycle; once every card has been cleared once the cycle is complete, the marks reset and
- * the next cycle begins. A wrong key never clears a card: the cursor simply moves on, so
- * the missed card stays in the cycle and comes back after the remaining cards.
+ * the next cycle begins. A wrong key never clears a card and never moves the cursor, so
+ * the same card stays active until it is typed correctly.
  */
 export class CycleQueue<T> {
   readonly items: readonly T[];

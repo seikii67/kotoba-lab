@@ -10,7 +10,7 @@ export interface SummaryProps {
 
 const POOL_LABEL = { whole: 'Whole deck', 'due-today': 'Due today', 'due-tomorrow': 'Due tomorrow' } as const;
 const ORDER_LABEL = { 'weak-first': 'Weak first', shuffle: 'Shuffle', 'deck-order': 'Deck order' } as const;
-const DIFFICULTY_LABEL = { normal: 'Normal', expert: 'Expert', master: 'Master' } as const;
+const DIFFICULTY_LABEL = { normal: 'Normal', expert: 'Expert' } as const;
 
 function formatDuration(ms: number): string {
   const safe = Math.max(0, Math.round(ms));
@@ -62,7 +62,7 @@ function cleanListHTML(clean: SessionOutcome[], zeroTyped: boolean): string {
     return `<p class="kl-summary-empty">${
       zeroTyped
         ? 'No cards were touched before the test ended.'
-        : 'No clean first-try clears this session. Missed cards went back into the cycle.'
+        : 'No clean first-try clears this session. Missed words stay in the loop until cleared.'
     }</p>`;
   }
   return `<ul class="kl-summary-list">${clean
@@ -127,7 +127,7 @@ export function mountSummary(root: HTMLElement, props: SummaryProps): ViewHandle
           <div class="kl-summary-stat">
             <p class="kl-stat-num kl-tabular${summary.misses > 0 ? ' kl-text-bad' : ''}">${summary.misses}</p>
             <p class="kl-stat-label">Wrong keys</p>
-            <p class="kl-stat-sub">${summary.misses === 0 ? 'none this test' : 'sent back in the cycle'}</p>
+            <p class="kl-stat-sub">${summary.misses === 0 ? 'none this test' : 'still in the loop'}</p>
           </div>
           <div class="kl-summary-stat">
             <p class="kl-stat-num kl-tabular">${summary.cycles}</p>
@@ -145,7 +145,7 @@ export function mountSummary(root: HTMLElement, props: SummaryProps): ViewHandle
           <section class="kl-panel kl-panel-pad" aria-label="Missed first">
             <div class="kl-section-head">
               <h2 class="kl-section-title">Missed first (${missed.length})</h2>
-              <span class="kl-section-note">Went back in the cycle · Anki untouched</span>
+              <span class="kl-section-note">Still in the loop · Anki untouched</span>
             </div>
             ${missedListHTML(missed, zeroTyped)}
           </section>

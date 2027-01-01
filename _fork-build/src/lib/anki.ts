@@ -1,5 +1,14 @@
 import type { AnkiCardInfo, Backend, CardSource, DeckSource, FieldValue } from '../types';
 import { mockDeckSource } from '../data/mockDeck';
+import {
+  cardCacheEpoch,
+  clearCardCache,
+  poolCacheKey,
+  readCachedCardInfos,
+  readCachedPool,
+  writeCachedCardInfos,
+  writeCachedPool,
+} from './cardCache';
 
 interface AnkiResponse<T> {
   result: T | null;
@@ -91,11 +100,12 @@ function audioMime(filename: string): string {
 
 class AnkiDeckSource implements DeckSource {
   readonly backend = 'anki' as const;
-  private cardIdCache = new Map<string, number[]>();
+  private poolRequests = new Map<string, Promise<number[]>>();
   private mediaUrls = new Map<string, string>();
 
-  clearCache(): void {
-    this.cardIdCache.clear();
+  async clearCache(): Promise<void> {
+    this.poolRequests.clear();
+    await clearCardCache();
   }
 
   async listDecks(): Promise<string[]> {
@@ -105,23 +115,40 @@ class AnkiDeckSource implements DeckSource {
   }
 
   async listCards(deck: string, source: CardSource): Promise<number[]> {
-    const key = `${deck}\u241F${source}`;
-    const cached = this.cardIdCache.get(key);
+    const key = poolCacheKey(this.backend, deck, source);
+    const cached = await readCachedPool(key);
     if (cached) return cached;
-    const ids = (await ankiRequest<number[]>('findCards', { query: buildAnkiQuery(deck, source) })) ?? [];
-    const normalized = ids.map(Number).filter(Number.isFinite);
-    this.cardIdCache.set(key, normalized);
-    return normalized;
+
+    const startEpoch = cardCacheEpoch();
+    const flightKey = `${startEpoch}\u241E${key}`;
+    const existing = this.poolRequests.get(flightKey);
+    if (existing) return existing;
+
+    const pending = (async () => {
+      const ids = (await ankiRequest<number[]>('findCards', { query: buildAnkiQuery(deck, source) })) ?? [];
+      const normalized = ids.map(Number).filter(Number.isFinite);
+      void writeCachedPool(key, normalized, startEpoch);
+      return normalized;
+    })();
+    this.poolRequests.set(flightKey, pending);
+    void pending.then(
+      () => {
+        if (this.poolRequests.get(flightKey) === pending) this.poolRequests.delete(flightKey);
+      },
+      () => {
+        if (this.poolRequests.get(flightKey) === pending) this.poolRequests.delete(flightKey);
+      },
+    );
+    return pending;
   }
 
-  async cardsInfo(cardIds: number[]): Promise<AnkiCardInfo[]> {
-    if (cardIds.length === 0) return [];
+  private async fetchCardsInfo(ids: number[]): Promise<AnkiCardInfo[]> {
     // cardsInfo includes rendered question/answer HTML and CSS (~100 KB per card).
     // cardsToNotes + notesInfo returns the same fields without that extra payload,
     // which keeps 100-card sessions light.
     const noteByCard = new Map<number, number>();
-    for (let start = 0; start < cardIds.length; start += 100) {
-      const chunk = cardIds.slice(start, start + 100);
+    for (let start = 0; start < ids.length; start += 100) {
+      const chunk = ids.slice(start, start + 100);
       const notes = (await ankiRequest<(number | null)[]>('cardsToNotes', { cards: chunk })) ?? [];
       chunk.forEach((cardId, index) => {
         const noteId = Number(notes[index]);
@@ -140,14 +167,11 @@ class AnkiDeckSource implements DeckSource {
     }
 
     const cards: AnkiCardInfo[] = [];
-    const seen = new Set<number>();
-    for (const cardId of cardIds) {
-      if (seen.has(cardId)) continue;
+    for (const cardId of ids) {
       const noteId = noteByCard.get(cardId);
       if (noteId === undefined) continue;
       const note = noteById.get(noteId);
       if (!note) continue;
-      seen.add(cardId);
       cards.push({
         cardId,
         noteId,
@@ -155,6 +179,38 @@ class AnkiDeckSource implements DeckSource {
         modelName: String(note.modelName ?? ''),
         fields: mapFields(note.fields),
       });
+    }
+    return cards;
+  }
+
+  async cardsInfo(cardIds: number[]): Promise<AnkiCardInfo[]> {
+    if (cardIds.length === 0) return [];
+    const uniqueIds: number[] = [];
+    const seen = new Set<number>();
+    for (const value of cardIds) {
+      const id = Number(value);
+      if (!Number.isFinite(id) || seen.has(id)) continue;
+      seen.add(id);
+      uniqueIds.push(id);
+    }
+    if (uniqueIds.length === 0) return [];
+
+    const startEpoch = cardCacheEpoch();
+    const cached = await readCachedCardInfos(uniqueIds);
+    const missing = uniqueIds.filter((id) => !cached.has(id));
+    const fetchedById = new Map<number, AnkiCardInfo>();
+    if (missing.length > 0) {
+      const fetched = await this.fetchCardsInfo(missing);
+      for (const info of fetched) fetchedById.set(info.cardId, info);
+      if (fetched.length > 0 && startEpoch === cardCacheEpoch()) {
+        void writeCachedCardInfos(fetched, startEpoch);
+      }
+    }
+
+    const cards: AnkiCardInfo[] = [];
+    for (const id of uniqueIds) {
+      const info = cached.get(id) ?? fetchedById.get(id);
+      if (info) cards.push(info);
     }
     return cards;
   }
