@@ -237,15 +237,15 @@ export function mountConfig(root: HTMLElement): ViewHandle {
                   <span id="fail-on-reveal-label" class="kl-row-label">Fail on reveal</span>
                   <div class="kl-row-body">
                     <div class="kl-seg kl-config-seg" role="group" aria-labelledby="fail-on-reveal-label">${revealButtons}</div>
-                    <p class="kl-hint">Using Tab to show romaji or Shift to show meanings counts as 1 miss and keeps the active word on screen. Turned off, both reveals are free.</p>
+                    <p class="kl-hint">Using Tab to show romaji or Shift to show meanings counts as 1 miss and keeps the active word on screen. Turned off, both reveals are free. Also available in the TYPE Session panel.</p>
                   </div>
                 </div>
 
                 <div class="kl-row">
-                  <span id="autoplay-audio-label" class="kl-row-label">Autoplay word audio</span>
+                  <span id="autoplay-audio-label" class="kl-row-label">Autoplay audio on correct word</span>
                   <div class="kl-row-body">
                     <div class="kl-seg kl-config-seg" role="group" aria-labelledby="autoplay-audio-label">${autoplayButtons}</div>
-                    <p class="kl-hint">Plays the word's card audio when you finish it correctly, falling back to browser Japanese speech. Alt+P always plays the active word.</p>
+                    <p class="kl-hint">Plays the word's card audio as soon as you complete it correctly, falling back to browser Japanese speech. Alt+P always plays the active word. Also available in the TYPE Session panel.</p>
                   </div>
                 </div>
               </div>

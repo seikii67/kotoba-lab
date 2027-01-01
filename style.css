@@ -9809,6 +9809,7 @@ body.palette-open {
 
 .tt-tile.tt-active .tt-word {
     color: var(--text);
+    text-shadow: 0 0 18px color-mix(in srgb, var(--accent-main) 55%, transparent);
 }
 
 .tt-tile.tt-active.is-meaning {
@@ -10506,6 +10507,17 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     color: var(--muted);
 }
 
+.tt-shortcut-link {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: var(--accent-text, var(--accent-main));
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
 .tt-shortcut {
     display: inline-flex;
     align-items: center;
@@ -10923,9 +10935,20 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     }
 }
 
-/* Completed words stay dimmer than the active word without dropping below
-   WCAG AA: large bold words keep 3:1 at 75%, smaller romaji text
-   keeps 4.5:1 at 90%. */
+/* The active word is lit: full text and romaji, plus an accent underline and glow. */
+.tt-tile.tt-active .tt-word {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--accent-main) 80%, transparent);
+    text-decoration-thickness: 0.075em;
+    text-underline-offset: 0.16em;
+}
+
+.tt-tile.tt-active .tt-romaji {
+    color: var(--text);
+}
+
+/* Completed words recede behind the active word without dropping below WCAG AA:
+   large bold words keep 3:1 at 75%, romaji keeps 4.5:1 at 90%. */
 .tt-tile.is-correct:not(.is-mistake) .tt-word {
     color: color-mix(in srgb, var(--good) 75%, var(--bg));
 }
@@ -10935,11 +10958,11 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     color: color-mix(in srgb, var(--good) 90%, var(--bg));
 }
 
-/* Future words sit further back than the active word without dropping below WCAG AA:
-   large bold words keep 3:1 at 80%, smaller romaji text keeps 4.5:1 at 90%.
-   State selectors are excluded so hover cannot brighten upcoming words. */
+/* Upcoming words stay dimmer than the active word without dropping below WCAG AA
+   (large bold words 3:1 at 75%, romaji 4.5:1 at 90%). State selectors are excluded
+   so hover cannot brighten upcoming words. */
 .tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake) .tt-word {
-    color: color-mix(in srgb, var(--muted) 80%, var(--bg));
+    color: color-mix(in srgb, var(--muted) 75%, var(--bg));
 }
 
 .tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake) .tt-romaji {

@@ -28,6 +28,7 @@ import {
   type SessionScope,
 } from './sessionFlow';
 import { mountBoard, type BoardHandle } from './typing';
+import { getAppearance, onAppearanceChange, updateAppearance } from './appearance';
 
 const SOURCES: { value: CardSource; label: string }[] = [
   { value: 'whole', label: 'Whole deck' },
@@ -121,7 +122,9 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
             <span class="tt-shortcut"><kbd class="tt-key">SHIFT</kbd> Toggle meanings</span>
             <span class="tt-shortcut"><kbd class="tt-key">CLICK</kbd> Toggle meaning</span>
             <span class="tt-shortcut"><kbd class="tt-key">CTRL + ENTER</kbd> End test</span>
+            <span class="tt-shortcut"><kbd class="tt-key">ALT + P</kbd> Play word audio</span>
             <span class="tt-shortcut"><kbd class="tt-key">ESC</kbd> Show UI</span>
+            <button type="button" class="tt-shortcut tt-shortcut-link" data-action="open-config">All settings</button>
           </div>
         </div>
       </header>
@@ -206,6 +209,11 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         `<span class="tt-chip-hint">${esc(thresholdHint)}</span>`,
       ),
     );
+
+    const appearance = getAppearance();
+    const audioToggle = `<button type="button" class="tt-chip${appearance.autoplayAudio ? ' is-active' : ''}" data-action="toggle-autoplay" aria-pressed="${appearance.autoplayAudio}" title="Autoplay audio after a correct word">Autoplay audio: ${appearance.autoplayAudio ? 'On' : 'Off'}</button>`;
+    const revealToggle = `<button type="button" class="tt-chip${appearance.failOnReveal ? ' is-active' : ''}" data-action="toggle-fail-reveal" aria-pressed="${appearance.failOnReveal}" title="Tab or Shift reveal adds a miss">Fail on reveal: ${appearance.failOnReveal ? 'On' : 'Off'}</button>`;
+    parts.push(group('Audio & reveal', `${audioToggle}${revealToggle}`));
     return parts.join('');
   }
 
@@ -481,6 +489,18 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         updatePrefs({ count });
         break;
       }
+      case 'toggle-autoplay': {
+        updateAppearance({ autoplayAudio: !getAppearance().autoplayAudio });
+        break;
+      }
+      case 'toggle-fail-reveal': {
+        updateAppearance({ failOnReveal: !getAppearance().failOnReveal });
+        break;
+      }
+      case 'open-config': {
+        ctx.go('config');
+        break;
+      }
       case 'mistake-threshold': {
         if (value === 'none') {
           if (prefs.mistakeThreshold === null) return;
@@ -653,6 +673,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   }
 
   const unsubscribePrefs = onPrefsChange(handlePrefsChange);
+  const unsubscribeAppearance = onAppearanceChange(() => syncShell());
   root.addEventListener('click', onRootClick);
   root.addEventListener('change', onRootChange);
   root.addEventListener('keydown', onRootKeyDown);
@@ -672,6 +693,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       controller?.abort();
       controller = null;
       unsubscribePrefs();
+      unsubscribeAppearance();
       root.removeEventListener('click', onRootClick);
       root.removeEventListener('change', onRootChange);
       root.removeEventListener('keydown', onRootKeyDown);
