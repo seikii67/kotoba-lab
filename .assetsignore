@@ -1,0 +1,13 @@
+# Dev-only files that should not be uploaded as public static assets.
+.git
+.gitignore
+.assetsignore
+.wrangler
+_fork-build
+node_modules
+scripts
+package.json
+package-lock.json
+README.md
+PROJECT_STATE.md
+wrangler.toml

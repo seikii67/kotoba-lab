@@ -1,0 +1,7 @@
+name = "kotoba"
+compatibility_date = "2026-12-26"
+workers_dev = true
+
+# Static root app deployed as a Workers static-assets site.
+[assets]
+directory = "."

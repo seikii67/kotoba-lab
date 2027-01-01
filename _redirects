@@ -1,0 +1,2 @@
+# Kuromoji asks for /kuromoji-dict/raw/<name>; the vendored files are <name>.bin.
+/kuromoji-dict/raw/* /kuromoji-dict/:splat.bin 200

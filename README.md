@@ -1,8 +1,10 @@
 # Mekuri
 
-A local static fork of [TangoType](https://github.com/SakusenCoffee/tangotype) that turns your Anki decks into a live typing board. Open it and start typing right away: rows of words shift up as you clear them, a wrong key shakes the word and keeps it active, and once every loaded word has been cleared the next cycle starts on its own. Press **Shift** to toggle meanings on and off, and the UI hides itself while you type (move the mouse to bring it back). Your typing progress stays put across tab switches and page refreshes until you press **Ctrl+Enter**. Words that collect enough wrong keys move into a threshold-based **Mistake Book**. Mekuri only reads from Anki — it never changes your cards or schedule. Loaded cards are cached in the browser, so reloads start instantly until you press Reload. Local profiles keep separate history and heatmaps in this browser.
+A static fork of [TangoType](https://github.com/SakusenCoffee/tangotype) that turns your Anki decks into a live typing board. Open it and start typing right away: rows of words shift up as you clear them, a wrong key shakes the word and keeps it active, and once every loaded word has been cleared the next cycle starts on its own. Press **Shift** to toggle meanings on and off, and the UI hides itself while you type (move the mouse to bring it back). Your typing progress stays put across tab switches and page refreshes until you press **Ctrl+Enter**. Words that collect enough wrong keys move into a threshold-based **Mistake Book**. Mekuri only reads from Anki — it never changes your cards or schedule. Loaded cards are cached in the browser, so reloads start instantly until you press Reload. Local profiles keep separate history and heatmaps in this browser.
 
-Runs only on this machine at `http://localhost:4173`. Nothing is deployed or synced.
+**Live site:** <https://kotoba.uogh.workers.dev/> (Cloudflare Workers static assets, deployed from the repo root).
+
+Run locally at `http://localhost:4173` for the AnkiConnect proxy (the live static site offers the Demo deck; local profiles and progress stay in each browser).
 
 ## Requirements
 
@@ -34,9 +36,24 @@ node --check app.js
 
 The bundle is a readable IIFE with `wanakana` included. `style.css` is a single merged stylesheet (TangoType base + Mekuri `.kl-*` views + `.tt-*` live board); edit it directly.
 
+## Deploy
+
+The live site is a Workers static-assets Worker (`kotoba`) serving the repo root:
+
+```powershell
+npm run build
+node --check app.js
+npm run deploy    # npx --yes wrangler deploy
+```
+
+- `wrangler.toml` – assets-only Worker config (`name = "kotoba"`, `[assets] directory = "."`).
+- `.assetsignore` – keeps dev files (`.git`, `node_modules`, `_fork-build`, `scripts`, package files, docs, wrangler config) out of the upload.
+- `_redirects` – maps `/kuromoji-dict/raw/<name>` to `/kuromoji-dict/<name>.bin` with a 200 rewrite.
+- `_redirects`, `README.md`, `PROJECT_STATE.md`, `package*.json` and `node_modules` are not served publicly. The deployed static site has no `/anki` proxy, so use the Demo deck online or `npm start` locally for AnkiConnect.
+
 ## What it does
 
-- **TYPE** – the home screen is the live typing board, TangoType style. The compact chip strip picks the pool (whole deck / due today / due tomorrow), how many (10 / 25 / 50 / 100 / **Max** — every usable card in the pool), order (weak first / shuffle / deck order), card type (Word / Sentence) and level (Normal / Expert). **Shuffle** always reshuffles the full pool, and clicking Shuffle again while it is active starts a fresh shuffled session. The `Anki / Mistake Book N` tabs switch between the deck pool and the Mistake Book pool; clicking Mistake Book loads the book words straight onto the board. Reload fetches fresh cards from Anki and starts a fresh session; everything else reuses the browser cache. The grid shows 6 columns on desktop and 3 on narrow screens with the active word bright and upcoming words dim.
+- **TYPE** – the home screen is the live typing board, TangoType style. The slim header has `Deck pool` / `Mistake pool N` tabs, Reload, a closed-by-default **Session** popover (one-line summary plus pool/order/count/type/level chips and shortcuts), and a visible **End test** button. The Session popover picks the pool (whole deck / due today / due tomorrow), how many (10 / 25 / 50 / 100 / **Max** — every usable card in the pool), order (weak first / shuffle / deck order), card type (Word / Sentence) and level (Normal / Expert). **Shuffle** always reshuffles the full pool, and clicking Shuffle again while it is active starts a fresh shuffled session. `Mistake pool N` loads the Mistake Book words straight onto the board. Reload fetches fresh cards from Anki and starts a fresh session; everything else reuses the browser cache. The grid shows 6 columns on desktop and 3 on narrow screens with the active word bright and upcoming words dim. Each tile shows its miss tally and 3 clean-streak dots, updated live after attempts and restores.
 - **Typing** – type the romaji reading (or kana) of the active word; smart conversion handles kana and particles (っ + ch is typed `cch`: `密着` → `micchaku`, `らっち` → `racchi`, `こっち` → `kocchi`). A **wrong key** shakes the tile, adds misses and briefly locks typing — the same word stays active until you type it correctly. A **correct word** fades its tile in place and moves to the next word; when the row fills, the top row is removed, the rows shift up and a new row appears at the bottom. Once every loaded word has been cleared correctly once, the cycle is complete (toast `CYCLE n COMPLETE`), cleared marks reset and the next cycle begins automatically. **Shift** toggles meanings for all words on and off; clicking a word toggles that word's meaning on its own. The first typed key enters **focus mode** (the board chrome hides; **Esc**, the `Show UI ESC` pill, or moving the mouse brings it back). **Tab** toggles the romaji readings, the footer shows `WORDS TYPED n / LOADED Nw / CYCLE c`, and **Ctrl+Enter** ends the test and opens the summary. Sentence cards type the whole kana reading; punctuation is ignored. Wrong-word shake and correct-word fade still play when the system asks for reduced motion.
 - **Session restore** – typing progress is saved continuously per profile, so switching pages or refreshing the browser returns to the same session, cursor, partial word, meanings and counts. It is cleared when you press **Ctrl+Enter**, press **Reload**, re-click **Shuffle**, or change pool/order/count/type/backend/deck/mistake filter. Difficulty and Mistake Book threshold changes apply immediately without resetting progress; after the summary, "Back to typing" starts a fresh session.
 - **Difficulty** – sets how many misses one wrong key adds: **Normal** +1, **Expert** adds the whole current threshold (one wrong key puts the word in the Mistake Book). Misses are cumulative and never reset. Saved `Master` preferences migrate to Expert.
@@ -44,10 +61,12 @@ The bundle is a readable IIFE with `wanakana` included. `style.css` is a single 
 - **Card cache** – deck pools, card info and selected card IDs are saved in IndexedDB (`kotoba-lab-cache`). Page reloads and switching pool/count reuse the cache with no AnkiConnect calls (Shuffle still reshuffles the full cached pool). Only the **Reload** button clears the cache and fetches fresh data from Anki.
 - **Mistake Book** – a word joins the Book once its cumulative misses reach the **Mistake Book threshold** (Config slider 1–10, default 3). The TYPE chip row shows the live count and loads the book words into the board; the MISTAKES page lists every tracked word in the Book with search, All / Words / Sentences filters, misses, attempts, clean streak, last miss, a Jisho link and a play-audio button. "Review Mistake Book in typing board" jumps back to TYPE with the Book pool active.
 - **ANKI** – switch between Anki collection and the Demo deck, pick a deck, see pool counts (whole deck / due today / due tomorrow), and check Word or Sentence field mappings with live previews. Missing furigana is derived automatically with Kuroshiro/Kuromoji.
-- **PROGRESS** – 53-week activity heatmap with month labels and hover tooltips, stats (cards typed, first-try %, sessions, active days, streak, average clean time) and recent sessions, all per profile.
-- **CONFIG** – card text sizes (main expression, reading/input, definition), Mistake Book threshold, 16 color themes, 13 Japanese fonts, word spacing, visible rows, words per row, live input box, keystroke sound, and Reset to defaults. Saved per browser.
-- **Theme picker** – the palette button in the top bar (desktop) and the footer theme button open an on-screen swatch picker. The same themes are in CONFIG and Ctrl+K.
-- **Profiles** – the top-right profile chip opens "Your progress": use a local name to keep a separate history, heatmap and Mistake Book per person. Guest keeps the default local history. **Google sign-in** is available as a local-only profile option: add a Google OAuth Client ID (authorized for `http://localhost:4173`) in the modal or set it in the `<meta name="google-oauth-client-id">` tag in `index.html`. The modal loads Google Identity Services, shows the Google button, and creates a local profile labeled with the Google account; progress still stays in this browser and is not synced to the cloud.
+- **PROGRESS** – 53-week activity heatmap with month labels and hover tooltips, Rollup cards (Tracked / Need work / Steady), stats (cards typed, first-try %, sessions, active days, streak, average clean time) and recent sessions, all per profile.
+- **CONFIG** – reachable from Search (Ctrl+K → Config): card text sizes (main expression, reading/input, definition), Mistake Book threshold, 16 color themes, 12 Japanese fonts (default Noto Sans JP), word spacing, visible rows, words per row, live input box, keystroke sound, and Reset to defaults. Saved per browser.
+- **Theme picker** – the footer theme button opens an on-screen swatch picker. The same themes are in CONFIG and Ctrl+K.
+- **Profiles** – the top-right profile chip opens "Your progress": use a local name to keep a separate history, heatmap and Mistake Book per person. Guest keeps the default local history. **Google sign-in** is available as a local-only profile option: add a Google OAuth Client ID (authorized for `http://localhost:4173` and the live site origin) in the modal or set it in the `<meta name="google-oauth-client-id">` tag in `index.html`. The modal loads Google Identity Services, shows the Google button, and creates a local profile labeled with the Google account; progress still stays in this browser and is not synced to the cloud.
+
+Navigation is consolidated to four views (`Type`, `Anki`, `Mistakes`, `Progress`), a Search trigger and the Profile chip; on narrow screens (≤700px) the header uses two rows with view, Search and Profile labels visible.
 - **Search (Ctrl+K)** – jump to pages or change theme, difficulty, card type, pool, order, count (including Max), Mistake Book threshold, font and spacing from the keyboard. Arrow keys move, Enter applies, Esc closes.
 
 ## Anki write safety
@@ -76,9 +95,8 @@ No passwords, no server-side storage, no analytics. Google sign-in only opens a 
 ## Project layout
 
 ```
-index.html            shell: top nav (TYPE / ANKI / MISTAKES / PROGRESS / CONFIG),
-                      search trigger, theme button, profile chip, footer theme button,
-                      and <main id="main">
+index.html            shell: top nav (Type / Anki / Mistakes / Progress), search trigger,
+                      profile chip, footer theme button, and <main id="main">
 style.css             merged stylesheet (TangoType base + .kl-* views + .tt-* live board)
 app.js                generated bundle; do not edit by hand
 _fork-build/src/      TypeScript source for app.js
@@ -94,6 +112,9 @@ _fork-build/src/      TypeScript source for app.js
                       dictionary links
   data/mockDeck.ts    demo deck (21 words with sentences)
 scripts/serve.mjs     local static server, /anki proxy, kuromoji dict path mapping
+wrangler.toml         Cloudflare Worker config (static assets from repo root)
+.assetsignore         files excluded from the Worker upload
+_redirects            Worker rewrite for /kuromoji-dict/raw/* → *.bin
 kanji-yomi.json       kanji → reading table
 favicon.svg           app icon: rows shifting up (blue rounded square, white dot over two tiles)
 favicon.ico           16 + 32 fallback icon
