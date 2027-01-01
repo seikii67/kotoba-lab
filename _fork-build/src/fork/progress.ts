@@ -173,7 +173,7 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
       const levelText = stats
         ? `${formatCount(stats.total)} card${stats.total === 1 ? '' : 's'} typed, ${stats.sessions} session${stats.sessions === 1 ? '' : 's'}`
         : 'No sessions';
-      cellsHTML += `<span class="kl-heat-cell lvl-${level}" data-heat-cell data-tip="${esc(tip)}" aria-label="${esc(`${formatLongDate(date)}: ${levelText}`)}"></span>`;
+      cellsHTML += `<span class="kl-heat-cell lvl-${level}" role="img" data-heat-cell data-tip="${esc(tip)}" aria-label="${esc(`${formatLongDate(date)}: ${levelText}`)}"></span>`;
     }
   }
 
@@ -253,12 +253,12 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
             <span class="kl-heat-day">Fri</span>
             <span class="kl-heat-day"></span>
           </div>
-          <div class="kl-heat-scroll">
+          <div class="kl-heat-scroll" role="region" aria-label="Activity heatmap" tabindex="0">
             <div class="kl-heat-inner">
               <div class="kl-heat-months" aria-hidden="true">
                 ${monthLabels.map((label) => `<span style="grid-column: ${label.col + 1}">${esc(label.text)}</span>`).join('')}
               </div>
-              <div class="kl-heat-grid" role="img" aria-label="Typing activity over the last 53 weeks: ${activeDays} active days and ${formatCount(totalCards)} cards typed.">
+              <div class="kl-heat-grid" role="group" aria-label="Typing activity over the last 53 weeks: ${activeDays} active days and ${formatCount(totalCards)} cards typed.">
                 ${cellsHTML}
               </div>
             </div>

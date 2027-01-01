@@ -313,8 +313,37 @@ function notify(): void {
   });
 }
 
+// Google Fonts stylesheets for the non-default Japanese fonts. The default face
+// (Noto Sans JP) loads with the page; the others load only when selected.
+const FONT_STYLESHEETS: Record<string, string> = {
+  'font-serif': 'Kaisei+Tokumin:wght@700',
+  'font-hina': 'Hina+Mincho',
+  'font-brush': 'Yuji+Syuku',
+  'font-yomogi': 'Yomogi',
+  'font-hachi': 'Hachi+Maru+Pop',
+  'font-mochiy': 'Mochiy+Pop+One',
+  'font-rounded': 'Zen+Maru+Gothic:wght@700',
+  'font-pixel': 'DotGothic16',
+  'font-carved': 'Chokokutai',
+  'font-bomb': 'Cherry+Bomb+One',
+  'font-zoo': 'Zen+Tokyo+Zoo',
+};
+
+function ensureFontLoaded(font: string): void {
+  const family = FONT_STYLESHEETS[font];
+  if (!family || typeof document === 'undefined') return;
+  const id = `font-css-${font}`;
+  if (document.getElementById(id)) return;
+  const link = document.createElement('link');
+  link.id = id;
+  link.rel = 'stylesheet';
+  link.href = `https://fonts.googleapis.com/css2?family=${family}&display=swap`;
+  document.head.appendChild(link);
+}
+
 /** Apply theme, spacing and font size variables to the document. */
 export function applyAppearance(settings: AppearanceSettings = current): void {
+  ensureFontLoaded(settings.font);
   document.documentElement.setAttribute('data-theme', settings.theme);
   document.body.classList.toggle('tight-spacing', settings.tightSpacing);
   const root = document.documentElement.style;

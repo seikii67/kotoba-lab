@@ -131,6 +131,7 @@ function createTile(card: StudyCard, index: number, fontClass: string): TileStat
   missEl.hidden = true;
   const streakEl = document.createElement('span');
   streakEl.className = 'tt-tile-streak';
+  streakEl.setAttribute('role', 'img');
   streakEl.setAttribute('aria-label', 'Clean streak');
   const streakDots = [0, 1, 2].map(() => {
     const dot = document.createElement('span');

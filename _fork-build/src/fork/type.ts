@@ -121,6 +121,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
 
   root.innerHTML = `<div class="tt-page">
     <div class="tt-shell">
+      <h1 class="kl-sr-only">Live typing board</h1>
       <header class="tt-head">
         <div class="tt-head-row">
           <div class="tt-tabs" role="group" aria-label="Card pool">

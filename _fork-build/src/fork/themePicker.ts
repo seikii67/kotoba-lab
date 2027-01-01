@@ -61,7 +61,6 @@ export function initThemePicker(): void {
     });
     for (const trigger of triggers) {
       trigger.title = `Color theme: ${name}`;
-      trigger.setAttribute('aria-label', `Color theme: ${name}`);
     }
   }
 
@@ -87,10 +86,46 @@ export function initThemePicker(): void {
     close(false);
   }
 
+  function swatchButtons(): HTMLButtonElement[] {
+    return Array.from(pop.querySelectorAll<HTMLButtonElement>('button[data-theme-option]'));
+  }
+
   function onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault();
       close(true);
+      return;
+    }
+    if (event.key === 'Tab') {
+      const items = Array.from(pop.querySelectorAll<HTMLElement>('button:not([disabled])')).filter(
+        (el) => el.getClientRects().length > 0,
+      );
+      if (items.length === 0) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !pop.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !pop.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+    const target = event.target as Element | null;
+    const swatch = target?.closest<HTMLButtonElement>('button[data-theme-option]');
+    if (!swatch) return;
+    const list = swatchButtons();
+    const index = list.indexOf(swatch);
+    let next = -1;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % list.length;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + list.length) % list.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = list.length - 1;
+    if (next >= 0) {
+      event.preventDefault();
+      list[next]?.focus();
     }
   }
 
@@ -127,7 +162,7 @@ export function initThemePicker(): void {
 
   for (const trigger of triggers) {
     trigger.addEventListener('click', () => {
-      if (pop.hidden) open(trigger);
+      if (pop.hidden) open(trigger, true);
       else close(false);
     });
   }

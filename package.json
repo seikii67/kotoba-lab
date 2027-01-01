@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node scripts/serve.mjs",
     "serve": "node scripts/serve.mjs",
-    "build": "rolldown _fork-build/src/main.ts -o app.js -f iife -p browser",
+    "build": "rolldown _fork-build/src/main.ts -o app.js -f iife -p browser -m",
     "deploy": "npx --yes wrangler deploy"
   },
   "devDependencies": {

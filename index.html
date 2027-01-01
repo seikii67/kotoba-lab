@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark-slate">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Mekuri</title>
     <meta name="description" content="Live typing board for your own Anki decks: type readings in endless cycles, track misses locally, and review a Mistake Book. Read-only for Anki.">
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
@@ -14,14 +14,15 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cherry+Bomb+One&family=Chokokutai&family=DotGothic16&family=Hachi+Maru+Pop&family=Hina+Mincho&family=Kaisei+Tokumin:wght@700&family=Mochiy+Pop+One&family=Noto+Sans+JP:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;700;800&family=Space+Grotesk:wght@500;700&family=Yomogi&family=Yuji+Syuku&family=Zen+Maru+Gothic:wght@700&family=Zen+Tokyo+Zoo&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;700;800&family=Space+Grotesk:wght@500;700&display=swap">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <a class="skip-link" href="#main">Skip to content</a>
     <nav class="top-navbar" aria-label="Main">
         <div class="nav-content">
             <div class="nav-left-group">
-                <button type="button" class="nav-brand" data-brand aria-label="Mekuri — type" title="Mekuri — go to Type">
+                <button type="button" class="nav-brand" data-brand title="Mekuri — go to Type">
                     <span class="logo-dot" aria-hidden="true"></span>
                     <span class="logo-text">Mekuri</span>
                 </button>
@@ -72,16 +73,17 @@
             </div>
 
             <div class="nav-tools">
-                <button type="button" class="palette-trigger" id="palette-trigger" title="Search settings and pages (Ctrl K)" aria-label="Search settings and pages">
+                <button type="button" class="palette-trigger" id="palette-trigger" title="Search settings and pages (Ctrl K)" aria-keyshortcuts="Control+K">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="11" cy="11" r="8"></circle>
                         <path d="m21 21-4.3-4.3"></path>
                     </svg>
                     <span class="palette-trigger-text">Search</span>
-                    <kbd class="palette-trigger-kbd">Ctrl K</kbd>
+                    <kbd class="palette-trigger-kbd" aria-hidden="true">Ctrl K</kbd>
                 </button>
 
-                <button type="button" class="nav-profile" id="profile-btn" title="Profile">
+                <button type="button" class="nav-profile" id="profile-btn" title="Profile" aria-haspopup="dialog">
+                    <span class="kl-sr-only">Profile: </span>
                     <span class="profile-chip-avatar" data-profile-initial aria-hidden="true">G</span>
                     <span class="profile-chip-name" data-profile-name>Guest</span>
                 </button>
@@ -89,11 +91,12 @@
         </div>
     </nav>
 
-    <main id="main" class="kl-main"></main>
+    <main id="main" class="kl-main" tabindex="-1"></main>
 
     <footer class="app-footer">
         <div class="app-footer-inner">
-            <button type="button" class="footer-theme-btn" id="footer-theme-btn" title="Color theme">
+            <button type="button" class="footer-theme-btn" id="footer-theme-btn" title="Color theme" aria-haspopup="dialog">
+                <span class="kl-sr-only">Color theme: </span>
                 <span class="footer-theme-dot" aria-hidden="true"></span>
                 <span data-theme-name>Dark Slate</span>
             </button>

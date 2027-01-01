@@ -77,7 +77,7 @@ export function offlineAlert(cause: unknown): AlertSpec {
     actions: [
       { action: 'retry', label: 'Retry connection', primary: true },
       { action: 'try-demo', label: 'Try demo deck' },
-      { action: 'open-anki', label: 'Open ANKI' },
+      { action: 'open-anki', label: 'Open Anki' },
     ],
   };
 }
@@ -90,7 +90,7 @@ export function genericErrorAlert(cause: unknown): AlertSpec {
     detail: errorMessage(cause, 'Unknown error'),
     actions: [
       { action: 'retry', label: 'Retry', primary: true },
-      { action: 'open-anki', label: 'Open ANKI' },
+      { action: 'open-anki', label: 'Open Anki' },
       { action: 'try-demo', label: 'Try demo deck' },
     ],
   };
@@ -101,7 +101,7 @@ export function emptyPoolAlert(cardType: CardKind, source: CardSource): AlertSpe
   if (source !== 'whole') {
     actions.push({ action: 'try-whole', label: 'Load whole deck', primary: true });
   }
-  actions.push({ action: 'open-anki', label: 'Open ANKI', primary: actions.length === 0 });
+  actions.push({ action: 'open-anki', label: 'Open Anki', primary: actions.length === 0 });
   return {
     tone: 'empty',
     title: 'No typable cards in this pool',
@@ -206,9 +206,9 @@ async function loadAnkiBoard(
       {
         tone: 'error',
         title: 'No deck selected',
-        body: 'Pick an Anki deck on the ANKI page first, or try the demo deck to start typing right away.',
+        body: 'Pick an Anki deck on the Anki page first, or try the demo deck to start typing right away.',
         actions: [
-          { action: 'open-anki', label: 'Open ANKI', primary: true },
+          { action: 'open-anki', label: 'Open Anki', primary: true },
           { action: 'try-demo', label: 'Try demo deck' },
         ],
       },
@@ -337,7 +337,7 @@ async function loadMistakeBoard(
         actions: [
           { action: 'try-demo', label: 'Try demo deck', primary: true },
           { action: 'mode', value: 'anki', label: 'Back to deck pool' },
-          { action: 'open-anki', label: 'Open ANKI' },
+          { action: 'open-anki', label: 'Open Anki' },
         ],
       },
       'No usable Mistake Book cards',
@@ -371,7 +371,7 @@ async function loadMistakeBoard(
         body: 'Anki returned no usable cards for these rows. Refresh the book, or review from the deck pool instead.',
         actions: [
           { action: 'retry', label: 'Refresh', primary: true },
-          { action: 'open-anki', label: 'Open ANKI' },
+          { action: 'open-anki', label: 'Open Anki' },
           { action: 'mode', value: 'anki', label: 'Back to deck pool' },
         ],
       },

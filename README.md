@@ -30,11 +30,11 @@ Open <http://localhost:4173>. `PORT` overrides the port (`$env:PORT=4174; npm st
 
 ```powershell
 npm install
-npm run build    # rolldown _fork-build/src/main.ts -o app.js -f iife -p browser
+npm run build    # rolldown _fork-build/src/main.ts -o app.js -f iife -p browser -m
 node --check app.js
 ```
 
-The bundle is a readable IIFE with `wanakana` included. `style.css` is a single merged stylesheet (TangoType base + Mekuri `.kl-*` views + `.tt-*` live board); edit it directly.
+The bundle is a minified IIFE with `wanakana` included (~202 kB). `style.css` is a single merged stylesheet (TangoType base + Mekuri `.kl-*` views + `.tt-*` live board); edit it directly.
 
 ## Deploy
 
@@ -67,6 +67,8 @@ npm run deploy    # npx --yes wrangler deploy
 - **Profiles** – the top-right profile chip opens "Your progress": continue with Google or use a local name to keep a separate history, heatmap and Mistake Book per person. Guest keeps the default local history. **Google sign-in** uses Google Identity Services with the app's public OAuth Client ID in the `<meta name="google-oauth-client-id">` tag in `index.html` (authorized JavaScript origins: `https://mekuri.uogh.workers.dev` and `http://localhost:4173` in Google Cloud project `Mekuri`). The modal shows the Google button and creates a local profile labeled with the Google account; progress stays in this browser and is not synced to the cloud. The OAuth app is in Testing mode with the owner added as a test user; add test users or publish the app in Google Cloud Console for other Google accounts.
 
 Navigation is consolidated to four views (`Type`, `Anki`, `Mistakes`, `Progress`), a Search trigger and the Profile chip; on narrow screens (≤700px) the header uses two rows with view, Search and Profile labels visible.
+
+- **Accessibility & mobile** – WCAG AA contrast in all 16 themes, a skip link to the typing board, visible focus rings, focus-trapped Profile and theme popovers (Esc returns focus; theme swatches also take arrow/Home/End keys), labelled progress heatmap, reduced-motion support, and safe-area layout with 16px inputs on touch screens. Only the default Japanese font loads with the page; the other 11 load when selected.
 - **Search (Ctrl+K)** – jump to pages or change theme, difficulty, card type, pool, order, count (including Max), Mistake Book threshold, font and spacing from the keyboard. Arrow keys move, Enter applies, Esc closes.
 
 ## Anki write safety

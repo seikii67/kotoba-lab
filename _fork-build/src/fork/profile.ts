@@ -174,7 +174,7 @@ export function initProfileUI(): void {
   backdrop.className = 'kl-profile-backdrop';
   backdrop.id = 'profile-modal';
   backdrop.hidden = true;
-  backdrop.innerHTML = `<div class="kl-profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+  backdrop.innerHTML = `<div class="kl-profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title" aria-describedby="profile-modal-lead">
     <div class="kl-profile-modal-head">
       <div>
         <p class="kl-view-eyebrow">Profiles</p>
@@ -182,7 +182,7 @@ export function initProfileUI(): void {
       </div>
       <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn" data-profile-close aria-label="Close profile dialog" title="Close">${icon('x', 16)}</button>
     </div>
-    <p class="kl-profile-modal-lead">Everything stays in this browser. Sign in with Google or a local name to keep a separate history, heatmap and mistake book for each person. Google sign-in creates a profile for that account — progress is not uploaded or synced.</p>
+    <p class="kl-profile-modal-lead" id="profile-modal-lead">Everything stays in this browser. Sign in with Google or a local name to keep a separate history, heatmap and mistake book for each person. Google sign-in creates a profile for that account — progress is not uploaded or synced.</p>
     <div class="kl-profile-list" data-profile-list></div>
     <div class="kl-profile-google" data-google-block>
       <div class="kl-profile-google-head">
@@ -226,7 +226,6 @@ export function initProfileUI(): void {
     });
     if (chip) {
       chip.title = active.id === GUEST_ID ? 'Profile: Guest — sign in to save progress' : `Profile: ${active.name}`;
-      chip.setAttribute('aria-label', `Profile: ${active.name}. Open profile menu`);
     }
   }
 
@@ -336,10 +335,37 @@ export function initProfileUI(): void {
     }
   }
 
+  function focusableInModal(): HTMLElement[] {
+    const modal = backdrop.querySelector<HTMLElement>('.kl-profile-modal');
+    if (!modal) return [];
+    return Array.from(
+      modal.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.getClientRects().length > 0);
+  }
+
   function onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault();
       closeModal(true);
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const items = focusableInModal();
+    if (items.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = items[0]!;
+    const last = items[items.length - 1]!;
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !backdrop.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !backdrop.contains(active))) {
+      event.preventDefault();
+      first.focus();
     }
   }
 
@@ -354,6 +380,7 @@ export function initProfileUI(): void {
     googleSlot.innerHTML = '';
     setGoogleMessage('', 'neutral');
     backdrop.hidden = false;
+    document.body.classList.add('profile-open');
     document.addEventListener('keydown', onKeyDown);
     backdrop.addEventListener('click', onBackdropClick);
     const seq = ++googleSeq;
@@ -364,6 +391,7 @@ export function initProfileUI(): void {
   function closeModal(returnFocus: boolean): void {
     if (backdrop.hidden) return;
     backdrop.hidden = true;
+    document.body.classList.remove('profile-open');
     googleSeq += 1;
     try {
       window.google?.accounts?.id?.disableAutoSelect?.();
