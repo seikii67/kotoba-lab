@@ -10134,9 +10134,14 @@ body.tt-focus-mode .tt-page {
 }
 
 body.tt-focus-mode .tt-focus-exit {
-    opacity: 0.66;
+    opacity: 1;
     visibility: visible;
     pointer-events: auto;
+    color: var(--text);
+}
+
+.tt-focus-exit .tt-key {
+    color: var(--text);
 }
 
 body.tt-focus-mode .tt-focus-exit:hover,
@@ -10986,4 +10991,17 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     .tt-tile.is-mistake.is-correct:hover .tt-word {
         color: var(--bad);
     }
+}
+
+/* Completed words stay dimmer than the active word without dropping below
+   WCAG AA: large bold words keep 3:1 at 75%, smaller sentence/romaji text
+   keeps 4.5:1 at 90%. */
+.tt-tile.is-correct:not(.is-mistake) .tt-word {
+    color: color-mix(in srgb, var(--good) 75%, var(--bg));
+}
+
+.tt-tile.is-correct.is-sentence:not(.is-mistake) .tt-word,
+.tt-tile.is-correct .tt-romaji,
+.tt-tile.is-correct .tt-tile-mark {
+    color: color-mix(in srgb, var(--good) 90%, var(--bg));
 }
