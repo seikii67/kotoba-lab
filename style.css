@@ -279,7 +279,7 @@
     --accent-main: #8e3b5d;
     --accent-hover: #7d3352;
     --accent-green: #396040;
-    --accent-red: #9a352f;
+    --accent-red: #892c27;
     --accent-text: #6d2d48;
 }
 
@@ -4625,6 +4625,41 @@ html {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
+.kl-number-input {
+  width: 6.5rem;
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.kl-number-input::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
+
+.kl-number-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.kl-number-input:disabled {
+  background: var(--surface-2);
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
 .kl-input {
   width: 100%;
   padding: 0.75rem 1rem;
@@ -5856,6 +5891,37 @@ label {
     align-items: center;
     flex-wrap: wrap;
     gap: 0.6rem;
+}
+
+.kl-threshold-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.kl-check-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--text);
+    font-size: 0.875rem;
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+.kl-check-row input[type="checkbox"] {
+    width: 1.05rem;
+    height: 1.05rem;
+    margin: 0;
+    flex-shrink: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.kl-check-row input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 .kl-config-sound-select {
@@ -9481,7 +9547,7 @@ body.palette-open {
 }
 
 .tt-chip.is-active .tt-chip-count {
-    color: color-mix(in srgb, var(--accent-main) 78%, var(--text));
+    color: var(--accent-text, var(--accent-main));
 }
 
 .tt-chip-hint {
@@ -9490,6 +9556,72 @@ body.palette-open {
     font-size: 0.67rem;
     line-height: 1.35;
     color: var(--faint);
+}
+
+.tt-threshold-custom {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 3px 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    cursor: text;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.tt-threshold-custom .tt-chip-label {
+    font-size: 0.7rem;
+    white-space: nowrap;
+}
+
+.tt-threshold-custom:has(.tt-threshold-input:not(:placeholder-shown)) {
+    border-color: color-mix(in srgb, var(--accent-main) 55%, transparent);
+    background: var(--accent-soft);
+}
+
+.tt-threshold-custom:has(.tt-threshold-input:not(:placeholder-shown)) .tt-chip-label,
+.tt-threshold-custom:has(.tt-threshold-input:not(:placeholder-shown)) .tt-threshold-input {
+    color: var(--accent-text, var(--accent-main));
+}
+
+.tt-threshold-custom:focus-within {
+    border-color: color-mix(in srgb, var(--accent-main) 55%, transparent);
+    outline: 2px solid var(--accent-main);
+    outline-offset: 2px;
+}
+
+.tt-threshold-input {
+    width: 3.4rem;
+    min-width: 0;
+    padding: 1px 5px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    appearance: textfield;
+    -webkit-appearance: textfield;
+}
+
+.tt-threshold-input::-webkit-inner-spin-button,
+.tt-threshold-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.tt-threshold-input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+}
+
+.tt-threshold-input:focus {
+    outline: none;
 }
 
 .tt-book-note {
@@ -11004,4 +11136,22 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 .tt-tile.is-correct .tt-romaji,
 .tt-tile.is-correct .tt-tile-mark {
     color: color-mix(in srgb, var(--good) 90%, var(--bg));
+}
+
+/* Future words sit further back than the active word without dropping below WCAG AA:
+   large bold words keep 3:1 at 80%, smaller sentence/romaji text keeps 4.5:1 at 90%.
+   State selectors are excluded so hover cannot brighten upcoming words. */
+.tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake) .tt-word {
+    color: color-mix(in srgb, var(--muted) 80%, var(--bg));
+}
+
+.tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake).is-sentence .tt-word,
+.tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake) .tt-romaji {
+    color: color-mix(in srgb, var(--muted) 90%, var(--bg));
+}
+
+.tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake).is-sentence
+    .tt-word
+    mark.kl-target {
+    color: color-mix(in srgb, var(--accent-main) 90%, var(--bg));
 }

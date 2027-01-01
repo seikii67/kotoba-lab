@@ -1,4 +1,4 @@
-import type { CardKind, FirstTry, MappingsMap, SessionConfig, StudyCard } from '../types';
+import type { CardKind, Difficulty, FirstTry, MappingsMap, SessionConfig, StudyCard } from '../types';
 import type { CycleQueueState } from './typingQueue';
 import type { SessionMistakeKind, SessionPoolMode } from './poolIdentity';
 import { openIdbDatabase } from './idb';
@@ -67,8 +67,12 @@ export function newSessionId(): string {
 }
 
 /** Snapshot configs only carry what the board itself needs; mappings are overlaid on restore. */
-export function configForSnapshot(config: SessionConfig, threshold: number): SessionConfig {
-  return { ...config, mistakeThreshold: threshold, mappings: {} };
+export function configForSnapshot(
+  config: SessionConfig,
+  threshold: number | null,
+  difficulty: Difficulty,
+): SessionConfig {
+  return { ...config, mistakeThreshold: threshold, difficulty, mappings: {} };
 }
 
 /* ------------------------------------------------------------ local storage */
@@ -213,7 +217,7 @@ function sanitizeConfig(raw: unknown): SessionConfig | null {
   if (c.order !== 'weak-first' && c.order !== 'shuffle' && c.order !== 'deck-order') return null;
   if (!Number.isFinite(Number(c.count))) return null;
   if (c.cardType !== 'word' && c.cardType !== 'sentence') return null;
-  if (!Number.isFinite(Number(c.mistakeThreshold))) return null;
+  if (c.mistakeThreshold !== null && !Number.isFinite(Number(c.mistakeThreshold))) return null;
   if (!c.mappings || typeof c.mappings !== 'object') return null;
   const config: SessionConfig = {
     backend: c.backend,
@@ -222,7 +226,10 @@ function sanitizeConfig(raw: unknown): SessionConfig | null {
     order: c.order,
     count: wholeNumber(c.count),
     cardType: c.cardType,
-    mistakeThreshold: Math.max(1, wholeNumber(c.mistakeThreshold, 3)),
+    mistakeThreshold:
+      c.mistakeThreshold === null ? null : Math.max(1, wholeNumber(c.mistakeThreshold, 3)),
+    difficulty:
+      c.difficulty === 'expert' || c.difficulty === 'master' ? c.difficulty : 'normal',
     mappings: c.mappings as MappingsMap,
   };
   if (c.mistakeBook === true) config.mistakeBook = true;

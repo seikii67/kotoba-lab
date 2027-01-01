@@ -45,6 +45,7 @@ export function latestSessionConfig(base: SessionConfig, prefs: SavedPrefs): Ses
   return {
     ...base,
     mistakeThreshold: prefs.mistakeThreshold,
+    difficulty: prefs.difficulty,
     mappings: loadSavedMappings(),
   };
 }
@@ -58,6 +59,7 @@ export function buildAnkiConfig(prefs: SavedPrefs): SessionConfig {
     count: prefs.count,
     cardType: prefs.cardType,
     mistakeThreshold: prefs.mistakeThreshold,
+    difficulty: prefs.difficulty,
     mappings: loadSavedMappings(),
   };
 }
@@ -73,6 +75,7 @@ export function buildMistakeConfig(prefs: SavedPrefs, usable: StatRecord[]): Ses
     count: usable.length,
     cardType: statKind(usable[0]),
     mistakeThreshold: prefs.mistakeThreshold,
+    difficulty: prefs.difficulty,
     mistakeBook: true,
     drillCardIds: usable.map((row) => row.cardId),
     drillCardKinds,

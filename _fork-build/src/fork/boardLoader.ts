@@ -3,6 +3,7 @@ import { AnkiUnavailableError, getDeckSource } from '../lib/anki';
 import { countMistakes, filterRowsByKind, mistakeRows, readStats, sortMistakeRows } from '../lib/history';
 import { buildSessionCards, filterDrillCardsForBackend } from '../lib/session';
 import {
+  clearSessionSnapshot,
   createFreshSession,
   discardSnapshot,
   prepareSnapshot,
@@ -264,6 +265,26 @@ async function loadMistakeBoard(
   const { scope, isStale, onProgress } = options;
   const { prefs, profileId, mistakeKind } = scope;
 
+  if (prefs.mistakeThreshold === null) {
+    if (snapshot) {
+      await discardSnapshot(profileId);
+      if (isStale()) return { status: 'aborted' };
+    }
+    return alertResult(
+      {
+        tone: 'empty',
+        title: 'Mistake Book is off',
+        body: 'Mistake threshold is set to None, so no words are collected. Pick 1–10 or type a custom number in Session, or set a threshold in Config, to turn it back on.',
+        actions: [
+          { action: 'open-config', label: 'Open Config', primary: true },
+          { action: 'mode', value: 'anki', label: 'Back to deck pool' },
+        ],
+      },
+      'Mistake Book is off',
+      { mistakeCount: 0 },
+    );
+  }
+
   if (snapshot) {
     const restored = await restoreIfAvailable(options, snapshot, poolKey);
     if (restored) return restored;
@@ -384,11 +405,20 @@ async function loadMistakeBoard(
 export async function loadBoardData(options: BoardLoadOptions): Promise<BoardLoadResult> {
   const { scope, isStale } = options;
   const poolKey = currentPoolKey(scope);
-  const snapshot = await prepareSnapshot(
+  let snapshot = await prepareSnapshot(
     { profileId: scope.profileId, poolKey, poolMode: scope.poolMode },
     options.fresh,
   );
   if (isStale()) return { status: 'aborted' };
+  // The mistake pool key does not include the threshold, so a saved mistake session
+  // only restores when it was built under the same threshold (and the book is on).
+  if (snapshot && scope.poolMode === 'mistakes') {
+    const threshold = scope.prefs.mistakeThreshold;
+    if (threshold === null || snapshot.config.mistakeThreshold !== threshold) {
+      clearSessionSnapshot(snapshot.profileId, snapshot.sessionId);
+      snapshot = null;
+    }
+  }
   if (snapshot) options.onProgress('Restoring board…');
   else if (scope.poolMode === 'anki' && scope.prefs.backend === 'anki') options.onProgress('Checking Anki…');
   else options.onProgress('Loading…');

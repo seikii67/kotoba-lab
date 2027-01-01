@@ -1,6 +1,7 @@
 import type { CardKind, CardSource, OrderMode } from '../types';
 import {
   COUNT_CHOICES,
+  DIFFICULTY_CHOICES,
   MISTAKE_THRESHOLD_LIMITS,
   getProfilesState,
   loadFullPrefs,
@@ -47,6 +48,7 @@ const GROUP_ORDER = [
   'Pages',
   'Theme',
   'Card type',
+  'Difficulty',
   'Pool',
   'Order',
   'Count',
@@ -128,9 +130,9 @@ export function initPalette(options: PaletteOptions): void {
     const pages: Command[] = [
       { id: 'page-type', group: 'Pages', label: 'Type', hint: 'Live typing board', keywords: 'home study start board', run: () => go('type') },
       { id: 'page-anki', group: 'Pages', label: 'Anki deck & fields', hint: 'Decks and mapping', keywords: 'deck connect collection mapping', run: () => go('anki') },
-      { id: 'page-mistakes', group: 'Pages', label: 'Mistake book', hint: `Words at ${prefs.mistakeThreshold}+ misses`, keywords: 'review errors wrong threshold', run: () => go('mistakes') },
+      { id: 'page-mistakes', group: 'Pages', label: 'Mistake book', hint: prefs.mistakeThreshold === null ? 'Mistake Book is off' : `Words at ${prefs.mistakeThreshold}+ misses`, keywords: 'review errors wrong threshold', run: () => go('mistakes') },
       { id: 'page-progress', group: 'Pages', label: 'Progress', hint: 'Heatmap and history', keywords: 'stats streak heatmap history', run: () => go('progress') },
-      { id: 'page-config', group: 'Pages', label: 'Config', hint: 'Text, theme and threshold', keywords: 'settings options appearance threshold', run: () => go('config') },
+      { id: 'page-config', group: 'Pages', label: 'Config', hint: 'Text, theme, difficulty and threshold', keywords: 'settings options appearance difficulty threshold', run: () => go('config') },
     ];
 
     const themes: Command[] = flatOptions(THEME_GROUPS).map((option) => ({
@@ -159,6 +161,19 @@ export function initPalette(options: PaletteOptions): void {
       active: prefs.cardType === option.value,
       run: () => {
         updatePrefs({ cardType: option.value });
+        refresh();
+      },
+    }));
+
+    const difficultyCommands: Command[] = DIFFICULTY_CHOICES.map((option) => ({
+      id: `difficulty-${option.value}`,
+      group: 'Difficulty',
+      label: option.label,
+      hint: option.hint,
+      keywords: `difficulty mode normal expert master accuracy fail ${option.value}`,
+      active: prefs.difficulty === option.value,
+      run: () => {
+        updatePrefs({ difficulty: option.value });
         refresh();
       },
     }));
@@ -357,14 +372,28 @@ export function initPalette(options: PaletteOptions): void {
         },
       },
       {
+        id: 'reset-difficulty',
+        group: 'Reset',
+        label: 'Reset difficulty (Normal)',
+        hint: 'Difficulty',
+        keywords: 'restore default difficulty normal expert master',
+        run: () => {
+          updatePrefs({ difficulty: 'normal' });
+          refresh();
+        },
+      },
+      {
         id: 'reset-all',
         group: 'Reset',
         label: 'Reset all settings to defaults',
-        hint: 'Appearance and Mistake Book threshold',
+        hint: 'Appearance, difficulty and Mistake Book threshold',
         keywords: 'restore default everything config',
         run: () => {
           resetAppearance();
-          updatePrefs({ mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default });
+          updatePrefs({
+            mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default,
+            difficulty: 'normal',
+          });
           refresh();
         },
       },
@@ -401,6 +430,7 @@ export function initPalette(options: PaletteOptions): void {
       ...pages,
       ...themes,
       ...cardTypeCommands,
+      ...difficultyCommands,
       ...poolCommands,
       ...orderCommands,
       ...countCommands,

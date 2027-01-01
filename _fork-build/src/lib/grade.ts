@@ -115,7 +115,8 @@ export function weaknessScore(stat: StatRecord, now: number): number {
   return Math.max(0.01, missRate * 80 + Math.min(stat.misses, 5) * 4 + recentBoost - stat.currentCleanStreak * 9);
 }
 
-/** Cumulative misses at or above the threshold put a card in the Mistake Book. */
-export function isMistake(stat: Pick<StatRecord, 'misses'>, threshold: number): boolean {
+/** Cumulative misses at or above the threshold put a card in the Mistake Book; null = off. */
+export function isMistake(stat: Pick<StatRecord, 'misses'>, threshold: number | null): boolean {
+  if (threshold === null || !Number.isFinite(threshold)) return false;
   return stat.misses >= Math.max(1, Math.round(threshold));
 }

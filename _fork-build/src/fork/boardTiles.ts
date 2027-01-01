@@ -79,7 +79,7 @@ export function createBoardElement(cardCount: number): HTMLElement {
       <span class="tt-foot-sep" aria-hidden="true">/</span>
       <button type="button" class="tt-end-btn" id="tt-end-test" title="End test (Ctrl + Enter)">End test</button>
     </div>
-    <button type="button" class="tt-focus-exit" id="tt-focus-exit" aria-label="Show typing UI">Show UI <kbd class="tt-key">ESC</kbd></button>
+    <button type="button" class="tt-focus-exit" id="tt-focus-exit">Show UI <kbd class="tt-key">ESC</kbd></button>
     <div class="tt-toast" id="tt-toast" role="status" aria-live="polite"></div>`;
   return boardEl;
 }

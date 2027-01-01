@@ -87,11 +87,19 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
 
   function headerHTML(): string {
     const usableCount = filterDrillCardsForBackend(loadFullPrefs().backend, mistakeRows).length;
+    const lead =
+      threshold === null
+        ? 'The Mistake Book is off: threshold is set to <strong class="kl-strong">None</strong>, so no words are collected. Nothing here writes to Anki — review book words in the live typing board instead.'
+        : `Words join the Book once their cumulative misses reach <strong class="kl-strong">${threshold}</strong>. Nothing here writes to Anki — review book words in the live typing board instead.`;
+    const legend =
+      threshold === null
+        ? 'Each wrong key still adds a miss, but no words join the Book while the threshold is None. Turn it back on in Config or the Session panel.'
+        : `Each wrong key adds 1 miss. Misses are cumulative, so the Book keeps what needs work. Change the threshold in Config — currently ${missLabel(threshold)}.`;
     return `<div class="kl-mistakes-header">
       <div class="kl-mistakes-heading">
         <h1 class="kl-view-title">Mistake book</h1>
-        <p class="kl-mistakes-lead">Words join the Book once their cumulative misses reach <strong class="kl-strong">${threshold}</strong>. Nothing here writes to Anki — review book words in the live typing board instead.</p>
-        <p class="kl-mistakes-legend">Each wrong key adds 1 miss. Misses are cumulative, so the Book keeps what needs work. Change the threshold in Config — currently ${missLabel(threshold)}.</p>
+        <p class="kl-mistakes-lead">${lead}</p>
+        <p class="kl-mistakes-legend">${esc(legend)}</p>
       </div>
       <div class="kl-mistakes-summary">
         <span>${stats.length} tracked</span>
@@ -127,6 +135,10 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
     const jisho = jishoUrl(stat.prompt);
     const lastMiss = stat.lastMissAt ? relativeDay(stat.lastMissAt, now) : '—';
     const meaning = stat.meaning ? `<p class="kl-mistake-meaning">${esc(stat.meaning)}</p>` : '';
+    const statusTitle =
+      threshold === null
+        ? 'Cumulative misses; the Mistake Book is off'
+        : `Cumulative misses; at or above the ${threshold}-miss threshold`;
     return `<li class="kl-mistake-row">
       <div class="kl-mistake-main">
         <div class="kl-mistake-content">
@@ -134,7 +146,7 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
             <a href="${esc(jisho)}" target="_blank" rel="noopener noreferrer" class="kl-jisho-link font-jp kl-mistake-prompt${sentence ? ' is-sentence' : ''}" title="Open ${esc(stat.prompt)} on Jisho in a new tab">${esc(stat.prompt)}${icon('externalLink', 12, 'kl-jisho-icon')}</a>
             <span class="font-jp-sans kl-mistake-reading">${esc(stat.reading)}</span>
             <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn kl-audio-btn" data-action="play-audio" data-id="${stat.cardId}" aria-label="Play audio for ${esc(stat.prompt)}" title="Play word audio">${icon('play', 13)}</button>
-            <span class="kl-mistake-status kl-tone-bad" title="Cumulative misses; at or above the ${threshold}-miss threshold">${esc(missLabel(stat.misses))}</span>
+            <span class="kl-mistake-status kl-tone-bad" title="${esc(statusTitle)}">${esc(missLabel(stat.misses))}</span>
           </div>
           ${meaning}
           <p class="kl-mistake-meta">${esc(stat.deckName)} · last miss ${esc(lastMiss)}${stat.lastAttemptAt ? ` · last attempt ${esc(relativeDay(stat.lastAttemptAt, now))}` : ''}</p>
@@ -196,6 +208,21 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
     }
     if (loading && stats.length === 0) {
       return `<p class="kl-mistakes-loading">${spinner(16)} Reading local history…</p>`;
+    }
+    if (threshold === null) {
+      const errorBanner = error ? `<p class="kl-alert kl-mistakes-message" role="alert">${esc(error)}</p>` : '';
+      const trackedNote =
+        stats.length > 0
+          ? ` ${stats.length} tracked card${stats.length === 1 ? '' : 's'} stay in local history, but none join the Book while it is off.`
+          : '';
+      return `${errorBanner}<div class="kl-panel kl-mistakes-empty">
+        <h2 class="kl-mistakes-empty-title">Mistake Book is off</h2>
+        <p class="kl-mistakes-empty-copy">Mistake threshold is set to None, so no words are collected in the Book.${esc(trackedNote)} Set a threshold in Config or the Session panel to turn it back on.</p>
+        <div class="kl-mistakes-empty-actions">
+          <button type="button" class="kl-btn kl-btn-primary" data-action="start">${icon('keyboard', 15)} Go to typing board</button>
+          <button type="button" class="kl-btn" data-action="open-config">${icon('sliders', 14)} Open Config</button>
+        </div>
+      </div>`;
     }
     if (stats.length === 0) {
       return `<div class="kl-panel kl-mistakes-empty">

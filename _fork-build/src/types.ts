@@ -3,6 +3,9 @@ export type OrderMode = 'weak-first' | 'shuffle' | 'deck-order';
 export type CardKind = 'word' | 'sentence';
 export type Backend = 'anki' | 'mock';
 export type ConnectionStatus = 'checking' | 'online' | 'offline';
+/** Monkeytype-style failure rules. Normal keeps typing after wrong keys. */
+export type Difficulty = 'normal' | 'expert' | 'master';
+export type SessionFailReason = 'wrong-key';
 
 export interface FieldValue {
   value: string;
@@ -76,8 +79,9 @@ export interface SessionConfig {
   /** How many cards to load. 0 means Max: every card in the selected pool. */
   count: number;
   cardType: CardKind;
-  /** Cumulative misses needed for a word to count as a mistake. */
-  mistakeThreshold: number;
+  /** Cumulative misses needed for a word to count as a mistake; null turns the Mistake Book off. */
+  mistakeThreshold: number | null;
+  difficulty: Difficulty;
   /** True when the loaded pool is the Mistake Book itself. */
   mistakeBook?: boolean;
   /** When set, build the session from these exact card IDs (mistake-book review). */
@@ -115,6 +119,8 @@ export interface SessionSummaryData {
   elapsedMs: number;
   /** Touched cards in loaded order. */
   outcomes: SessionOutcome[];
+  /** Set only when Master difficulty ended the test early on a wrong key. */
+  failReason?: SessionFailReason;
 }
 
 export interface SessionLogEntry {

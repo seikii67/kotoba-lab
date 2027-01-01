@@ -85,11 +85,13 @@ export function recordAttempt(
   }
 }
 
-export function mistakeRows(rows: readonly StatRecord[], threshold: number): StatRecord[] {
+export function mistakeRows(rows: readonly StatRecord[], threshold: number | null): StatRecord[] {
+  if (threshold === null) return [];
   return rows.filter((stat) => isMistake(stat, threshold));
 }
 
-export function countMistakes(rows: readonly StatRecord[], threshold: number): number {
+export function countMistakes(rows: readonly StatRecord[], threshold: number | null): number {
+  if (threshold === null) return 0;
   let count = 0;
   for (const stat of rows) {
     if (isMistake(stat, threshold)) count += 1;

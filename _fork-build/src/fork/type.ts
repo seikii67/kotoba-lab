@@ -1,6 +1,7 @@
 import type {
   CardKind,
   CardSource,
+  Difficulty,
   OrderMode,
   SessionConfig,
   StatRecord,
@@ -10,8 +11,10 @@ import { getDeckSource } from '../lib/anki';
 import { readSnapshotMeta, type SessionSnapshotMeta } from '../lib/snapshot';
 import {
   COUNT_CHOICES,
+  DIFFICULTY_CHOICES,
   MISTAKE_THRESHOLD_LIMITS,
   activeProfileId,
+  isDifficulty,
   loadFullPrefs,
   onPrefsChange,
   updatePrefs,
@@ -217,15 +220,38 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         ),
       );
     }
+    const activeDifficulty =
+      DIFFICULTY_CHOICES.find((choice) => choice.value === prefs.difficulty) ?? DIFFICULTY_CHOICES[0];
+    parts.push(
+      group(
+        'Difficulty',
+        DIFFICULTY_CHOICES.map((choice) =>
+          chip('difficulty', choice.value, choice.label, prefs.difficulty === choice.value),
+        ).join(''),
+        `<span class="tt-chip-hint">${esc(activeDifficulty.hint)}</span>`,
+      ),
+    );
+
+    const threshold = prefs.mistakeThreshold;
+    const customThreshold =
+      threshold !== null && threshold > MISTAKE_THRESHOLD_LIMITS.chipMax ? String(threshold) : '';
     const thresholdChips: string[] = [];
-    for (let n = MISTAKE_THRESHOLD_LIMITS.min; n <= MISTAKE_THRESHOLD_LIMITS.max; n += 1) {
-      thresholdChips.push(chip('mistake-threshold', String(n), String(n), prefs.mistakeThreshold === n));
+    for (let n = MISTAKE_THRESHOLD_LIMITS.min; n <= MISTAKE_THRESHOLD_LIMITS.chipMax; n += 1) {
+      thresholdChips.push(chip('mistake-threshold', String(n), String(n), threshold === n));
     }
+    thresholdChips.push(chip('mistake-threshold', 'none', 'None', threshold === null));
+    thresholdChips.push(
+      `<label class="tt-threshold-custom"><span class="tt-chip-label">Custom</span><input type="number" class="tt-threshold-input" data-threshold-input min="${MISTAKE_THRESHOLD_LIMITS.chipMax + 1}" step="1" inputmode="numeric" placeholder="11+" value="${esc(customThreshold)}" aria-label="Custom mistake threshold, 11 or more"></label>`,
+    );
+    const thresholdHint =
+      threshold === null
+        ? 'Mistake Book is off. Pick 1–10 or type a number above 10 to turn it back on.'
+        : 'Each wrong key adds 1 miss. Words reach the Mistake Book at this many misses.';
     parts.push(
       group(
         'Mistake threshold',
         thresholdChips.join(''),
-        '<span class="tt-chip-hint">Each wrong key adds 1 miss. Words reach the Mistake Book at this many misses.</span>',
+        `<span class="tt-chip-hint">${esc(thresholdHint)}</span>`,
       ),
     );
     return parts.join('');
@@ -238,8 +264,12 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       return;
     }
     const threshold = prefs.mistakeThreshold;
+    const note =
+      threshold === null
+        ? 'Mistake Book is off. Pick a mistake threshold in the Session panel to turn it back on.'
+        : `Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? '' : 'es'}. Each wrong key adds 1 miss.`;
     bookNoteEl.hidden = false;
-    bookNoteEl.innerHTML = `<span class="tt-book-note-text">Mistake Book shows words with at least ${threshold} cumulative miss${threshold === 1 ? '' : 'es'}. Each wrong key adds 1 miss.</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
+    bookNoteEl.innerHTML = `<span class="tt-book-note-text">${esc(note)}</span><button type="button" class="tt-book-back" data-action="mode" data-value="anki">Back to deck pool</button>`;
   }
 
   function syncShell(): void {
@@ -388,6 +418,9 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       },
     });
     board = mounted;
+    // A reload can finish after the user changed difficulty or threshold; live prefs win.
+    mounted.setThreshold(prefs.mistakeThreshold);
+    mounted.setDifficulty(prefs.difficulty);
     syncShell();
     mounted.focus();
   }
@@ -499,16 +532,21 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         break;
       }
       case 'mistake-threshold': {
-        const threshold = Number(value);
-        if (
-          !Number.isInteger(threshold) ||
-          threshold < MISTAKE_THRESHOLD_LIMITS.min ||
-          threshold > MISTAKE_THRESHOLD_LIMITS.max
-        ) {
-          return;
+        if (value === 'none') {
+          if (prefs.mistakeThreshold === null) return;
+          updatePrefs({ mistakeThreshold: null });
+          break;
         }
+        const threshold = Number(value);
+        if (!Number.isSafeInteger(threshold) || threshold < MISTAKE_THRESHOLD_LIMITS.min) return;
         if (prefs.mistakeThreshold === threshold) return;
         updatePrefs({ mistakeThreshold: threshold });
+        break;
+      }
+      case 'difficulty': {
+        if (!isDifficulty(value)) return;
+        if (prefs.difficulty === value) return;
+        updatePrefs({ difficulty: value as Difficulty });
         break;
       }
       case 'cardType': {
@@ -566,6 +604,47 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     blurActive();
   }
 
+  function resetThresholdInput(input: HTMLInputElement): void {
+    const current = prefs.mistakeThreshold;
+    input.value =
+      current !== null && current > MISTAKE_THRESHOLD_LIMITS.chipMax ? String(current) : '';
+  }
+
+  function commitThresholdInput(input: HTMLInputElement): void {
+    const raw = input.value.trim();
+    const parsed = raw === '' ? NaN : Number(raw);
+    if (
+      Number.isSafeInteger(parsed) &&
+      parsed >= MISTAKE_THRESHOLD_LIMITS.chipMax + 1
+    ) {
+      if (prefs.mistakeThreshold === parsed) return;
+      updatePrefs({ mistakeThreshold: parsed });
+      return;
+    }
+    resetThresholdInput(input);
+  }
+
+  function thresholdInputFrom(event: Event): HTMLInputElement | null {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return null;
+    if (!target.matches('[data-threshold-input]') || !root.contains(target)) return null;
+    return target;
+  }
+
+  function onRootChange(event: Event): void {
+    if (destroyed) return;
+    const input = thresholdInputFrom(event);
+    if (input) commitThresholdInput(input);
+  }
+
+  function onRootKeyDown(event: KeyboardEvent): void {
+    if (destroyed || event.key !== 'Enter' || event.isComposing) return;
+    const input = thresholdInputFrom(event);
+    if (!input) return;
+    event.preventDefault();
+    commitThresholdInput(input);
+  }
+
   function handlePrefsChange(next: SavedPrefs): void {
     if (destroyed) return;
     if (booting) {
@@ -585,14 +664,19 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       countsKey = '';
       offlineError = null;
     }
-    if (prev.mistakeThreshold !== next.mistakeThreshold) {
+    const thresholdChanged = prev.mistakeThreshold !== next.mistakeThreshold;
+    if (thresholdChanged) {
       board?.setThreshold(next.mistakeThreshold);
+    }
+    if (prev.difficulty !== next.difficulty) {
+      board?.setDifficulty(next.difficulty);
     }
     if (poolMode === 'anki' && deckChanged) {
       void loadCounts();
     }
 
     let reload = false;
+    let forceFresh = false;
     if (poolMode === 'anki') {
       reload =
         deckChanged ||
@@ -601,11 +685,12 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         prev.cardType !== next.cardType ||
         prev.order !== next.order;
     } else {
-      reload = backendChanged || prev.order !== next.order;
+      reload = backendChanged || prev.order !== next.order || thresholdChanged;
+      forceFresh = thresholdChanged;
     }
     if (reload) offlineError = null;
     syncShell();
-    if (reload) void loadBoard();
+    if (reload) void loadBoard(forceFresh ? { fresh: true } : undefined);
   }
 
   async function boot(): Promise<void> {
@@ -649,6 +734,8 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
 
   const unsubscribePrefs = onPrefsChange(handlePrefsChange);
   root.addEventListener('click', onRootClick);
+  root.addEventListener('change', onRootChange);
+  root.addEventListener('keydown', onRootKeyDown);
   document.addEventListener('click', onDocumentClick);
   document.addEventListener('keydown', onDocumentKeyDown);
 
@@ -666,6 +753,8 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       controller = null;
       unsubscribePrefs();
       root.removeEventListener('click', onRootClick);
+      root.removeEventListener('change', onRootChange);
+      root.removeEventListener('keydown', onRootKeyDown);
       document.removeEventListener('click', onDocumentClick);
       document.removeEventListener('keydown', onDocumentKeyDown);
       destroyBoard();

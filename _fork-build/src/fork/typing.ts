@@ -1,4 +1,4 @@
-import type { SessionConfig, SessionSummaryData, StatRecord, StudyCard } from '../types';
+import type { Difficulty, SessionConfig, SessionSummaryData, StatRecord, StudyCard } from '../types';
 import {
   clearSessionSnapshot,
   saveSnapshotMeta,
@@ -51,7 +51,8 @@ export interface BoardProps {
 
 export interface BoardHandle {
   destroy(options?: { keepSnapshot?: boolean }): void;
-  setThreshold(threshold: number): void;
+  setThreshold(threshold: number | null): void;
+  setDifficulty(difficulty: Difficulty): void;
   focus(): void;
 }
 
@@ -313,6 +314,10 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     if (!card) return;
     if (key !== 'Backspace' && key.length === 1) enterFocusMode();
     session.typeKey(key);
+    if (session.failReason) {
+      finish();
+      return;
+    }
     if (session.lockState === 'wrong') {
       resetMobileInput();
       scheduleWrongTimer();
@@ -585,8 +590,11 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       endTestEl.removeEventListener('click', finish);
       boardEl.remove();
     },
-    setThreshold(next: number): void {
+    setThreshold(next: number | null): void {
       session.setThreshold(next);
+    },
+    setDifficulty(next: Difficulty): void {
+      session.setDifficulty(next);
     },
     focus(): void {
       if (destroyed) return;

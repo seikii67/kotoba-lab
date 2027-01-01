@@ -1,4 +1,11 @@
-import { MISTAKE_THRESHOLD_LIMITS, loadFullPrefs, updatePrefs, type SavedPrefs } from '../lib/storage';
+import {
+  DIFFICULTY_CHOICES,
+  MISTAKE_THRESHOLD_LIMITS,
+  isDifficulty,
+  loadFullPrefs,
+  updatePrefs,
+  type SavedPrefs,
+} from '../lib/storage';
 import {
   FONT_GROUPS,
   FONT_IDS,
@@ -105,7 +112,17 @@ export function mountConfig(root: HTMLElement): ViewHandle {
     }).join('');
 
     const threshold = prefs.mistakeThreshold;
-    const thresholdText = `${threshold} miss${threshold === 1 ? '' : 'es'}`;
+    const thresholdOff = threshold === null;
+    const thresholdValue = thresholdOff ? '' : String(threshold);
+    const thresholdHint = thresholdOff
+      ? 'Mistake Book is off: no words are flagged or collected. Untick None or type a number to turn it back on.'
+      : 'Cumulative misses needed to put a word in the Mistake Book. Any whole number from 1 up (chips in Session go 1–10, then type your own, e.g. 15). Each wrong key adds 1 miss; misses never reset.';
+    const activeDifficulty =
+      DIFFICULTY_CHOICES.find((choice) => choice.value === prefs.difficulty) ?? DIFFICULTY_CHOICES[0];
+    const difficultyButtons = DIFFICULTY_CHOICES.map(
+      (choice) =>
+        `<button type="button" class="kl-seg-btn${prefs.difficulty === choice.value ? ' is-active' : ''}" data-action="difficulty" data-value="${esc(choice.value)}" aria-pressed="${prefs.difficulty === choice.value}">${esc(choice.label)}</button>`,
+    ).join('');
     const rows = appearance.rowCount;
     const rowsText = String(rows);
 
@@ -143,13 +160,21 @@ export function mountConfig(root: HTMLElement): ViewHandle {
               <h2 class="kl-config-panel-title">Session &amp; appearance</h2>
               <div class="kl-config-rows">
                 <div class="kl-row">
+                  <span id="difficulty-label" class="kl-row-label">Difficulty</span>
+                  <div class="kl-row-body">
+                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="difficulty-label">${difficultyButtons}</div>
+                    <p class="kl-hint">${esc(activeDifficulty.hint)} Applies live to the next key.</p>
+                  </div>
+                </div>
+
+                <div class="kl-row">
                   <label for="mistake-threshold" class="kl-row-label">Mistake Book threshold</label>
                   <div class="kl-row-body">
-                    <div class="kl-slider-line">
-                      <input id="mistake-threshold" type="range" class="kl-slider kl-config-slider" data-slider="threshold" min="${MISTAKE_THRESHOLD_LIMITS.min}" max="${MISTAKE_THRESHOLD_LIMITS.max}" step="${MISTAKE_THRESHOLD_LIMITS.step}" value="${threshold}" style="--pct: ${percent(threshold, MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max)}" aria-valuetext="${esc(thresholdText)}" />
-                      <output for="mistake-threshold" class="kl-slider-value kl-tabular" data-slider-output="threshold" aria-live="polite">${esc(thresholdText)}</output>
+                    <div class="kl-threshold-controls">
+                      <input id="mistake-threshold" type="number" class="kl-number-input kl-tabular" data-number="threshold" min="${MISTAKE_THRESHOLD_LIMITS.min}" step="${MISTAKE_THRESHOLD_LIMITS.step}" inputmode="numeric" placeholder="Off" value="${esc(thresholdValue)}"${thresholdOff ? ' disabled' : ''} aria-describedby="mistake-threshold-hint" />
+                      <label class="kl-check-row"><input type="checkbox" data-check="threshold-off"${thresholdOff ? ' checked' : ''} /><span>None (off)</span></label>
                     </div>
-                    <p class="kl-hint">Cumulative misses needed to put a word in the Mistake Book (1–10). Each wrong key adds 1 miss. Misses never reset.</p>
+                    <p id="mistake-threshold-hint" class="kl-hint">${esc(thresholdHint)}</p>
                   </div>
                 </div>
 
@@ -241,7 +266,9 @@ export function mountConfig(root: HTMLElement): ViewHandle {
 
   function bind(): void {
     root.querySelectorAll<HTMLElement>('[data-action]').forEach((element) => {
-      element.addEventListener('click', () => handleAction(element.dataset.action || ''));
+      element.addEventListener('click', () =>
+        handleAction(element.dataset.action || '', element.dataset.value || ''),
+      );
     });
     root.querySelectorAll<HTMLSelectElement>('select[data-change]').forEach((select) => {
       select.addEventListener('change', () => handleSelect(select.dataset.change || '', select.value));
@@ -249,16 +276,55 @@ export function mountConfig(root: HTMLElement): ViewHandle {
     root.querySelectorAll<HTMLInputElement>('input[data-slider]').forEach((input) => {
       input.addEventListener('input', () => handleSlider(input));
     });
+    const thresholdInput = root.querySelector<HTMLInputElement>('input[data-number="threshold"]');
+    if (thresholdInput) {
+      thresholdInput.addEventListener('change', () => commitThresholdInput(thresholdInput));
+      thresholdInput.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        commitThresholdInput(thresholdInput);
+      });
+    }
+    const thresholdOffInput = root.querySelector<HTMLInputElement>('input[data-check="threshold-off"]');
+    if (thresholdOffInput) {
+      thresholdOffInput.addEventListener('change', () => {
+        const nextThreshold = thresholdOffInput.checked ? null : MISTAKE_THRESHOLD_LIMITS.default;
+        if (prefs.mistakeThreshold === nextThreshold) return;
+        prefs = updatePrefs({ mistakeThreshold: nextThreshold });
+        render();
+      });
+    }
   }
 
-  function handleAction(action: string): void {
+  function commitThresholdInput(input: HTMLInputElement): void {
+    const raw = input.value.trim();
+    const parsed = raw === '' ? NaN : Number(raw);
+    if (Number.isSafeInteger(parsed) && parsed >= MISTAKE_THRESHOLD_LIMITS.min) {
+      if (prefs.mistakeThreshold === parsed) return;
+      prefs = updatePrefs({ mistakeThreshold: parsed });
+      render();
+      return;
+    }
+    input.value = prefs.mistakeThreshold === null ? '' : String(prefs.mistakeThreshold);
+  }
+
+  function handleAction(action: string, value = ''): void {
     switch (action) {
       case 'reset':
         ignoreNotify = true;
         resetAppearance();
         ignoreNotify = false;
-        prefs = updatePrefs({ mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default });
+        prefs = updatePrefs({
+          mistakeThreshold: MISTAKE_THRESHOLD_LIMITS.default,
+          difficulty: 'normal',
+        });
         appearance = getAppearance();
+        render();
+        break;
+      case 'difficulty':
+        if (!isDifficulty(value)) return;
+        if (prefs.difficulty === value) return;
+        prefs = updatePrefs({ difficulty: value });
         render();
         break;
       case 'spacing-normal':
@@ -332,11 +398,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       ignoreNotify = false;
       const text = formatRem(next, key);
       updateSliderUI(slider, text, next, limits.min, limits.max, text);
-    } else if (kind === 'threshold') {
-      const next = clamp(Math.round(value), MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max);
-      prefs = updatePrefs({ mistakeThreshold: next });
-      const label = `${next} miss${next === 1 ? '' : 'es'}`;
-      updateSliderUI(slider, label, next, MISTAKE_THRESHOLD_LIMITS.min, MISTAKE_THRESHOLD_LIMITS.max, label);
     } else if (kind === 'rows') {
       const next = clamp(Math.round(value), ROW_LIMITS.min, ROW_LIMITS.max);
       ignoreNotify = true;
