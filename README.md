@@ -95,7 +95,11 @@ _fork-build/src/      TypeScript source for app.js
   data/mockDeck.ts    demo deck (21 words with sentences)
 scripts/serve.mjs     local static server, /anki proxy, kuromoji dict path mapping
 kanji-yomi.json       kanji → reading table
-favicon.svg
+favicon.svg           app icon: rows shifting up (blue rounded square, white dot over two tiles)
+favicon.ico           16 + 32 fallback icon
+apple-touch-icon.png  180×180 iOS home-screen icon (solid background)
+icon-192.png, icon-512.png  Android / PWA icons
+site.webmanifest      web app manifest (name, theme colour, icons)
 vendor/               kuromoji.js, kuroshiro.min.js, kuroshiro-analyzer-kuromoji.min.js
 kuromoji-dict/        Kuromoji dictionary .bin files
 ```
