@@ -13,7 +13,6 @@ import { bumpMappingsEpoch } from './poolIdentity';
 const MAPPINGS_KEY = 'kotoba-lab.mappings.v1';
 const PREFS_KEY = 'kotoba-lab.prefs.v1';
 const PROFILES_KEY = 'kotoba-lab.profiles.v1';
-const GOOGLE_CLIENT_KEY = 'kotoba-lab.googleClientId.v1';
 const GOOGLE_SUB_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const GOOGLE_CLIENT_ID_RE = /^[A-Za-z0-9._-]{8,256}$/;
 
@@ -242,43 +241,11 @@ function sanitizeGoogleClientId(raw: unknown): string {
   return GOOGLE_CLIENT_ID_RE.test(value) ? value : '';
 }
 
-/** Google OAuth Client ID from local settings, falling back to the page meta tag. */
+/** Google OAuth Client ID baked into the page's meta tag. */
 export function loadGoogleClientId(): string {
-  if (storageAvailable()) {
-    try {
-      const stored = sanitizeGoogleClientId(localStorage.getItem(GOOGLE_CLIENT_KEY));
-      if (stored) return stored;
-    } catch {
-      // Ignore storage failures and try the meta tag.
-    }
-  }
-  if (typeof document !== 'undefined') {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="google-oauth-client-id"]');
-    return sanitizeGoogleClientId(meta?.content ?? '');
-  }
-  return '';
-}
-
-export function saveGoogleClientId(raw: string): string {
-  const value = sanitizeGoogleClientId(raw);
-  if (!value) throw new Error('Enter a valid Google OAuth Client ID.');
-  if (storageAvailable()) {
-    try {
-      localStorage.setItem(GOOGLE_CLIENT_KEY, value);
-    } catch {
-      // The value still works for this page view when storage is unavailable.
-    }
-  }
-  return value;
-}
-
-export function clearGoogleClientId(): void {
-  if (!storageAvailable()) return;
-  try {
-    localStorage.removeItem(GOOGLE_CLIENT_KEY);
-  } catch {
-    // Nothing else to clear.
-  }
+  if (typeof document === 'undefined') return '';
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="google-oauth-client-id"]');
+  return sanitizeGoogleClientId(meta?.content ?? '');
 }
 
 function cleanOptionalText(value: unknown, maxLength: number): string | undefined {

@@ -1,10 +1,8 @@
 import {
-  clearGoogleClientId,
   getActiveProfile,
   getProfilesState,
   loadGoogleClientId,
   onProfileChange,
-  saveGoogleClientId,
   signInGoogleProfile,
   signInProfile,
   switchProfile,
@@ -184,10 +182,20 @@ export function initProfileUI(): void {
       </div>
       <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn" data-profile-close aria-label="Close profile dialog" title="Close">${icon('x', 16)}</button>
     </div>
-    <p class="kl-profile-modal-lead">Everything stays in this browser. Sign in with a name or a Google account to keep a separate history, heatmap and mistake book for each person. Google sign-in only labels a local profile — progress is not uploaded or synced.</p>
+    <p class="kl-profile-modal-lead">Everything stays in this browser. Sign in with Google or a local name to keep a separate history, heatmap and mistake book for each person. Google sign-in creates a profile for that account — progress is not uploaded or synced.</p>
     <div class="kl-profile-list" data-profile-list></div>
+    <div class="kl-profile-google" data-google-block>
+      <div class="kl-profile-google-head">
+        <div>
+          <h3 class="kl-profile-google-title">Google account</h3>
+          <p class="kl-hint">Uses your Google account to open a profile in this browser. Progress stays local and nothing is sent to Anki.</p>
+        </div>
+      </div>
+      <div class="kl-profile-google-slot" data-google-slot></div>
+      <p class="kl-profile-google-status" data-google-status role="status" aria-live="polite"></p>
+    </div>
     <form class="kl-profile-form" data-profile-form novalidate>
-      <label for="profile-name-input" class="kl-label">Sign in with a name</label>
+      <label for="profile-name-input" class="kl-label">Or sign in with a name</label>
       <div class="kl-profile-form-row">
         <input id="profile-name-input" class="kl-input" type="text" maxlength="32" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Seki" />
         <button type="submit" class="kl-btn kl-btn-primary">${icon('arrowRight', 14)} Sign in</button>
@@ -195,26 +203,6 @@ export function initProfileUI(): void {
       <p class="kl-hint">A new name creates a fresh local profile. An existing name opens it right away. Guest keeps the history you already have.</p>
       <p class="kl-profile-error" role="alert" data-profile-error hidden></p>
     </form>
-    <div class="kl-profile-google" data-google-block>
-      <div class="kl-profile-google-head">
-        <div>
-          <h3 class="kl-profile-google-title">Google account</h3>
-          <p class="kl-hint">Uses Google to name your local profile. No cloud sync and nothing is sent to Anki.</p>
-        </div>
-        <button type="button" class="kl-btn kl-btn-ghost kl-btn-sm" data-google-setup-toggle aria-expanded="false" hidden>Client ID</button>
-      </div>
-      <div class="kl-profile-google-setup" data-google-setup hidden>
-        <label for="google-client-id" class="kl-label">Google OAuth Client ID</label>
-        <div class="kl-profile-form-row">
-          <input id="google-client-id" class="kl-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" />
-          <button type="button" class="kl-btn kl-btn-primary" data-google-save>Save</button>
-          <button type="button" class="kl-btn kl-btn-ghost" data-google-clear>Clear</button>
-        </div>
-        <p class="kl-hint">In Google Cloud Console, authorize <code>http://localhost:4173</code> as a JavaScript origin for this Client ID. It is stored only in this browser.</p>
-      </div>
-      <div class="kl-profile-google-slot" data-google-slot></div>
-      <p class="kl-profile-google-status" data-google-status role="status" aria-live="polite"></p>
-    </div>
   </div>`;
   document.body.appendChild(backdrop);
 
@@ -222,17 +210,11 @@ export function initProfileUI(): void {
   const form = backdrop.querySelector<HTMLFormElement>('[data-profile-form]') as HTMLFormElement;
   const input = backdrop.querySelector<HTMLInputElement>('#profile-name-input') as HTMLInputElement;
   const errorBox = backdrop.querySelector<HTMLElement>('[data-profile-error]') as HTMLElement;
-  const googleSetup = backdrop.querySelector<HTMLElement>('[data-google-setup]') as HTMLElement;
-  const googleSetupToggle = backdrop.querySelector<HTMLButtonElement>('[data-google-setup-toggle]') as HTMLButtonElement;
-  const googleInput = backdrop.querySelector<HTMLInputElement>('#google-client-id') as HTMLInputElement;
-  const googleSave = backdrop.querySelector<HTMLButtonElement>('[data-google-save]') as HTMLButtonElement;
-  const googleClear = backdrop.querySelector<HTMLButtonElement>('[data-google-clear]') as HTMLButtonElement;
   const googleSlot = backdrop.querySelector<HTMLElement>('[data-google-slot]') as HTMLElement;
   const googleStatus = backdrop.querySelector<HTMLElement>('[data-google-status]') as HTMLElement;
 
   let opener: HTMLElement | null = null;
   let googleSeq = 0;
-  let setupOpen = false;
 
   function syncChip(): void {
     const active = getActiveProfile();
@@ -273,15 +255,6 @@ export function initProfileUI(): void {
     googleStatus.classList.toggle('is-ok', tone === 'ok');
   }
 
-  function applySetupVisibility(): void {
-    const configured = Boolean(loadGoogleClientId());
-    if (!configured) setupOpen = true;
-    googleSetup.hidden = !setupOpen;
-    googleSetupToggle.hidden = !configured;
-    googleSetupToggle.textContent = setupOpen ? 'Done' : 'Client ID';
-    googleSetupToggle.setAttribute('aria-expanded', String(setupOpen));
-  }
-
   function googleRetryHTML(): string {
     return `<button type="button" class="kl-btn kl-btn-ghost kl-btn-sm" data-google-retry>${icon('refresh', 14)} Retry Google sign-in</button>`;
   }
@@ -309,13 +282,12 @@ export function initProfileUI(): void {
     if (seq !== googleSeq || backdrop.hidden) return;
     const clientId = loadGoogleClientId();
     googleSlot.innerHTML = '';
-    applySetupVisibility();
     if (!clientId) {
-      setGoogleMessage('Google sign-in is not set up yet. Add a Client ID below to turn it on.', 'neutral');
+      setGoogleMessage('Google sign-in is not available on this copy of Mekuri.', 'neutral');
       return;
     }
     setGoogleMessage('Loading Google sign-in…', 'neutral');
-    googleSlot.innerHTML = `<span class="kl-profile-google-loading">${spinner(14)} Checking Google sign-in…</span>`;
+    googleSlot.innerHTML = `<span class="kl-profile-google-loading">${spinner(14)} Loading Google sign-in…</span>`;
     try {
       await loadGsiScript();
     } catch (cause) {
@@ -356,10 +328,10 @@ export function initProfileUI(): void {
         shape: 'pill',
         width: 260,
       });
-      setGoogleMessage('Sign in with Google to open a local profile for that account.', 'neutral');
+      setGoogleMessage('Continue with Google to open a local profile for that account.', 'neutral');
     } catch {
       if (seq !== googleSeq || backdrop.hidden) return;
-      setGoogleMessage('Could not start Google sign-in. Check the Client ID and retry.', 'error');
+      setGoogleMessage('Could not start Google sign-in. Reload and retry.', 'error');
       googleSlot.innerHTML = googleRetryHTML();
     }
   }
@@ -379,9 +351,6 @@ export function initProfileUI(): void {
     opener = trigger;
     showError(null);
     renderList();
-    googleInput.value = loadGoogleClientId();
-    googleInput.removeAttribute('aria-invalid');
-    setupOpen = !loadGoogleClientId();
     googleSlot.innerHTML = '';
     setGoogleMessage('', 'neutral');
     backdrop.hidden = false;
@@ -442,36 +411,6 @@ export function initProfileUI(): void {
 
   input.addEventListener('input', () => {
     if (!errorBox.hidden) showError(null);
-  });
-
-  googleSetupToggle.addEventListener('click', () => {
-    setupOpen = !setupOpen;
-    applySetupVisibility();
-  });
-
-  googleSave.addEventListener('click', () => {
-    try {
-      const value = saveGoogleClientId(googleInput.value);
-      googleInput.value = value;
-      googleInput.removeAttribute('aria-invalid');
-      setupOpen = false;
-      void renderGoogle(++googleSeq);
-    } catch (cause) {
-      googleInput.setAttribute('aria-invalid', 'true');
-      setGoogleMessage(
-        cause instanceof Error && cause.message ? cause.message : 'Enter a valid Google OAuth Client ID.',
-        'error',
-      );
-      googleInput.focus();
-    }
-  });
-
-  googleClear.addEventListener('click', () => {
-    clearGoogleClientId();
-    googleInput.value = '';
-    googleInput.removeAttribute('aria-invalid');
-    setupOpen = true;
-    void renderGoogle(++googleSeq);
   });
 
   googleSlot.addEventListener('click', (event) => {

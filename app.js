@@ -129,7 +129,6 @@
 	const MAPPINGS_KEY = "kotoba-lab.mappings.v1";
 	const PREFS_KEY = "kotoba-lab.prefs.v1";
 	const PROFILES_KEY = "kotoba-lab.profiles.v1";
-	const GOOGLE_CLIENT_KEY = "kotoba-lab.googleClientId.v1";
 	const GOOGLE_SUB_RE$1 = /^[A-Za-z0-9_-]{1,128}$/;
 	const GOOGLE_CLIENT_ID_RE = /^[A-Za-z0-9._-]{8,256}$/;
 	/** Cumulative misses before a word enters the Mistake Book. */
@@ -305,28 +304,10 @@
 		const value = typeof raw === "string" ? raw.trim() : "";
 		return GOOGLE_CLIENT_ID_RE.test(value) ? value : "";
 	}
-	/** Google OAuth Client ID from local settings, falling back to the page meta tag. */
+	/** Google OAuth Client ID baked into the page's meta tag. */
 	function loadGoogleClientId() {
-		if (storageAvailable()) try {
-			const stored = sanitizeGoogleClientId(localStorage.getItem(GOOGLE_CLIENT_KEY));
-			if (stored) return stored;
-		} catch {}
-		if (typeof document !== "undefined") return sanitizeGoogleClientId(document.querySelector("meta[name=\"google-oauth-client-id\"]")?.content ?? "");
-		return "";
-	}
-	function saveGoogleClientId(raw) {
-		const value = sanitizeGoogleClientId(raw);
-		if (!value) throw new Error("Enter a valid Google OAuth Client ID.");
-		if (storageAvailable()) try {
-			localStorage.setItem(GOOGLE_CLIENT_KEY, value);
-		} catch {}
-		return value;
-	}
-	function clearGoogleClientId() {
-		if (!storageAvailable()) return;
-		try {
-			localStorage.removeItem(GOOGLE_CLIENT_KEY);
-		} catch {}
+		if (typeof document === "undefined") return "";
+		return sanitizeGoogleClientId(document.querySelector("meta[name=\"google-oauth-client-id\"]")?.content ?? "");
 	}
 	function cleanOptionalText(value, maxLength) {
 		if (typeof value !== "string") return void 0;
@@ -8969,10 +8950,20 @@
       </div>
       <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn" data-profile-close aria-label="Close profile dialog" title="Close">${icon("x", 16)}</button>
     </div>
-    <p class="kl-profile-modal-lead">Everything stays in this browser. Sign in with a name or a Google account to keep a separate history, heatmap and mistake book for each person. Google sign-in only labels a local profile — progress is not uploaded or synced.</p>
+    <p class="kl-profile-modal-lead">Everything stays in this browser. Sign in with Google or a local name to keep a separate history, heatmap and mistake book for each person. Google sign-in creates a profile for that account — progress is not uploaded or synced.</p>
     <div class="kl-profile-list" data-profile-list></div>
+    <div class="kl-profile-google" data-google-block>
+      <div class="kl-profile-google-head">
+        <div>
+          <h3 class="kl-profile-google-title">Google account</h3>
+          <p class="kl-hint">Uses your Google account to open a profile in this browser. Progress stays local and nothing is sent to Anki.</p>
+        </div>
+      </div>
+      <div class="kl-profile-google-slot" data-google-slot></div>
+      <p class="kl-profile-google-status" data-google-status role="status" aria-live="polite"></p>
+    </div>
     <form class="kl-profile-form" data-profile-form novalidate>
-      <label for="profile-name-input" class="kl-label">Sign in with a name</label>
+      <label for="profile-name-input" class="kl-label">Or sign in with a name</label>
       <div class="kl-profile-form-row">
         <input id="profile-name-input" class="kl-input" type="text" maxlength="32" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Seki" />
         <button type="submit" class="kl-btn kl-btn-primary">${icon("arrowRight", 14)} Sign in</button>
@@ -8980,42 +8971,16 @@
       <p class="kl-hint">A new name creates a fresh local profile. An existing name opens it right away. Guest keeps the history you already have.</p>
       <p class="kl-profile-error" role="alert" data-profile-error hidden></p>
     </form>
-    <div class="kl-profile-google" data-google-block>
-      <div class="kl-profile-google-head">
-        <div>
-          <h3 class="kl-profile-google-title">Google account</h3>
-          <p class="kl-hint">Uses Google to name your local profile. No cloud sync and nothing is sent to Anki.</p>
-        </div>
-        <button type="button" class="kl-btn kl-btn-ghost kl-btn-sm" data-google-setup-toggle aria-expanded="false" hidden>Client ID</button>
-      </div>
-      <div class="kl-profile-google-setup" data-google-setup hidden>
-        <label for="google-client-id" class="kl-label">Google OAuth Client ID</label>
-        <div class="kl-profile-form-row">
-          <input id="google-client-id" class="kl-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" />
-          <button type="button" class="kl-btn kl-btn-primary" data-google-save>Save</button>
-          <button type="button" class="kl-btn kl-btn-ghost" data-google-clear>Clear</button>
-        </div>
-        <p class="kl-hint">In Google Cloud Console, authorize <code>http://localhost:4173</code> as a JavaScript origin for this Client ID. It is stored only in this browser.</p>
-      </div>
-      <div class="kl-profile-google-slot" data-google-slot></div>
-      <p class="kl-profile-google-status" data-google-status role="status" aria-live="polite"></p>
-    </div>
   </div>`;
 		document.body.appendChild(backdrop);
 		const list = backdrop.querySelector("[data-profile-list]");
 		const form = backdrop.querySelector("[data-profile-form]");
 		const input = backdrop.querySelector("#profile-name-input");
 		const errorBox = backdrop.querySelector("[data-profile-error]");
-		const googleSetup = backdrop.querySelector("[data-google-setup]");
-		const googleSetupToggle = backdrop.querySelector("[data-google-setup-toggle]");
-		const googleInput = backdrop.querySelector("#google-client-id");
-		const googleSave = backdrop.querySelector("[data-google-save]");
-		const googleClear = backdrop.querySelector("[data-google-clear]");
 		const googleSlot = backdrop.querySelector("[data-google-slot]");
 		const googleStatus = backdrop.querySelector("[data-google-status]");
 		let opener = null;
 		let googleSeq = 0;
-		let setupOpen = false;
 		function syncChip() {
 			const active = getActiveProfile();
 			document.querySelectorAll("[data-profile-name]").forEach((label) => {
@@ -9049,14 +9014,6 @@
 			googleStatus.classList.toggle("is-error", tone === "error");
 			googleStatus.classList.toggle("is-ok", tone === "ok");
 		}
-		function applySetupVisibility() {
-			const configured = Boolean(loadGoogleClientId());
-			if (!configured) setupOpen = true;
-			googleSetup.hidden = !setupOpen;
-			googleSetupToggle.hidden = !configured;
-			googleSetupToggle.textContent = setupOpen ? "Done" : "Client ID";
-			googleSetupToggle.setAttribute("aria-expanded", String(setupOpen));
-		}
 		function googleRetryHTML() {
 			return `<button type="button" class="kl-btn kl-btn-ghost kl-btn-sm" data-google-retry>${icon("refresh", 14)} Retry Google sign-in</button>`;
 		}
@@ -9078,13 +9035,12 @@
 			if (seq !== googleSeq || backdrop.hidden) return;
 			const clientId = loadGoogleClientId();
 			googleSlot.innerHTML = "";
-			applySetupVisibility();
 			if (!clientId) {
-				setGoogleMessage("Google sign-in is not set up yet. Add a Client ID below to turn it on.", "neutral");
+				setGoogleMessage("Google sign-in is not available on this copy of Mekuri.", "neutral");
 				return;
 			}
 			setGoogleMessage("Loading Google sign-in…", "neutral");
-			googleSlot.innerHTML = `<span class="kl-profile-google-loading">${spinner(14)} Checking Google sign-in…</span>`;
+			googleSlot.innerHTML = `<span class="kl-profile-google-loading">${spinner(14)} Loading Google sign-in…</span>`;
 			try {
 				await loadGsiScript();
 			} catch (cause) {
@@ -9120,10 +9076,10 @@
 					shape: "pill",
 					width: 260
 				});
-				setGoogleMessage("Sign in with Google to open a local profile for that account.", "neutral");
+				setGoogleMessage("Continue with Google to open a local profile for that account.", "neutral");
 			} catch {
 				if (seq !== googleSeq || backdrop.hidden) return;
-				setGoogleMessage("Could not start Google sign-in. Check the Client ID and retry.", "error");
+				setGoogleMessage("Could not start Google sign-in. Reload and retry.", "error");
 				googleSlot.innerHTML = googleRetryHTML();
 			}
 		}
@@ -9140,9 +9096,6 @@
 			opener = trigger;
 			showError(null);
 			renderList();
-			googleInput.value = loadGoogleClientId();
-			googleInput.removeAttribute("aria-invalid");
-			setupOpen = !loadGoogleClientId();
 			googleSlot.innerHTML = "";
 			setGoogleMessage("", "neutral");
 			backdrop.hidden = false;
@@ -9192,30 +9145,6 @@
 		});
 		input.addEventListener("input", () => {
 			if (!errorBox.hidden) showError(null);
-		});
-		googleSetupToggle.addEventListener("click", () => {
-			setupOpen = !setupOpen;
-			applySetupVisibility();
-		});
-		googleSave.addEventListener("click", () => {
-			try {
-				const value = saveGoogleClientId(googleInput.value);
-				googleInput.value = value;
-				googleInput.removeAttribute("aria-invalid");
-				setupOpen = false;
-				renderGoogle(++googleSeq);
-			} catch (cause) {
-				googleInput.setAttribute("aria-invalid", "true");
-				setGoogleMessage(cause instanceof Error && cause.message ? cause.message : "Enter a valid Google OAuth Client ID.", "error");
-				googleInput.focus();
-			}
-		});
-		googleClear.addEventListener("click", () => {
-			clearGoogleClientId();
-			googleInput.value = "";
-			googleInput.removeAttribute("aria-invalid");
-			setupOpen = true;
-			renderGoogle(++googleSeq);
 		});
 		googleSlot.addEventListener("click", (event) => {
 			if (!event.target?.closest("[data-google-retry]")) return;

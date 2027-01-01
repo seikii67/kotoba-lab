@@ -8203,7 +8203,7 @@ body.typing-focus .top-navbar {
     display: none;
 }
 
-/* ---------- profile: Google sign-in scaffold ---------- */
+/* ---------- profile: Google sign-in ---------- */
 
 .kl-profile-google {
     display: flex;
@@ -8231,50 +8231,6 @@ body.typing-focus .top-navbar {
 
 .kl-profile-google-head .kl-hint {
     margin: 0;
-}
-
-.kl-profile-google-setup {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    padding: 0.65rem 0.7rem 0.7rem;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--surface-2) 55%, transparent);
-}
-
-.kl-profile-google-setup[hidden] {
-    display: none;
-}
-
-.kl-profile-google-setup .kl-label {
-    margin-bottom: 0;
-    font-size: 0.76rem;
-    font-weight: 600;
-}
-
-.kl-profile-google-setup .kl-profile-form-row {
-    flex-wrap: wrap;
-}
-
-.kl-profile-google-setup .kl-profile-form-row .kl-input {
-    flex: 1 1 170px;
-}
-
-.kl-profile-google-setup .kl-hint {
-    margin: 0;
-    font-size: 0.72rem;
-    line-height: 1.5;
-}
-
-.kl-profile-google-setup code {
-    padding: 1px 4px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--text) 8%, transparent);
-    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-    font-size: 0.7rem;
-    color: var(--text);
-    overflow-wrap: anywhere;
 }
 
 .kl-profile-google-slot {
