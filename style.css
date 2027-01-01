@@ -10280,12 +10280,8 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .tt-tile,
-    .tt-tile.tt-wrong {
-        animation: none;
-        transition: none;
-    }
-
+    /* Keep the typing feedback (wrong-word shake, correct-word fade) active even when
+       the OS asks for reduced motion; only decorative motion is trimmed below. */
     .tt-caret {
         animation: none;
     }
