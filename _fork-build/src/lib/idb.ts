@@ -1,5 +1,5 @@
 /**
- * Shared IndexedDB adapter for Kotoba Lab's browser caches.
+ * Shared IndexedDB adapter for Mekuri's browser caches.
  *
  * Every database gets one handle with the same small API: point reads, one-transaction
  * batch reads, serialized writes and removals. When IndexedDB is unavailable or blocked,

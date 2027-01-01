@@ -1,6 +1,6 @@
 {
-  "name": "Kotoba Lab",
-  "short_name": "Kotoba Lab",
+  "name": "Mekuri",
+  "short_name": "Mekuri",
   "description": "Live typing board for your own Anki decks: type readings in endless cycles, track misses locally, and review a Mistake Book. Read-only for Anki.",
   "start_url": "/",
   "display": "standalone",

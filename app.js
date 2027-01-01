@@ -1851,7 +1851,7 @@
 			throw new AnkiUnavailableError("Anki is not answering. Open the Anki desktop app with AnkiConnect installed, then retry.");
 		}
 		if (!response.ok) {
-			if (useLocalProxy && (response.status === 404 || response.status === 405)) throw new AnkiUnavailableError("This page is not being served by Kotoba Lab's local server. Start it with npm start, then retry.");
+			if (useLocalProxy && (response.status === 404 || response.status === 405)) throw new AnkiUnavailableError("This page is not being served by Mekuri's local server. Start it with npm start, then retry.");
 			throw new AnkiUnavailableError("Anki is not answering on localhost:8765. Is Anki open?");
 		}
 		let payload;
@@ -5555,7 +5555,7 @@
 			let connectionBody;
 			if (ankiOffline) connectionBody = `<div class="kl-alert kl-anki-offline kl-grid-full" role="alert">
         <p class="kl-anki-offline-title">Anki is not answering</p>
-        <p class="kl-anki-offline-body">Open the Anki desktop app with AnkiConnect installed, then retry. Kotoba Lab reaches it at 127.0.0.1:8765 directly.</p>
+        <p class="kl-anki-offline-body">Open the Anki desktop app with AnkiConnect installed, then retry. Mekuri reaches it at 127.0.0.1:8765 directly.</p>
         ${connectionError ? `<p class="kl-anki-offline-detail">${esc(connectionError)}</p>` : ""}
         <div class="kl-type-alert-actions">
           <button type="button" class="kl-btn kl-btn-primary" data-action="retry">${icon("refresh", 14)} Retry connection</button>
@@ -5624,7 +5624,7 @@
 
         <section class="kl-panel kl-config-panel kl-anki-mapping" aria-label="Field mapping">
           <h2 class="kl-config-panel-title">Field mapping</h2>
-          <p class="kl-anki-mapping-lead">${esc((cardType === "sentence" ? "Sentence mode maps the sentence, its furigana or reading, a translation, and the target word to highlight. If a card has no furigana, it is derived automatically." : "Kotoba Lab guesses the prompt, reading and meaning fields for each note type.") + " Check the previews; edits are saved in this browser.")}</p>
+          <p class="kl-anki-mapping-lead">${esc((cardType === "sentence" ? "Sentence mode maps the sentence, its furigana or reading, a translation, and the target word to highlight. If a card has no furigana, it is derived automatically." : "Mekuri guesses the prompt, reading and meaning fields for each note type.") + " Check the previews; edits are saved in this browser.")}</p>
           <div class="kl-anki-mapping-body">${renderMappingBody()}</div>
         </section>
       </div>

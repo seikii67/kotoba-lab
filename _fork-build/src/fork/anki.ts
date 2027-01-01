@@ -576,7 +576,7 @@ export function mountAnki(root: HTMLElement): ViewHandle {
     if (ankiOffline) {
       connectionBody = `<div class="kl-alert kl-anki-offline kl-grid-full" role="alert">
         <p class="kl-anki-offline-title">Anki is not answering</p>
-        <p class="kl-anki-offline-body">Open the Anki desktop app with AnkiConnect installed, then retry. Kotoba Lab reaches it at 127.0.0.1:8765 directly.</p>
+        <p class="kl-anki-offline-body">Open the Anki desktop app with AnkiConnect installed, then retry. Mekuri reaches it at 127.0.0.1:8765 directly.</p>
         ${connectionError ? `<p class="kl-anki-offline-detail">${esc(connectionError)}</p>` : ''}
         <div class="kl-type-alert-actions">
           <button type="button" class="kl-btn kl-btn-primary" data-action="retry">${icon('refresh', 14)} Retry connection</button>
@@ -632,7 +632,7 @@ export function mountAnki(root: HTMLElement): ViewHandle {
     const mappingDescription =
       (cardType === 'sentence'
         ? 'Sentence mode maps the sentence, its furigana or reading, a translation, and the target word to highlight. If a card has no furigana, it is derived automatically.'
-        : 'Kotoba Lab guesses the prompt, reading and meaning fields for each note type.') +
+        : 'Mekuri guesses the prompt, reading and meaning fields for each note type.') +
       ' Check the previews; edits are saved in this browser.';
 
     root.innerHTML = `<div class="kl-view kl-anki-view">

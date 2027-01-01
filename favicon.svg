@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Kotoba Lab">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Mekuri">
   <!-- Rows shifting up: the cleared row lifts off as a dot while the next row rises.
        Drawn as shapes rather than text: a CJK glyph would render as tofu wherever the
        system lacks a Japanese font, and at 16px that reads as a broken icon. -->

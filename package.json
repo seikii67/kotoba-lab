@@ -1,12 +1,13 @@
 {
-  "name": "kotoba-lab",
+  "name": "mekuri",
   "private": true,
   "version": "0.5.0",
   "type": "module",
   "scripts": {
     "start": "node scripts/serve.mjs",
     "serve": "node scripts/serve.mjs",
-    "build": "rolldown _fork-build/src/main.ts -o app.js -f iife -p browser"
+    "build": "rolldown _fork-build/src/main.ts -o app.js -f iife -p browser",
+    "deploy": "npx --yes wrangler deploy"
   },
   "devDependencies": {
     "rolldown": "^1.6.0",

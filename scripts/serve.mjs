@@ -154,5 +154,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Kotoba Lab running at http://localhost:${PORT}`);
+  console.log(`Mekuri running at http://localhost:${PORT}`);
 });

@@ -1,6 +1,6 @@
-# Kotoba Lab
+# Mekuri
 
-A local static fork of [TangoType](https://github.com/SakusenCoffee/tangotype) that turns your Anki decks into a live typing board. Open it and start typing right away: rows of words shift up as you clear them, a wrong key shakes the word and keeps it active, and once every loaded word has been cleared the next cycle starts on its own. Press **Shift** to toggle meanings on and off, and the UI hides itself while you type (move the mouse to bring it back). Your typing progress stays put across tab switches and page refreshes until you press **Ctrl+Enter**. Words that collect enough wrong keys move into a threshold-based **Mistake Book**. Kotoba Lab only reads from Anki — it never changes your cards or schedule. Loaded cards are cached in the browser, so reloads start instantly until you press Reload. Local profiles keep separate history and heatmaps in this browser.
+A local static fork of [TangoType](https://github.com/SakusenCoffee/tangotype) that turns your Anki decks into a live typing board. Open it and start typing right away: rows of words shift up as you clear them, a wrong key shakes the word and keeps it active, and once every loaded word has been cleared the next cycle starts on its own. Press **Shift** to toggle meanings on and off, and the UI hides itself while you type (move the mouse to bring it back). Your typing progress stays put across tab switches and page refreshes until you press **Ctrl+Enter**. Words that collect enough wrong keys move into a threshold-based **Mistake Book**. Mekuri only reads from Anki — it never changes your cards or schedule. Loaded cards are cached in the browser, so reloads start instantly until you press Reload. Local profiles keep separate history and heatmaps in this browser.
 
 Runs only on this machine at `http://localhost:4173`. Nothing is deployed or synced.
 
@@ -32,7 +32,7 @@ npm run build    # rolldown _fork-build/src/main.ts -o app.js -f iife -p browser
 node --check app.js
 ```
 
-The bundle is a readable IIFE with `wanakana` included. `style.css` is a single merged stylesheet (TangoType base + Kotoba Lab `.kl-*` views + `.tt-*` live board); edit it directly.
+The bundle is a readable IIFE with `wanakana` included. `style.css` is a single merged stylesheet (TangoType base + Mekuri `.kl-*` views + `.tt-*` live board); edit it directly.
 
 ## What it does
 
@@ -52,7 +52,7 @@ The bundle is a readable IIFE with `wanakana` included. `style.css` is a single 
 
 ## Anki write safety
 
-- Kotoba Lab is **read-only** toward Anki. It only calls AnkiConnect reads: `version`, `deckNames`, `findCards`, `cardsToNotes`, `notesInfo`, `retrieveMediaFile`.
+- Mekuri is **read-only** toward Anki. It only calls AnkiConnect reads: `version`, `deckNames`, `findCards`, `cardsToNotes`, `notesInfo`, `retrieveMediaFile`.
 - `answerCards` is not called anywhere in the app, and there is no "send Good/Again" button in typing, Summary or Mistakes.
 - The demo deck never calls AnkiConnect.
 
@@ -83,7 +83,7 @@ style.css             merged stylesheet (TangoType base + .kl-* views + .tt-* li
 app.js                generated bundle; do not edit by hand
 _fork-build/src/      TypeScript source for app.js
   main.ts             view lifecycle, nav, session finish / summary wiring
-  fork/               Kotoba Lab views and UI: type (board shell), sessionFlow (pool keys,
+  fork/               Mekuri views and UI: type (board shell), sessionFlow (pool keys,
                       snapshot restore + fresh session flow), typing (live board logic),
                       boardTiles (board markup, tile DOM + layout), summary, anki, mistakes,
                       config, appearance, themePicker, profile, progress, palette, smart

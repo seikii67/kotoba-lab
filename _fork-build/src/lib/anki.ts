@@ -42,7 +42,7 @@ async function ankiRequest<T>(action: string, params: Record<string, unknown> = 
 
   if (!response.ok) {
     if (useLocalProxy && (response.status === 404 || response.status === 405)) {
-      throw new AnkiUnavailableError('This page is not being served by Kotoba Lab\'s local server. Start it with npm start, then retry.');
+      throw new AnkiUnavailableError('This page is not being served by Mekuri\'s local server. Start it with npm start, then retry.');
     }
     throw new AnkiUnavailableError('Anki is not answering on localhost:8765. Is Anki open?');
   }
