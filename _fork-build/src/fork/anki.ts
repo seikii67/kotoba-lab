@@ -660,7 +660,7 @@ export function mountAnki(root: HTMLElement): ViewHandle {
           <aside class="kl-anki-aside">
             <section class="kl-panel kl-config-panel" aria-label="Typing settings">
               <h2 class="kl-config-panel-title">Next step</h2>
-              <p class="kl-hint kl-desk-note">Card text sizes, Mistake Book threshold, font, theme and sounds live in the CONFIG tab. Pick your session pool, order and card count in the TYPE tab.</p>
+              <p class="kl-hint kl-desk-note">Card text sizes, Mistake Book threshold, font, theme and sounds live in Config (open Search with Ctrl+K). Pick your session pool, order and card count in the Session panel on the Type board.</p>
             </section>
           </aside>
         </div>

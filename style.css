@@ -490,7 +490,6 @@ body {
     font-size: 0.75rem;
     font-weight: 700;
     letter-spacing: 0.5px;
-    text-transform: uppercase;
     color: var(--accent-red);
 }
 
@@ -2485,7 +2484,6 @@ gap: 12px;
     font-size: 0.9rem;
     font-weight: 700;
     letter-spacing: 3px;
-    text-transform: uppercase;
     width: 130px;
     text-align: center;
     outline: none;
@@ -4401,7 +4399,6 @@ html {
   font-size: 0.75rem;
   font-weight: 650;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 @media (hover: hover) {
@@ -4900,7 +4897,6 @@ html {
   font-size: 0.75rem;
   font-weight: 650;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--warn);
 }
 
@@ -5368,7 +5364,6 @@ textarea {
     font-size: 0.68rem;
     font-weight: 650;
     letter-spacing: 0.1em;
-    text-transform: uppercase;
     color: var(--muted);
 }
 
@@ -6137,9 +6132,8 @@ textarea {
 
 .kl-mistakes-filter-label {
     font-size: 0.7rem;
-    font-weight: 650;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0.01em;
     color: var(--faint);
 }
 
@@ -6331,8 +6325,7 @@ textarea {
 .kl-mistake-stat dt {
     font-size: 0.63rem;
     font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    letter-spacing: 0.01em;
     color: var(--faint);
 }
 
@@ -6889,7 +6882,6 @@ textarea {
     font-size: 0.74rem;
     font-weight: 650;
     letter-spacing: 0.09em;
-    text-transform: uppercase;
     color: var(--warn);
 }
 
@@ -7737,7 +7729,6 @@ body.typing-focus .top-navbar {
     font-size: 0.68rem;
     font-weight: 650;
     letter-spacing: 0.12em;
-    text-transform: uppercase;
     color: var(--muted);
 }
 
@@ -7916,9 +7907,8 @@ body.typing-focus .top-navbar {
     margin: 0.35rem 0 0.5rem;
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
     font-size: 0.66rem;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0.02em;
     color: var(--muted);
 }
 
@@ -8157,9 +8147,8 @@ body.typing-focus .top-navbar {
     color: var(--accent-main);
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
     font-size: 0.64rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0.01em;
 }
 
 .kl-profile-form {
@@ -8440,9 +8429,8 @@ body.palette-open {
     padding: 0.5rem 0.65rem 0.3rem;
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
     font-size: 0.67rem;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0.02em;
     color: var(--muted);
 }
 
@@ -9476,7 +9464,6 @@ body.palette-open {
     font-weight: 600;
     line-height: 1.4;
     letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: var(--faint);
     text-align: center;
 }
