@@ -2,7 +2,7 @@
 
 A static fork of [TangoType](https://github.com/SakusenCoffee/tangotype) that turns your Anki decks into a live typing board. Open it and start typing right away: rows of words shift up as you clear them, a wrong key shakes the word and keeps it active, and once every loaded word has been cleared the next cycle starts on its own. Press **Shift** to toggle meanings on and off, and the UI hides itself while you type (move the mouse to bring it back). Your typing progress stays put across tab switches and page refreshes until you press **Ctrl+Enter**. Words that collect enough wrong keys move into a threshold-based **Mistake Book**. Mekuri only reads from Anki — it never changes your cards or schedule. Loaded cards are cached in the browser, so reloads start instantly until you press Reload. Local profiles keep separate history and heatmaps in this browser.
 
-**Live site:** <https://kotoba.uogh.workers.dev/> (Cloudflare Workers static assets, deployed from the repo root).
+**Repo:** <https://github.com/seikii67/mekuri> · **Live site:** <https://kotoba.uogh.workers.dev/> (Cloudflare Workers static assets, deployed from the repo root).
 
 Run locally at `http://localhost:4173` for the AnkiConnect proxy (the live static site offers the Demo deck; local profiles and progress stay in each browser).
 
