@@ -13,7 +13,20 @@ import { getAllStats } from '../lib/db';
 import { isMistake, statKind, weaknessScore } from '../lib/grade';
 import { buildSessionCards, filterDrillCardsForBackend, shuffle } from '../lib/session';
 import {
+  ankiSessionPoolKey,
+  clearSessionSnapshot,
+  deleteSessionCards,
+  loadSessionCards,
+  loadSessionSnapshotMeta,
+  loadSessionSnapshotMetaAsync,
+  mistakesSessionPoolKey,
+  newSessionId,
+  saveSessionCards,
+  type SessionSnapshotMeta,
+} from '../lib/sessionStore';
+import {
   COUNT_CHOICES,
+  activeProfileId,
   loadFullPrefs,
   loadSavedMappings,
   onPrefsChange,
@@ -141,10 +154,20 @@ function alertButton(item: AlertAction): string {
 
 export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   let destroyed = false;
+  const profileId = activeProfileId();
   let prefs: SavedPrefs = loadFullPrefs();
-  let poolMode: PoolMode = pendingMistakePool ? 'mistakes' : 'anki';
-  pendingMistakePool = false;
-  let mistakeKind: MistakeKind = 'all';
+  const bootSnapshot = loadSessionSnapshotMeta(profileId);
+  let poolMode: PoolMode;
+  if (pendingMistakePool) {
+    poolMode = 'mistakes';
+    pendingMistakePool = false;
+  } else if (bootSnapshot) {
+    poolMode = bootSnapshot.poolMode;
+  } else {
+    poolMode = 'anki';
+  }
+  let mistakeKind: MistakeKind =
+    poolMode === 'mistakes' && bootSnapshot?.poolMode === 'mistakes' ? bootSnapshot.mistakeKind : 'all';
   let mistakeCount = 0;
 
   let board: BoardHandle | null = null;
@@ -324,10 +347,10 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     }
   }
 
-  function destroyBoard(): void {
+  function destroyBoard(keepSnapshot = true): void {
     if (board) {
       try {
-        board.destroy();
+        board.destroy({ keepSnapshot });
       } catch (error) {
         console.error('Board cleanup failed', error);
       }
@@ -338,6 +361,107 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
 
   function isCurrent(seq: number): boolean {
     return !destroyed && seq === loadSeq;
+  }
+
+  function currentPoolKey(): string {
+    const deck = effectiveDeck(prefs);
+    if (poolMode === 'mistakes') {
+      return mistakesSessionPoolKey(
+        profileId,
+        { backend: prefs.backend, deckName: deck, order: prefs.order },
+        mistakeKind,
+      );
+    }
+    return ankiSessionPoolKey(profileId, {
+      backend: prefs.backend,
+      deckName: deck,
+      source: prefs.source,
+      order: prefs.order,
+      count: prefs.count,
+      cardType: prefs.cardType,
+    });
+  }
+
+  /** Remove any saved session snapshot for this profile. */
+  function discardSnapshot(): void {
+    const snapshot = loadSessionSnapshotMeta(profileId);
+    if (snapshot) clearSessionSnapshot(profileId, snapshot.sessionId);
+  }
+
+  async function resolveSnapshot(): Promise<SessionSnapshotMeta | null> {
+    const sync = loadSessionSnapshotMeta(profileId);
+    if (sync) return sync;
+    try {
+      return await loadSessionSnapshotMetaAsync(profileId);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Restored sessions keep the current difficulty, mistake threshold and field mappings. */
+  function restoredConfig(snapshot: SessionSnapshotMeta): SessionConfig {
+    return {
+      ...snapshot.config,
+      difficulty: prefs.difficulty,
+      mistakeThreshold: prefs.mistakeThreshold,
+      mappings: loadSavedMappings(),
+    };
+  }
+
+  async function tryRestoreBoard(
+    signal: AbortSignal,
+    seq: number,
+    snapshot: SessionSnapshotMeta | null,
+  ): Promise<'restored' | 'fresh' | 'stop'> {
+    if (!snapshot) return 'fresh';
+    if (!isCurrent(seq) || signal.aborted) return 'stop';
+    if (
+      snapshot.profileId !== profileId ||
+      snapshot.poolMode !== poolMode ||
+      snapshot.poolKey !== currentPoolKey()
+    ) {
+      clearSessionSnapshot(profileId, snapshot.sessionId);
+      return 'fresh';
+    }
+    const cards = await loadSessionCards(profileId, snapshot.sessionId);
+    if (!isCurrent(seq) || signal.aborted) return 'stop';
+    if (!cards || cards.length === 0) {
+      clearSessionSnapshot(profileId, snapshot.sessionId);
+      return 'fresh';
+    }
+    let allStats: StatRecord[] = [];
+    try {
+      allStats = await getAllStats();
+    } catch {
+      allStats = [];
+    }
+    if (!isCurrent(seq) || signal.aborted) return 'stop';
+    const config = restoredConfig(snapshot);
+    setMistakeCount(allStats.filter((stat) => isMistake(stat, config.mistakeThreshold)).length);
+    mountStage(cards, config, allStats, snapshot.sessionId, snapshot);
+    return 'restored';
+  }
+
+  async function mountFresh(
+    cards: StudyCard[],
+    config: SessionConfig,
+    allStats: StatRecord[],
+    signal: AbortSignal,
+    seq: number,
+  ): Promise<void> {
+    if (!isCurrent(seq) || signal.aborted) return;
+    const sessionId = newSessionId();
+    clearSessionSnapshot(profileId);
+    try {
+      await saveSessionCards(profileId, sessionId, cards);
+    } catch (cause) {
+      console.warn('Could not persist session cards', cause);
+    }
+    if (!isCurrent(seq) || signal.aborted) {
+      deleteSessionCards(profileId, sessionId);
+      return;
+    }
+    mountStage(cards, config, allStats, sessionId, null);
   }
 
   /* --------------------------------------------------------------- loading */
@@ -421,25 +545,44 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     };
   }
 
-  function mountStage(cards: StudyCard[], config: SessionConfig, allStats: StatRecord[]): void {
+  function mountStage(
+    cards: StudyCard[],
+    config: SessionConfig,
+    allStats: StatRecord[],
+    sessionId: string,
+    restore: SessionSnapshotMeta | null,
+  ): void {
     stageEl.innerHTML = '';
     stageState = { kind: 'ready' };
     statusText = `${cards.length} card${cards.length === 1 ? '' : 's'} loaded · endless cycles`;
-    board = mountBoard(stageEl, {
+    const mounted = mountBoard(stageEl, {
       cards,
       config,
       initialStats: allStats,
+      sessionId,
+      profileId,
+      poolKey: currentPoolKey(),
+      poolMode,
+      mistakeKind: poolMode === 'mistakes' ? mistakeKind : 'all',
+      restore,
       onFinish: (summary) => {
         if (destroyed) return;
-        ctx.finishSession(summary, config);
+        const latest = loadFullPrefs();
+        ctx.finishSession(summary, {
+          ...config,
+          difficulty: latest.difficulty,
+          mistakeThreshold: latest.mistakeThreshold,
+          mappings: loadSavedMappings(),
+        });
       },
       onMistakeCount: (count) => {
         if (destroyed) return;
         if (count !== mistakeCount) updateMistakeCount(count);
       },
     });
+    board = mounted;
     syncShell();
-    board.focus();
+    mounted.focus();
   }
 
   function updateMistakeCount(count: number): void {
@@ -453,10 +596,15 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     return `Loading… ${Math.min(loaded, target)} / ${target}`;
   }
 
-  async function loadAnkiBoard(signal: AbortSignal, seq: number): Promise<void> {
+  async function loadAnkiBoard(
+    signal: AbortSignal,
+    seq: number,
+    snapshot: SessionSnapshotMeta | null,
+  ): Promise<void> {
     const backend = prefs.backend;
     const deck = effectiveDeck(prefs);
     if (backend === 'anki' && !deck) {
+      if (snapshot) clearSessionSnapshot(profileId, snapshot.sessionId);
       stageState = {
         kind: 'alert',
         alert: {
@@ -474,6 +622,9 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       renderStage();
       return;
     }
+
+    const restored = await tryRestoreBoard(signal, seq, snapshot);
+    if (restored !== 'fresh') return;
 
     let allStats: StatRecord[] = [];
     try {
@@ -534,10 +685,17 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       return;
     }
 
-    mountStage(cards, config, allStats);
+    await mountFresh(cards, config, allStats, signal, seq);
   }
 
-  async function loadMistakeBoard(signal: AbortSignal, seq: number): Promise<void> {
+  async function loadMistakeBoard(
+    signal: AbortSignal,
+    seq: number,
+    snapshot: SessionSnapshotMeta | null,
+  ): Promise<void> {
+    const restored = await tryRestoreBoard(signal, seq, snapshot);
+    if (restored !== 'fresh') return;
+
     let allStats: StatRecord[] = [];
     try {
       allStats = await getAllStats();
@@ -693,7 +851,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       return;
     }
 
-    mountStage(cards, config, allStats);
+    await mountFresh(cards, config, allStats, signal, seq);
   }
 
   async function reloadAll(): Promise<void> {
@@ -702,7 +860,8 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     controller = null;
     loadSeq += 1;
     countsSeq += 1;
-    destroyBoard();
+    destroyBoard(false);
+    discardSnapshot();
     counts = null;
     countsKey = '';
     offlineError = null;
@@ -717,25 +876,45 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     }
     if (destroyed) return;
     if (poolMode === 'anki') void loadCounts();
-    await loadBoard();
+    await loadBoard({ fresh: true });
   }
 
-  async function loadBoard(): Promise<void> {
+  async function loadBoard(options?: { fresh?: boolean }): Promise<void> {
     if (destroyed) return;
+    const fresh = Boolean(options?.fresh);
     controller?.abort();
     const ac = new AbortController();
     controller = ac;
     const seq = ++loadSeq;
-    destroyBoard();
+    destroyBoard(!fresh);
+    if (fresh) discardSnapshot();
     offlineError = null;
-    const checking = poolMode === 'anki' && prefs.backend === 'anki';
-    const message = checking ? 'Checking Anki…' : 'Loading…';
+    const poolKey = currentPoolKey();
+    let snapshot: SessionSnapshotMeta | null = null;
+    if (!fresh) {
+      const candidate = await resolveSnapshot();
+      if (!isCurrent(seq) || ac.signal.aborted) return;
+      if (candidate) {
+        if (
+          candidate.profileId === profileId &&
+          candidate.poolMode === poolMode &&
+          candidate.poolKey === poolKey
+        ) {
+          snapshot = candidate;
+        } else {
+          clearSessionSnapshot(profileId, candidate.sessionId);
+        }
+      }
+    }
+    const restoring = snapshot !== null;
+    const checking = !restoring && poolMode === 'anki' && prefs.backend === 'anki';
+    const message = restoring ? 'Restoring board…' : checking ? 'Checking Anki…' : 'Loading…';
     stageState = { kind: 'loading', message };
     statusText = message;
     syncShell();
     renderStage();
-    if (poolMode === 'anki') await loadAnkiBoard(ac.signal, seq);
-    else await loadMistakeBoard(ac.signal, seq);
+    if (poolMode === 'anki') await loadAnkiBoard(ac.signal, seq, snapshot);
+    else await loadMistakeBoard(ac.signal, seq, snapshot);
   }
 
   /* ------------------------------------------------------------- actions */
@@ -774,7 +953,11 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       }
       case 'order': {
         if (value !== 'weak-first' && value !== 'shuffle' && value !== 'deck-order') return;
-        if (prefs.order === value) return;
+        if (prefs.order === value) {
+          // Clicking Shuffle again reshuffles into a fresh session.
+          if (value === 'shuffle') void loadBoard({ fresh: true });
+          return;
+        }
         updatePrefs({ order: value });
         break;
       }
@@ -866,6 +1049,9 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     if (prev.difficulty !== next.difficulty) {
       board?.setDifficulty(next.difficulty);
     }
+    if (prev.mistakeThreshold !== next.mistakeThreshold) {
+      board?.setThreshold(next.mistakeThreshold);
+    }
     if (poolMode === 'anki' && deckChanged) {
       void loadCounts();
     }
@@ -877,13 +1063,9 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         prev.source !== next.source ||
         prev.count !== next.count ||
         prev.cardType !== next.cardType ||
-        prev.order !== next.order ||
-        prev.mistakeThreshold !== next.mistakeThreshold;
-    } else {
-      reload =
-        backendChanged ||
-        prev.mistakeThreshold !== next.mistakeThreshold ||
         prev.order !== next.order;
+    } else {
+      reload = backendChanged || prev.order !== next.order;
     }
     if (reload) offlineError = null;
     syncShell();

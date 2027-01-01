@@ -1159,21 +1159,21 @@
 	* selection picked for each session config. It is kept in IndexedDB with a
 	* small in-memory mirror, and only an explicit Reload clears it.
 	*/
-	const DB_NAME = "kotoba-lab-cache";
-	const DB_VERSION = 1;
+	const DB_NAME$1 = "kotoba-lab-cache";
+	const DB_VERSION$1 = 1;
 	const STORE_POOLS = "pools";
-	const STORE_CARDS = "cards";
+	const STORE_CARDS$1 = "cards";
 	const STORE_SELECTIONS = "selections";
-	const STORES = [
+	const STORES$1 = [
 		STORE_POOLS,
-		STORE_CARDS,
+		STORE_CARDS$1,
 		STORE_SELECTIONS
 	];
 	let epoch = 0;
 	const pools = /* @__PURE__ */ new Map();
 	const cards = /* @__PURE__ */ new Map();
 	const selections = /* @__PURE__ */ new Map();
-	let dbPromise = null;
+	let dbPromise$1 = null;
 	let queue = Promise.resolve();
 	function poolCacheKey(backend, deckName, source) {
 		return `${backend}\u241F${deckName}\u241F${source}`;
@@ -1192,16 +1192,16 @@
 	function cardCacheEpoch() {
 		return epoch;
 	}
-	function openDb() {
-		if (dbPromise) return dbPromise;
+	function openDb$1() {
+		if (dbPromise$1) return dbPromise$1;
 		if (typeof indexedDB === "undefined") {
-			dbPromise = Promise.resolve(null);
-			return dbPromise;
+			dbPromise$1 = Promise.resolve(null);
+			return dbPromise$1;
 		}
 		const opening = new Promise((resolve) => {
 			let request;
 			try {
-				request = indexedDB.open(DB_NAME, DB_VERSION);
+				request = indexedDB.open(DB_NAME$1, DB_VERSION$1);
 			} catch {
 				resolve(null);
 				return;
@@ -1214,46 +1214,46 @@
 			};
 			request.onupgradeneeded = () => {
 				const db = request.result;
-				for (const name of STORES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+				for (const name of STORES$1) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
 			};
 			request.onsuccess = () => {
 				const db = request.result;
 				db.onversionchange = () => {
 					db.close();
-					dbPromise = null;
+					dbPromise$1 = null;
 				};
 				db.onclose = () => {
-					dbPromise = null;
+					dbPromise$1 = null;
 				};
 				finish(db);
 			};
 			request.onerror = () => finish(null);
 			request.onblocked = () => finish(null);
 		}).then((db) => {
-			if (!db) dbPromise = null;
+			if (!db) dbPromise$1 = null;
 			return db;
 		});
-		dbPromise = opening;
+		dbPromise$1 = opening;
 		return opening;
 	}
-	function requestResult(request) {
+	function requestResult$1(request) {
 		return new Promise((resolve) => {
 			request.onsuccess = () => resolve(request.result ?? null);
 			request.onerror = () => resolve(null);
 		});
 	}
-	async function idbGet(store, key) {
-		const db = await openDb();
+	async function idbGet$1(store, key) {
+		const db = await openDb$1();
 		if (!db) return null;
 		try {
-			return await requestResult(db.transaction(store, "readonly").objectStore(store).get(key));
+			return await requestResult$1(db.transaction(store, "readonly").objectStore(store).get(key));
 		} catch {
 			return null;
 		}
 	}
-	async function idbPutMany(store, entries) {
+	async function idbPutMany$1(store, entries) {
 		if (entries.length === 0) return;
-		const db = await openDb();
+		const db = await openDb$1();
 		if (!db) return;
 		try {
 			await new Promise((resolve) => {
@@ -1272,7 +1272,7 @@
 			});
 		} catch {}
 	}
-	function enqueue(task) {
+	function enqueue$1(task) {
 		const run = queue.then(task, task).catch(() => {});
 		queue = run;
 		return run;
@@ -1292,7 +1292,7 @@
 		const startEpoch = epoch;
 		const memory = pools.get(key);
 		if (memory) return [...memory];
-		const raw = await idbGet(STORE_POOLS, key);
+		const raw = await idbGet$1(STORE_POOLS, key);
 		if (startEpoch !== epoch || raw === null) return null;
 		const ids = normalizeIdList(raw);
 		if (!ids) return null;
@@ -1303,9 +1303,9 @@
 		if (expectedEpoch !== epoch) return Promise.resolve();
 		const copy = [...ids];
 		pools.set(key, copy);
-		return enqueue(async () => {
+		return enqueue$1(async () => {
 			if (expectedEpoch !== epoch) return;
-			await idbPutMany(STORE_POOLS, [[key, {
+			await idbPutMany$1(STORE_POOLS, [[key, {
 				ids: copy,
 				at: Date.now()
 			}]]);
@@ -1350,7 +1350,7 @@
 			else missing.push(id);
 		}
 		if (missing.length === 0) return result;
-		const found = await Promise.all(missing.map(async (id) => [id, await idbGet(STORE_CARDS, String(id))]));
+		const found = await Promise.all(missing.map(async (id) => [id, await idbGet$1(STORE_CARDS$1, String(id))]));
 		if (startEpoch !== epoch) return /* @__PURE__ */ new Map();
 		for (const [id, raw] of found) {
 			const info = normalizeCardInfo(raw, id);
@@ -1369,16 +1369,16 @@
 			cards.set(id, info);
 			entries.push([String(id), info]);
 		}
-		return enqueue(async () => {
+		return enqueue$1(async () => {
 			if (expectedEpoch !== epoch) return;
-			await idbPutMany(STORE_CARDS, entries);
+			await idbPutMany$1(STORE_CARDS$1, entries);
 		});
 	}
 	async function readCachedSelection(key) {
 		const startEpoch = epoch;
 		const memory = selections.get(key);
 		if (memory) return [...memory];
-		const raw = await idbGet(STORE_SELECTIONS, key);
+		const raw = await idbGet$1(STORE_SELECTIONS, key);
 		if (startEpoch !== epoch || raw === null) return null;
 		const ids = normalizeIdList(raw);
 		if (!ids) return null;
@@ -1389,9 +1389,9 @@
 		if (expectedEpoch !== epoch) return Promise.resolve();
 		const copy = [...ids];
 		selections.set(key, copy);
-		return enqueue(async () => {
+		return enqueue$1(async () => {
 			if (expectedEpoch !== epoch) return;
-			await idbPutMany(STORE_SELECTIONS, [[key, {
+			await idbPutMany$1(STORE_SELECTIONS, [[key, {
 				ids: copy,
 				at: Date.now()
 			}]]);
@@ -1403,8 +1403,8 @@
 		pools.clear();
 		cards.clear();
 		selections.clear();
-		return enqueue(async () => {
-			const db = await openDb();
+		return enqueue$1(async () => {
+			const db = await openDb$1();
 			if (!db) return;
 			try {
 				await new Promise((resolve) => {
@@ -1414,8 +1414,8 @@
 						settled = true;
 						resolve();
 					};
-					const tx = db.transaction(STORES, "readwrite");
-					for (const name of STORES) tx.objectStore(name).clear();
+					const tx = db.transaction(STORES$1, "readwrite");
+					for (const name of STORES$1) tx.objectStore(name).clear();
 					tx.oncomplete = finish;
 					tx.onerror = finish;
 					tx.onabort = finish;
@@ -3143,7 +3143,7 @@
 	* toRomaji('つじぎり', { customRomajiMapping: { じ: 'zi', つ: 'tu', り: 'li' } });
 	* // => 'tuzigili'
 	*/
-	function toRomaji(input = "", options = {}, map) {
+	function toRomaji$1(input = "", options = {}, map) {
 		const config = mergeWithDefaultOptions(options);
 		if (!map) map = createKanaToRomajiMap(config.romanization, config.customRomajiMapping);
 		return splitIntoRomaji(input, config, map).map((romajiToken) => {
@@ -3153,7 +3153,7 @@
 	}
 	function splitIntoRomaji(input, options, map) {
 		if (!map) map = createKanaToRomajiMap(options.romanization, options.customRomajiMapping);
-		return applyMapping(katakanaToHiragana(input, toRomaji, Object.assign({}, { isDestinationRomaji: true }, options)), map, !options.IMEMode);
+		return applyMapping(katakanaToHiragana(input, toRomaji$1, Object.assign({}, { isDestinationRomaji: true }, options)), map, !options.IMEMode);
 	}
 	/**
 	* Tests a character. Returns true if the character is considered English punctuation.
@@ -3181,10 +3181,10 @@
 	*/
 	function toHiragana(input = "", options = {}) {
 		const config = mergeWithDefaultOptions(options);
-		if (config.passRomaji) return katakanaToHiragana(input, toRomaji, config);
-		if (isMixed(input, { passKanji: true })) return toKana(katakanaToHiragana(input, toRomaji, config).toLowerCase(), config);
+		if (config.passRomaji) return katakanaToHiragana(input, toRomaji$1, config);
+		if (isMixed(input, { passKanji: true })) return toKana(katakanaToHiragana(input, toRomaji$1, config).toLowerCase(), config);
 		if (isRomaji(input) || isCharEnglishPunctuation(input)) return toKana(input.toLowerCase(), config);
-		return katakanaToHiragana(input, toRomaji, config);
+		return katakanaToHiragana(input, toRomaji$1, config);
 	}
 	// _fork-build/src/lib/text.ts
 	const NAMED_ENTITIES = {
@@ -3432,6 +3432,11 @@
 		for (const group of splitOutsideBrackets(text)) if (group.includes("[")) for (const candidate of reconstructRuby(group)) push(normalizeReadingPart(candidate));
 		else push(normalizeReadingPart(group));
 		return readings;
+	}
+	// _fork-build/src/lib/romaji.ts
+	/** Kana → romaji with Hepburn-style っち (cchi) instead of wanakana's tchi. */
+	function toRomaji(text) {
+		return toRomaji$1(String(text ?? "")).replace(/tchi/g, "cchi");
 	}
 	// _fork-build/src/lib/sentence.ts
 	const KANJI_RUN = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF々〆ヵヶ]/;
@@ -4323,7 +4328,7 @@
 			count: config.count,
 			order: config.order
 		});
-		const cachedSelection = await readCachedSelection(selectKey);
+		const cachedSelection = config.order === "shuffle" ? null : await readCachedSelection(selectKey);
 		throwIfAborted(signal);
 		const poolIds = new Set(pool);
 		const firstIds = [];
@@ -4365,6 +4370,354 @@
 		throwIfAborted(signal);
 		if (cardCacheEpoch() === startEpoch) await writeCachedSelection(selectKey, cards.map((card) => card.cardId), startEpoch);
 		return fillMissingMeanings(cards);
+	}
+	// _fork-build/src/lib/sessionStore.ts
+	const DB_NAME = "kotoba-lab-session";
+	const DB_VERSION = 1;
+	const STORE_CARDS = "cards";
+	const STORE_META = "meta";
+	const STORES = [STORE_CARDS, STORE_META];
+	const LOCAL_META_PREFIX = "kotoba-lab.session.v1.";
+	let dbPromise = null;
+	let writeQueue = Promise.resolve();
+	const pendingMeta = /* @__PURE__ */ new Map();
+	let metaFlushRunning = false;
+	function metaStorageKey(profileId) {
+		return `${LOCAL_META_PREFIX}${profileId}`;
+	}
+	function cardStoreKey(profileId, sessionId) {
+		return `${profileId}\u241F${sessionId}`;
+	}
+	function newSessionId() {
+		return `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+	}
+	function ankiSessionPoolKey(profileId, input) {
+		return [
+			"anki",
+			profileId,
+			input.backend,
+			input.deckName,
+			input.source,
+			input.order,
+			String(input.count),
+			input.cardType
+		].join("␟");
+	}
+	function mistakesSessionPoolKey(profileId, input, mistakeKind) {
+		return [
+			"mistakes",
+			profileId,
+			input.backend,
+			input.deckName,
+			input.order,
+			mistakeKind
+		].join("␟");
+	}
+	function openDb() {
+		if (dbPromise) return dbPromise;
+		if (typeof indexedDB === "undefined") {
+			dbPromise = Promise.resolve(null);
+			return dbPromise;
+		}
+		const opening = new Promise((resolve) => {
+			let request;
+			try {
+				request = indexedDB.open(DB_NAME, DB_VERSION);
+			} catch {
+				resolve(null);
+				return;
+			}
+			let settled = false;
+			const finish = (db) => {
+				if (settled) return;
+				settled = true;
+				resolve(db);
+			};
+			request.onupgradeneeded = () => {
+				const db = request.result;
+				for (const name of STORES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+			};
+			request.onsuccess = () => {
+				const db = request.result;
+				db.onversionchange = () => {
+					db.close();
+					dbPromise = null;
+				};
+				db.onclose = () => {
+					dbPromise = null;
+				};
+				finish(db);
+			};
+			request.onerror = () => finish(null);
+			request.onblocked = () => finish(null);
+		}).then((db) => {
+			if (!db) dbPromise = null;
+			return db;
+		});
+		dbPromise = opening;
+		return opening;
+	}
+	function requestResult(request) {
+		return new Promise((resolve) => {
+			request.onsuccess = () => resolve(request.result ?? null);
+			request.onerror = () => resolve(null);
+		});
+	}
+	async function idbGet(store, key) {
+		const db = await openDb();
+		if (!db) return null;
+		try {
+			return await requestResult(db.transaction(store, "readonly").objectStore(store).get(key));
+		} catch {
+			return null;
+		}
+	}
+	async function idbPutMany(store, entries) {
+		if (entries.length === 0) return;
+		const db = await openDb();
+		if (!db) return;
+		try {
+			await new Promise((resolve) => {
+				let settled = false;
+				const finish = () => {
+					if (settled) return;
+					settled = true;
+					resolve();
+				};
+				const tx = db.transaction(store, "readwrite");
+				const objectStore = tx.objectStore(store);
+				for (const [key, value] of entries) objectStore.put(value, key);
+				tx.oncomplete = finish;
+				tx.onerror = finish;
+				tx.onabort = finish;
+			});
+		} catch {}
+	}
+	async function idbDeleteMany(store, keys) {
+		if (keys.length === 0) return;
+		const db = await openDb();
+		if (!db) return;
+		try {
+			await new Promise((resolve) => {
+				let settled = false;
+				const finish = () => {
+					if (settled) return;
+					settled = true;
+					resolve();
+				};
+				const tx = db.transaction(store, "readwrite");
+				const objectStore = tx.objectStore(store);
+				for (const key of keys) objectStore.delete(key);
+				tx.oncomplete = finish;
+				tx.onerror = finish;
+				tx.onabort = finish;
+			});
+		} catch {}
+	}
+	function enqueue(task) {
+		const run = writeQueue.then(task, task).catch(() => {});
+		writeQueue = run;
+		return run;
+	}
+	function readLocalMeta(profileId) {
+		if (typeof localStorage === "undefined") return { status: "unavailable" };
+		let text;
+		try {
+			text = localStorage.getItem(metaStorageKey(profileId));
+		} catch {
+			return { status: "unavailable" };
+		}
+		if (text === null) return {
+			status: "ok",
+			value: null
+		};
+		try {
+			return {
+				status: "ok",
+				value: JSON.parse(text)
+			};
+		} catch {
+			return {
+				status: "ok",
+				value: null
+			};
+		}
+	}
+	function writeLocalMeta(profileId, meta) {
+		if (typeof localStorage === "undefined") return;
+		try {
+			localStorage.setItem(metaStorageKey(profileId), JSON.stringify(meta));
+		} catch {}
+	}
+	function removeLocalMeta(profileId) {
+		if (typeof localStorage === "undefined") return;
+		try {
+			localStorage.removeItem(metaStorageKey(profileId));
+		} catch {}
+	}
+	function flushMetaFallback() {
+		if (metaFlushRunning) return;
+		metaFlushRunning = true;
+		enqueue(async () => {
+			while (pendingMeta.size > 0) {
+				const batch = [...pendingMeta.entries()];
+				pendingMeta.clear();
+				await idbPutMany(STORE_META, batch.map(([profileId, meta]) => [profileId, meta]));
+			}
+		}).then(() => {
+			metaFlushRunning = false;
+			if (pendingMeta.size > 0) flushMetaFallback();
+		}, () => {
+			metaFlushRunning = false;
+		});
+	}
+	function wholeNumber(value, fallback = 0) {
+		const n = Number(value);
+		if (!Number.isFinite(n)) return fallback;
+		return Math.max(0, Math.trunc(n));
+	}
+	function numberList(value) {
+		if (!Array.isArray(value)) return [];
+		const out = [];
+		for (const item of value) {
+			const n = Number(item);
+			if (Number.isSafeInteger(n) && n >= 0) out.push(n);
+		}
+		return out;
+	}
+	function sanitizeConfig(raw) {
+		if (!raw || typeof raw !== "object") return null;
+		const c = raw;
+		if (c.backend !== "anki" && c.backend !== "mock") return null;
+		if (typeof c.deckName !== "string") return null;
+		if (c.source !== "whole" && c.source !== "due-today" && c.source !== "due-tomorrow") return null;
+		if (c.order !== "weak-first" && c.order !== "shuffle" && c.order !== "deck-order") return null;
+		if (!Number.isFinite(Number(c.count))) return null;
+		if (c.cardType !== "word" && c.cardType !== "sentence") return null;
+		if (c.difficulty !== "normal" && c.difficulty !== "expert") return null;
+		if (!Number.isFinite(Number(c.mistakeThreshold))) return null;
+		if (!c.mappings || typeof c.mappings !== "object") return null;
+		const config = {
+			...c,
+			count: wholeNumber(c.count),
+			mistakeThreshold: Math.max(1, wholeNumber(c.mistakeThreshold, 3))
+		};
+		if (Array.isArray(c.drillCardIds)) config.drillCardIds = c.drillCardIds.map(Number).filter((id) => Number.isFinite(id));
+		else delete config.drillCardIds;
+		return config;
+	}
+	function sanitizeMeta(raw, profileId) {
+		if (!raw || typeof raw !== "object") return null;
+		const r = raw;
+		if (r.version !== 1) return null;
+		if (typeof r.sessionId !== "string" || !r.sessionId) return null;
+		if (r.profileId !== profileId) return null;
+		if (typeof r.poolKey !== "string" || !r.poolKey) return null;
+		if (r.poolMode !== "anki" && r.poolMode !== "mistakes") return null;
+		if (r.mistakeKind !== "all" && r.mistakeKind !== "word" && r.mistakeKind !== "sentence") return null;
+		const config = sanitizeConfig(r.config);
+		if (!config) return null;
+		const q = r.queue;
+		if (!q || typeof q !== "object") return null;
+		const queueRaw = q;
+		const queue = {
+			cursor: wholeNumber(queueRaw.cursor),
+			cleared: numberList(queueRaw.cleared),
+			cycleCount: wholeNumber(queueRaw.cycleCount)
+		};
+		const touches = [];
+		if (Array.isArray(r.touches)) for (const item of r.touches) {
+			if (!item || typeof item !== "object") continue;
+			const t = item;
+			const cardId = Number(t.cardId);
+			if (!Number.isFinite(cardId)) continue;
+			const kind = t.firstKind;
+			touches.push({
+				cardId,
+				misses: wholeNumber(t.misses),
+				firstKind: kind === "correct" || kind === "miss" ? kind : null,
+				firstMs: wholeNumber(t.firstMs)
+			});
+		}
+		return {
+			version: 1,
+			sessionId: r.sessionId,
+			profileId,
+			poolKey: r.poolKey,
+			poolMode: r.poolMode,
+			mistakeKind: r.mistakeKind,
+			config,
+			queue,
+			activeSlot: wholeNumber(r.activeSlot),
+			typedTotal: wholeNumber(r.typedTotal),
+			missesTotal: wholeNumber(r.missesTotal),
+			touches,
+			allMeanings: Boolean(r.allMeanings),
+			meaningOpen: numberList(r.meaningOpen),
+			meaningClosed: numberList(r.meaningClosed),
+			elapsedMs: wholeNumber(r.elapsedMs),
+			cardElapsedMs: wholeNumber(r.cardElapsedMs),
+			wordTyped: typeof r.wordTyped === "string" ? r.wordTyped : "",
+			sentenceRaw: typeof r.sentenceRaw === "string" ? r.sentenceRaw : "",
+			romajiOn: r.romajiOn !== false,
+			savedAt: Number.isFinite(Number(r.savedAt)) ? Number(r.savedAt) : Date.now()
+		};
+	}
+	function isStudyCardList(raw) {
+		if (!Array.isArray(raw) || raw.length === 0) return false;
+		for (const item of raw) {
+			if (!item || typeof item !== "object") return false;
+			const card = item;
+			if (!Number.isFinite(Number(card.cardId))) return false;
+			if (typeof card.prompt !== "string") return false;
+			if (!Array.isArray(card.accepted)) return false;
+			if (typeof card.meaning !== "string") return false;
+		}
+		return true;
+	}
+	/** Load the last saved snapshot metadata (synchronous localStorage read). */
+	function loadSessionSnapshotMeta(profileId) {
+		const local = readLocalMeta(profileId);
+		if (local.status !== "ok") return null;
+		return sanitizeMeta(local.value, profileId);
+	}
+	/** Same as above, with IndexedDB fallback when localStorage is unavailable. */
+	async function loadSessionSnapshotMetaAsync(profileId) {
+		const local = readLocalMeta(profileId);
+		if (local.status === "ok") return sanitizeMeta(local.value, profileId);
+		return sanitizeMeta(await idbGet(STORE_META, profileId), profileId);
+	}
+	function saveSessionSnapshotMeta(meta) {
+		writeLocalMeta(meta.profileId, meta);
+		pendingMeta.set(meta.profileId, meta);
+		flushMetaFallback();
+	}
+	function saveSessionCards(profileId, sessionId, cards) {
+		const key = cardStoreKey(profileId, sessionId);
+		const copy = [...cards];
+		return enqueue(async () => {
+			await idbPutMany(STORE_CARDS, [[key, copy]]);
+		});
+	}
+	async function loadSessionCards(profileId, sessionId) {
+		const raw = await idbGet(STORE_CARDS, cardStoreKey(profileId, sessionId));
+		return isStudyCardList(raw) ? raw : null;
+	}
+	/** Delete only the stored cards for one session; never touches the active snapshot meta. */
+	function deleteSessionCards(profileId, sessionId) {
+		enqueue(async () => {
+			await idbDeleteMany(STORE_CARDS, [cardStoreKey(profileId, sessionId)]);
+		});
+	}
+	/** Delete the saved snapshot (meta + session cards). Safe to call repeatedly. */
+	function clearSessionSnapshot(profileId, sessionId) {
+		const knownSessionId = sessionId ?? loadSessionSnapshotMeta(profileId)?.sessionId;
+		pendingMeta.delete(profileId);
+		removeLocalMeta(profileId);
+		enqueue(async () => {
+			await idbDeleteMany(STORE_META, [profileId]);
+			if (knownSessionId) await idbDeleteMany(STORE_CARDS, [cardStoreKey(profileId, knownSessionId)]);
+		});
 	}
 	// _fork-build/src/lib/typingQueue.ts
 	/**
@@ -4415,6 +4768,34 @@
 		/** True when the card at `index` has already been cleared in the current cycle. */
 		isCleared(index) {
 			return this.cleared.has(index);
+		}
+		/** Snapshot the cursor, cleared marks and completed cycle count. */
+		exportState() {
+			return {
+				cursor: this.cursor,
+				cleared: [...this.cleared].sort((a, b) => a - b),
+				cycleCount: this.cycleCount
+			};
+		}
+		/** Restore a snapshot; invalid values are clamped or ignored. */
+		restoreState(state) {
+			const size = this.items.length;
+			if (size === 0) {
+				this.cursor = 0;
+				this.cleared.clear();
+				this.cycleCount = 0;
+				return;
+			}
+			const rawCursor = Number(state?.cursor);
+			this.cursor = Number.isFinite(rawCursor) ? Math.min(size - 1, Math.max(0, Math.trunc(rawCursor))) : 0;
+			this.cleared.clear();
+			if (Array.isArray(state?.cleared)) for (const value of state.cleared) {
+				const index = Number(value);
+				if (Number.isInteger(index) && index >= 0 && index < size) this.cleared.add(index);
+			}
+			if (this.cleared.size >= size) this.cleared.clear();
+			const rawCycle = Number(state?.cycleCount);
+			this.cycleCount = Number.isFinite(rawCycle) ? Math.max(0, Math.trunc(rawCycle)) : 0;
 		}
 		/** Move to the next card. The active card goes to the back of the queue. */
 		advance() {
@@ -4681,6 +5062,19 @@
 		getTypedDisplay() {
 			return this.typedInput.join("") + this.wrongInput.join("");
 		}
+		/** Restore an accepted romaji prefix without firing callbacks or touching stats. */
+		restoreTyped(prefix) {
+			if (this.done) return;
+			const canonical = [...this.canonical];
+			const input = [...String(prefix || "").toLowerCase()];
+			let count = 0;
+			while (count < input.length && count < canonical.length && input[count] === canonical[count]) count += 1;
+			if (count >= canonical.length && canonical.length > 0) count = canonical.length - 1;
+			this.typedInput = canonical.slice(0, count);
+			this.wrongInput = [];
+			this.kanaPartial = "";
+			this.romajiAlt = "";
+		}
 		handleKey(key) {
 			if (this.done) return;
 			this.callbacks.onKeySound?.();
@@ -4850,15 +5244,17 @@
 	*/
 	function mountBoard(stage, props) {
 		const { cards, config } = props;
-		const profileId = activeProfileId();
+		const profileId = props.profileId;
+		const restore = props.restore ?? null;
 		const queue = new CycleQueue(cards);
+		if (restore) queue.restoreState(restore.queue);
 		const hasSentenceCards = cards.some(isSentenceCard);
 		let difficulty = config.difficulty;
 		let threshold = Math.max(1, Math.round(config.mistakeThreshold));
 		let appearance = getAppearance();
 		let fontClass = appearance.font;
 		let currentCols = 6;
-		let romajiOn = true;
+		let romajiOn = restore ? restore.romajiOn : true;
 		const stats = /* @__PURE__ */ new Map();
 		for (const row of props.initialStats) stats.set(row.cardId, row);
 		let dirty = false;
@@ -4887,7 +5283,7 @@
     <div class="tt-hint-row" aria-hidden="true">
       <span class="tt-hint"><kbd class="tt-key">TAB</kbd> ROMAJI READINGS</span>
       <span class="tt-hint-dot">•</span>
-      <span class="tt-hint"><kbd class="tt-key">SHIFT</kbd> HOLD FOR MEANING</span>
+      <span class="tt-hint"><kbd class="tt-key">SHIFT</kbd> TOGGLE MEANINGS</span>
       <span class="tt-hint-dot">•</span>
       <span class="tt-hint"><kbd class="tt-key">CLICK WORD</kbd> TOGGLE MEANING</span>
       <span class="tt-hint-dot">•</span>
@@ -4934,13 +5330,22 @@
 		let cardStartedAt = performance.now();
 		const startedAt = performance.now();
 		let mobileInputLast = "";
-		let typedTotal = 0;
-		let missesTotal = 0;
+		let typedTotal = restore ? restore.typedTotal : 0;
+		let missesTotal = restore ? restore.missesTotal : 0;
 		const touches = /* @__PURE__ */ new Map();
+		if (restore) for (const entry of restore.touches) touches.set(entry.cardId, {
+			misses: entry.misses,
+			firstKind: entry.firstKind,
+			firstMs: entry.firstMs
+		});
 		/** Meaning toggled by click, keyed by cardId. */
-		const meaningOpen = /* @__PURE__ */ new Set();
-		let shiftHeld = false;
+		const meaningOpen = new Set(restore ? restore.meaningOpen : []);
+		const meaningClosed = new Set(restore ? restore.meaningClosed : []);
+		let allMeanings = restore ? restore.allMeanings : false;
 		let focusMode = false;
+		let lastPointerX = null;
+		let lastPointerY = null;
+		let elapsedBaseMs = restore ? Math.max(0, restore.elapsedMs) : 0;
 		/** Persistent slot tiles, ordered row by row from the top-left slot. */
 		const tiles = [];
 		let activeSlot = 0;
@@ -4955,6 +5360,52 @@
 				touches.set(cardId, entry);
 			}
 			return entry;
+		}
+		function currentElapsedMs() {
+			return Math.max(0, Math.round(elapsedBaseMs + Math.max(0, performance.now() - startedAt)));
+		}
+		function buildSnapshotMeta() {
+			const now = performance.now();
+			const rowLocked = lockState === "row";
+			const activeCard = queue.current();
+			const wordTyped = !rowLocked && lockState === "none" && session && activeCard && !isSentenceCard(activeCard) ? session.getTypedDisplay() : "";
+			const sentenceValue = !rowLocked && lockState === "none" ? sentenceRaw : "";
+			return {
+				version: 1,
+				sessionId: props.sessionId,
+				profileId,
+				poolKey: props.poolKey,
+				poolMode: props.poolMode,
+				mistakeKind: props.mistakeKind,
+				config: {
+					...config,
+					difficulty,
+					mistakeThreshold: threshold
+				},
+				queue: queue.exportState(),
+				activeSlot: rowLocked ? 0 : activeSlot,
+				typedTotal,
+				missesTotal,
+				touches: [...touches.entries()].map(([cardId, entry]) => ({
+					cardId,
+					misses: entry.misses,
+					firstKind: entry.firstKind,
+					firstMs: entry.firstMs
+				})),
+				allMeanings,
+				meaningOpen: [...meaningOpen],
+				meaningClosed: [...meaningClosed],
+				elapsedMs: currentElapsedMs(),
+				cardElapsedMs: lockState === "none" ? Math.max(0, Math.round(now - cardStartedAt)) : 0,
+				wordTyped,
+				sentenceRaw: sentenceValue,
+				romajiOn,
+				savedAt: Date.now()
+			};
+		}
+		function saveSnapshot() {
+			if (finished || destroyed) return;
+			saveSessionSnapshotMeta(buildSnapshotMeta());
 		}
 		function computeColumns(settings) {
 			const narrow = window.innerWidth <= NARROW_BREAKPOINT;
@@ -5040,9 +5491,9 @@
 			for (const tile of tiles) tile.el.classList.toggle("tt-active", tile === active);
 		}
 		function syncMeanings() {
-			const active = activeTile();
 			for (const tile of tiles) {
-				const show = meaningOpen.has(tile.card.cardId) || shiftHeld && tile === active;
+				const id = tile.card.cardId;
+				const show = meaningClosed.has(id) ? false : allMeanings || meaningOpen.has(id);
 				tile.el.classList.toggle("is-meaning", show);
 			}
 		}
@@ -5120,6 +5571,24 @@
 			activeSlot = 0;
 			layoutRows();
 		}
+		/** Rebuild the window keeping the restored active tile in its saved slot. */
+		function populateTilesRestored(savedSlot) {
+			const rows = clamp(Math.round(appearance.rowCount), ROW_LIMITS.min, ROW_LIMITS.max);
+			const windowSize = Math.min(rows * currentCols, cards.length);
+			const slot = Math.min(Math.max(0, Math.trunc(savedSlot) || 0), Math.max(1, Math.min(currentCols, windowSize)) - 1);
+			tiles.length = 0;
+			for (let position = 0; position < windowSize; position += 1) {
+				const index = queue.indexAtOffset(position - slot);
+				if (index < 0) continue;
+				const card = cards[index];
+				if (!card) continue;
+				const tile = createTile(index, isSentenceCard(card));
+				if (queue.isCleared(index)) tile.el.classList.add("is-cleared");
+				tiles.push(tile);
+			}
+			activeSlot = slot;
+			layoutRows();
+		}
 		function rebuildAroundCursor() {
 			if (destroyed || finished) return;
 			const wasLock = lockState;
@@ -5157,20 +5626,26 @@
 			updateActiveDisplay();
 			renderInputBox();
 		}
-		function startActive() {
+		function startActive(restored) {
 			if (destroyed || finished) return;
 			const card = queue.current();
 			if (!card) return;
 			attemptToken += 1;
 			const token = attemptToken;
-			cardStartedAt = performance.now();
+			cardStartedAt = performance.now() - Math.max(0, Math.round(restored?.cardElapsedMs ?? 0));
 			sentenceRaw = "";
 			mobileInputLast = "";
 			mobileInput.value = "";
 			const tile = activeTile();
 			if (tile) tile.el.classList.remove("tt-wrong", "tt-shake");
-			if (isSentenceCard(card)) session = null;
-			else {
+			if (isSentenceCard(card)) {
+				session = null;
+				if (restored?.sentenceRaw) {
+					sentenceRaw = restored.sentenceRaw;
+					mobileInput.value = sentenceRaw;
+					mobileInputLast = sentenceRaw;
+				}
+			} else {
 				const word = wordForCard(card);
 				const canonical = typedRomajiFor(word);
 				session = new WordTypingSession(word, {
@@ -5180,6 +5655,7 @@
 						if (token !== attemptToken || lockState !== "none" || finished || destroyed) return;
 						updateActiveDisplay();
 						renderInputBox();
+						saveSnapshot();
 					},
 					onMistake: (typed) => {
 						if (token !== attemptToken || lockState !== "none" || finished || destroyed) return;
@@ -5191,12 +5667,19 @@
 						handleCorrect(card);
 					}
 				});
+				if (restored?.wordTyped) {
+					session.restoreTyped(restored.wordTyped);
+					const shown = session.getTypedDisplay();
+					mobileInput.value = shown;
+					mobileInputLast = shown;
+				}
 			}
 			syncActiveTile();
 			syncMeanings();
 			updateActiveDisplay();
 			renderInputBox();
 			updateFooter();
+			saveSnapshot();
 		}
 		function handleWrong(card, _typed, _wrongCount) {
 			if (lockState !== "none" || finished || destroyed) return;
@@ -5217,6 +5700,7 @@
 				missWeight: missWeightFor(difficulty, threshold)
 			}));
 			dirty = true;
+			flushStats();
 			notifyMistakeCount();
 			session = null;
 			sentenceRaw = "";
@@ -5230,6 +5714,7 @@
 			}
 			updateActiveDisplay();
 			renderInputBox();
+			saveSnapshot();
 			if (wrongTimer !== null) clearTimeout(wrongTimer);
 			wrongTimer = window.setTimeout(() => {
 				wrongTimer = null;
@@ -5250,6 +5735,7 @@
 				now: Date.now()
 			}));
 			dirty = true;
+			flushStats();
 			const entry = touch(card.cardId);
 			if (entry.firstKind === null) {
 				entry.firstKind = "correct";
@@ -5288,6 +5774,7 @@
 					if (lockState !== "row") return;
 					finishRowLock();
 				}, ROW_LOCK_MS);
+				saveSnapshot();
 				return;
 			}
 			activeSlot += 1;
@@ -5328,6 +5815,7 @@
 					if (!sentenceRaw) return;
 					sentenceRaw = [...sentenceRaw].slice(0, -1).join("");
 					renderInputBox();
+					saveSnapshot();
 					return;
 				}
 				if (key.length !== 1) return;
@@ -5345,6 +5833,7 @@
 			const normalized = normalizeSentenceAnswer(raw);
 			if (!normalized) {
 				renderInputBox();
+				saveSnapshot();
 				return;
 			}
 			const accepted = card.accepted;
@@ -5354,6 +5843,7 @@
 			}
 			if (sentenceIsPending(raw, normalized, accepted)) {
 				renderInputBox();
+				saveSnapshot();
 				return;
 			}
 			sentenceRaw = "";
@@ -5404,10 +5894,20 @@
 			focusMode = false;
 			document.body.classList.remove("tt-focus-mode");
 		}
-		function setShift(held) {
-			if (shiftHeld === held) return;
-			shiftHeld = held;
-			if (!destroyed) syncMeanings();
+		function toggleAllMeanings() {
+			if (destroyed || finished) return;
+			allMeanings = !allMeanings;
+			syncMeanings();
+			saveSnapshot();
+		}
+		function onMouseMove(event) {
+			if (destroyed) return;
+			const x = event.clientX;
+			const y = event.clientY;
+			const moved = lastPointerX === null || x !== lastPointerX || y !== lastPointerY;
+			lastPointerX = x;
+			lastPointerY = y;
+			if (moved && focusMode) exitFocusMode();
 		}
 		function finish() {
 			if (finished || destroyed) return;
@@ -5423,7 +5923,6 @@
 			}
 			lockState = "none";
 			session = null;
-			shiftHeld = false;
 			exitFocusMode();
 			const outcomes = [];
 			for (const card of cards) {
@@ -5444,15 +5943,17 @@
 				unique: outcomes.length,
 				loaded: cards.length,
 				cycles: queue.cycle,
-				elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
+				elapsedMs: currentElapsedMs(),
 				outcomes
 			};
+			clearSessionSnapshot(profileId, props.sessionId);
 			flushStats();
 			props.onFinish(summary);
 		}
 		function toggleRomaji() {
 			romajiOn = !romajiOn;
 			boardEl.classList.toggle("tt-hide-romaji", !romajiOn);
+			saveSnapshot();
 		}
 		function overlaysOpen() {
 			const palette = document.getElementById("palette-overlay");
@@ -5469,7 +5970,10 @@
 				if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || target.isContentEditable) return;
 			}
 			if (overlaysOpen()) return;
-			if (event.key === "Shift") setShift(true);
+			if (event.key === "Shift") {
+				if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) toggleAllMeanings();
+				return;
+			}
 			const mod = event.ctrlKey || event.metaKey;
 			if (mod && event.key === "Enter") {
 				event.preventDefault();
@@ -5490,7 +5994,6 @@
 				return;
 			}
 			if (mod || event.altKey) return;
-			if (event.key === "Shift") return;
 			if (lockState === "row") {
 				if (event.key.length === 1) {
 					event.preventDefault();
@@ -5522,17 +6025,17 @@
 				handleAnswerKey(event.key);
 			}
 		}
-		function onKeyUp(event) {
-			if (destroyed) return;
-			if (event.key === "Shift") setShift(false);
-		}
 		function onWindowBlur() {
 			if (destroyed) return;
-			setShift(false);
+			saveSnapshot();
 		}
 		function onVisibilityChange() {
 			if (destroyed) return;
-			if (document.visibilityState === "hidden") setShift(false);
+			if (document.visibilityState === "hidden") saveSnapshot();
+		}
+		function onPageHide() {
+			if (destroyed) return;
+			saveSnapshot();
 		}
 		function onBoardClick(event) {
 			const target = event.target;
@@ -5542,9 +6045,17 @@
 				const tile = tiles.find((entry) => entry.el === tileEl);
 				if (tile) {
 					const cardId = tile.card.cardId;
-					if (meaningOpen.has(cardId)) meaningOpen.delete(cardId);
-					else meaningOpen.add(cardId);
+					const shown = !meaningClosed.has(cardId) && (allMeanings || meaningOpen.has(cardId));
+					if (allMeanings) {
+						if (shown) meaningClosed.add(cardId);
+						else meaningClosed.delete(cardId);
+					} else if (shown) meaningOpen.delete(cardId);
+					else {
+						meaningOpen.add(cardId);
+						meaningClosed.delete(cardId);
+					}
 					syncMeanings();
+					saveSnapshot();
 				}
 			} else if (target.closest("button, a, input, select, textarea")) return;
 			if (isTouchPointer()) {
@@ -5565,8 +6076,9 @@
 			rebuildAroundCursor();
 		});
 		window.addEventListener("keydown", onKeyDown);
-		window.addEventListener("keyup", onKeyUp);
 		window.addEventListener("blur", onWindowBlur);
+		window.addEventListener("mousemove", onMouseMove, { passive: true });
+		window.addEventListener("pagehide", onPageHide);
 		document.addEventListener("visibilitychange", onVisibilityChange);
 		window.addEventListener("resize", onResize);
 		mobileInput.addEventListener("input", readMobileInput);
@@ -5575,11 +6087,22 @@
 		applyAppearanceToBoard();
 		loadKanjiYomi();
 		notifyMistakeCount(true);
-		populateTiles();
-		startActive();
+		if (restore) {
+			populateTilesRestored(restore.activeSlot);
+			startActive({
+				wordTyped: restore.wordTyped,
+				sentenceRaw: restore.sentenceRaw,
+				cardElapsedMs: restore.cardElapsedMs
+			});
+		} else {
+			populateTiles();
+			startActive();
+		}
 		return {
-			destroy() {
+			destroy(options) {
 				if (destroyed) return;
+				const keepSnapshot = options?.keepSnapshot !== false;
+				if (!finished && keepSnapshot) saveSnapshot();
 				destroyed = true;
 				attemptToken += 1;
 				if (wrongTimer !== null) {
@@ -5594,13 +6117,14 @@
 					clearTimeout(toastTimer);
 					toastTimer = null;
 				}
-				shiftHeld = false;
 				exitFocusMode();
 				flushStats();
+				if (!keepSnapshot) clearSessionSnapshot(profileId, props.sessionId);
 				unsubscribeAppearance();
 				window.removeEventListener("keydown", onKeyDown);
-				window.removeEventListener("keyup", onKeyUp);
 				window.removeEventListener("blur", onWindowBlur);
+				window.removeEventListener("mousemove", onMouseMove);
+				window.removeEventListener("pagehide", onPageHide);
 				document.removeEventListener("visibilitychange", onVisibilityChange);
 				window.removeEventListener("resize", onResize);
 				mobileInput.removeEventListener("input", readMobileInput);
@@ -5609,13 +6133,16 @@
 				boardEl.remove();
 			},
 			setDifficulty(next) {
+				if (difficulty === next) return;
 				difficulty = next;
+				saveSnapshot();
 			},
 			setThreshold(next) {
 				const value = Math.max(1, Math.round(next));
 				if (value === threshold) return;
 				threshold = value;
 				notifyMistakeCount();
+				saveSnapshot();
 			},
 			focus() {
 				if (destroyed) return;
@@ -6758,10 +7285,16 @@
 	}
 	function mountType(root, ctx) {
 		let destroyed = false;
+		const profileId = activeProfileId();
 		let prefs = loadFullPrefs();
-		let poolMode = pendingMistakePool ? "mistakes" : "anki";
-		pendingMistakePool = false;
-		let mistakeKind = "all";
+		const bootSnapshot = loadSessionSnapshotMeta(profileId);
+		let poolMode;
+		if (pendingMistakePool) {
+			poolMode = "mistakes";
+			pendingMistakePool = false;
+		} else if (bootSnapshot) poolMode = bootSnapshot.poolMode;
+		else poolMode = "anki";
+		let mistakeKind = poolMode === "mistakes" && bootSnapshot?.poolMode === "mistakes" ? bootSnapshot.mistakeKind : "all";
 		let mistakeCount = 0;
 		let board = null;
 		let controller = null;
@@ -6892,10 +7425,10 @@
       </div>`;
 			}
 		}
-		function destroyBoard() {
+		function destroyBoard(keepSnapshot = true) {
 			if (board) {
 				try {
-					board.destroy();
+					board.destroy({ keepSnapshot });
 				} catch (error) {
 					console.error("Board cleanup failed", error);
 				}
@@ -6905,6 +7438,85 @@
 		}
 		function isCurrent(seq) {
 			return !destroyed && seq === loadSeq;
+		}
+		function currentPoolKey() {
+			const deck = effectiveDeck(prefs);
+			if (poolMode === "mistakes") return mistakesSessionPoolKey(profileId, {
+				backend: prefs.backend,
+				deckName: deck,
+				order: prefs.order
+			}, mistakeKind);
+			return ankiSessionPoolKey(profileId, {
+				backend: prefs.backend,
+				deckName: deck,
+				source: prefs.source,
+				order: prefs.order,
+				count: prefs.count,
+				cardType: prefs.cardType
+			});
+		}
+		/** Remove any saved session snapshot for this profile. */
+		function discardSnapshot() {
+			const snapshot = loadSessionSnapshotMeta(profileId);
+			if (snapshot) clearSessionSnapshot(profileId, snapshot.sessionId);
+		}
+		async function resolveSnapshot() {
+			const sync = loadSessionSnapshotMeta(profileId);
+			if (sync) return sync;
+			try {
+				return await loadSessionSnapshotMetaAsync(profileId);
+			} catch {
+				return null;
+			}
+		}
+		/** Restored sessions keep the current difficulty, mistake threshold and field mappings. */
+		function restoredConfig(snapshot) {
+			return {
+				...snapshot.config,
+				difficulty: prefs.difficulty,
+				mistakeThreshold: prefs.mistakeThreshold,
+				mappings: loadSavedMappings()
+			};
+		}
+		async function tryRestoreBoard(signal, seq, snapshot) {
+			if (!snapshot) return "fresh";
+			if (!isCurrent(seq) || signal.aborted) return "stop";
+			if (snapshot.profileId !== profileId || snapshot.poolMode !== poolMode || snapshot.poolKey !== currentPoolKey()) {
+				clearSessionSnapshot(profileId, snapshot.sessionId);
+				return "fresh";
+			}
+			const cards = await loadSessionCards(profileId, snapshot.sessionId);
+			if (!isCurrent(seq) || signal.aborted) return "stop";
+			if (!cards || cards.length === 0) {
+				clearSessionSnapshot(profileId, snapshot.sessionId);
+				return "fresh";
+			}
+			let allStats = [];
+			try {
+				allStats = await getAllStats();
+			} catch {
+				allStats = [];
+			}
+			if (!isCurrent(seq) || signal.aborted) return "stop";
+			const config = restoredConfig(snapshot);
+			setMistakeCount(allStats.filter((stat) => isMistake(stat, config.mistakeThreshold)).length);
+			mountStage(cards, config, allStats, snapshot.sessionId, snapshot);
+			return "restored";
+		}
+		async function mountFresh(cards, config, allStats, signal, seq) {
+			if (!isCurrent(seq) || signal.aborted) return;
+			const sessionId = newSessionId();
+			clearSessionSnapshot(profileId);
+			try {
+				await saveSessionCards(profileId, sessionId, cards);
+			} catch (cause) {
+				console.warn("Could not persist session cards", cause);
+			}
+			if (!isCurrent(seq) || signal.aborted) {
+				deleteSessionCards(profileId, sessionId);
+				return;
+			}
+			mountStage(cards, config, allStats, sessionId, null);
 		}
 		async function loadCounts() {
 			const seq = ++countsSeq;
@@ -7002,25 +7614,38 @@
 				actions
 			};
 		}
-		function mountStage(cards, config, allStats) {
+		function mountStage(cards, config, allStats, sessionId, restore) {
 			stageEl.innerHTML = "";
 			stageState = { kind: "ready" };
 			statusText = `${cards.length} card${cards.length === 1 ? "" : "s"} loaded · endless cycles`;
-			board = mountBoard(stageEl, {
+			const mounted = mountBoard(stageEl, {
 				cards,
 				config,
 				initialStats: allStats,
+				sessionId,
+				profileId,
+				poolKey: currentPoolKey(),
+				poolMode,
+				mistakeKind: poolMode === "mistakes" ? mistakeKind : "all",
+				restore,
 				onFinish: (summary) => {
 					if (destroyed) return;
-					ctx.finishSession(summary, config);
+					const latest = loadFullPrefs();
+					ctx.finishSession(summary, {
+						...config,
+						difficulty: latest.difficulty,
+						mistakeThreshold: latest.mistakeThreshold,
+						mappings: loadSavedMappings()
+					});
 				},
 				onMistakeCount: (count) => {
 					if (destroyed) return;
 					if (count !== mistakeCount) updateMistakeCount(count);
 				}
 			});
+			board = mounted;
 			syncShell();
-			board.focus();
+			mounted.focus();
 		}
 		function updateMistakeCount(count) {
 			setMistakeCount(count);
@@ -7031,10 +7656,11 @@
 			if (target <= 0) return "Loading…";
 			return `Loading… ${Math.min(loaded, target)} / ${target}`;
 		}
-		async function loadAnkiBoard(signal, seq) {
+		async function loadAnkiBoard(signal, seq, snapshot) {
 			const backend = prefs.backend;
 			const deck = effectiveDeck(prefs);
 			if (backend === "anki" && !deck) {
+				if (snapshot) clearSessionSnapshot(profileId, snapshot.sessionId);
 				stageState = {
 					kind: "alert",
 					alert: {
@@ -7056,6 +7682,7 @@
 				renderStage();
 				return;
 			}
+			if (await tryRestoreBoard(signal, seq, snapshot) !== "fresh") return;
 			let allStats = [];
 			try {
 				allStats = await getAllStats();
@@ -7122,9 +7749,10 @@
 				renderStage();
 				return;
 			}
-			mountStage(cards, config, allStats);
+			await mountFresh(cards, config, allStats, signal, seq);
 		}
-		async function loadMistakeBoard(signal, seq) {
+		async function loadMistakeBoard(signal, seq, snapshot) {
+			if (await tryRestoreBoard(signal, seq, snapshot) !== "fresh") return;
 			let allStats = [];
 			try {
 				allStats = await getAllStats();
@@ -7315,7 +7943,7 @@
 				renderStage();
 				return;
 			}
-			mountStage(cards, config, allStats);
+			await mountFresh(cards, config, allStats, signal, seq);
 		}
 		async function reloadAll() {
 			if (destroyed) return;
@@ -7323,7 +7951,8 @@
 			controller = null;
 			loadSeq += 1;
 			countsSeq += 1;
-			destroyBoard();
+			destroyBoard(false);
+			discardSnapshot();
 			counts = null;
 			countsKey = "";
 			offlineError = null;
@@ -7341,17 +7970,31 @@
 			}
 			if (destroyed) return;
 			if (poolMode === "anki") loadCounts();
-			await loadBoard();
+			await loadBoard({ fresh: true });
 		}
-		async function loadBoard() {
+		async function loadBoard(options) {
 			if (destroyed) return;
+			const fresh = Boolean(options?.fresh);
 			controller?.abort();
 			const ac = new AbortController();
 			controller = ac;
 			const seq = ++loadSeq;
-			destroyBoard();
+			destroyBoard(!fresh);
+			if (fresh) discardSnapshot();
 			offlineError = null;
-			const message = poolMode === "anki" && prefs.backend === "anki" ? "Checking Anki…" : "Loading…";
+			const poolKey = currentPoolKey();
+			let snapshot = null;
+			if (!fresh) {
+				const candidate = await resolveSnapshot();
+				if (!isCurrent(seq) || ac.signal.aborted) return;
+				if (candidate) {
+					if (candidate.profileId === profileId && candidate.poolMode === poolMode && candidate.poolKey === poolKey) snapshot = candidate;
+					else clearSessionSnapshot(profileId, candidate.sessionId);
+				}
+			}
+			const restoring = snapshot !== null;
+			const checking = !restoring && poolMode === "anki" && prefs.backend === "anki";
+			const message = restoring ? "Restoring board…" : checking ? "Checking Anki…" : "Loading…";
 			stageState = {
 				kind: "loading",
 				message
@@ -7359,8 +8002,8 @@
 			statusText = message;
 			syncShell();
 			renderStage();
-			if (poolMode === "anki") await loadAnkiBoard(ac.signal, seq);
-			else await loadMistakeBoard(ac.signal, seq);
+			if (poolMode === "anki") await loadAnkiBoard(ac.signal, seq, snapshot);
+			else await loadMistakeBoard(ac.signal, seq, snapshot);
 		}
 		function blurActive() {
 			const active = document.activeElement;
@@ -7384,7 +8027,10 @@
 					break;
 				case "order":
 					if (value !== "weak-first" && value !== "shuffle" && value !== "deck-order") return;
-					if (prefs.order === value) return;
+					if (prefs.order === value) {
+						if (value === "shuffle") loadBoard({ fresh: true });
+						return;
+					}
 					updatePrefs({ order: value });
 					break;
 				case "count": {
@@ -7455,10 +8101,11 @@
 				offlineError = null;
 			}
 			if (prev.difficulty !== next.difficulty) board?.setDifficulty(next.difficulty);
+			if (prev.mistakeThreshold !== next.mistakeThreshold) board?.setThreshold(next.mistakeThreshold);
 			if (poolMode === "anki" && deckChanged) loadCounts();
 			let reload = false;
-			if (poolMode === "anki") reload = deckChanged || prev.source !== next.source || prev.count !== next.count || prev.cardType !== next.cardType || prev.order !== next.order || prev.mistakeThreshold !== next.mistakeThreshold;
-			else reload = backendChanged || prev.mistakeThreshold !== next.mistakeThreshold || prev.order !== next.order;
+			if (poolMode === "anki") reload = deckChanged || prev.source !== next.source || prev.count !== next.count || prev.cardType !== next.cardType || prev.order !== next.order;
+			else reload = backendChanged || prev.order !== next.order;
 			if (reload) offlineError = null;
 			syncShell();
 			if (reload) loadBoard();

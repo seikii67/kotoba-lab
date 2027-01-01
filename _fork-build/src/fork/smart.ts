@@ -1,4 +1,5 @@
 import * as wanakana from 'wanakana';
+import { toRomaji } from '../lib/romaji';
 import type { StudyCard } from '../types';
 
 /** A StudyCard reshaped into the fields the TangoType smart-typing core expects. */
@@ -24,7 +25,7 @@ export function wordForCard(card: StudyCard): WordObj {
   const reading = card.accepted[0] ?? '';
   let romaji = '';
   try {
-    romaji = normalizeRomaji(wanakana.toRomaji(reading));
+    romaji = normalizeRomaji(toRomaji(reading));
   } catch {
     romaji = '';
   }
@@ -168,7 +169,7 @@ export function typedRomajiFor(word: WordObj): string {
   if (stripOkurigana(word.kanji) !== word.kanji) {
     try {
       const kept = readingWithoutOkurigana(toHiraganaKey(word.kanji), kanaSpelling(word));
-      const letters = kept ? normalizeRomaji(wanakana.toRomaji(kept)) : '';
+      const letters = kept ? normalizeRomaji(toRomaji(kept)) : '';
       if (letters) required = letters;
     } catch (err) {
       console.error('Could not take the okurigana out of a reading:', err);
@@ -195,7 +196,7 @@ export function kanaUnitsFor(word: WordObj): KanaUnit[] | null {
       let unit = chars[i++];
       if (SOKUON_KANA.test(unit) && i < chars.length) unit += chars[i++];
       while (i < chars.length && SMALL_KANA.test(chars[i])) unit += chars[i++];
-      built.push({ kana: unit, romaji: normalizeRomaji(wanakana.toRomaji(unit)) });
+      built.push({ kana: unit, romaji: normalizeRomaji(toRomaji(unit)) });
     }
     if (built.length && built.map((u) => u.romaji).join('') === required) units = built;
   } catch (err) {
@@ -273,7 +274,7 @@ export function standaloneKanjiSpellings(word: WordObj): string[] {
   readings.forEach((kana) => {
     let letters = '';
     try {
-      letters = normalizeRomaji(wanakana.toRomaji(kana));
+      letters = normalizeRomaji(toRomaji(kana));
     } catch {
       letters = '';
     }
@@ -399,6 +400,22 @@ export class WordTypingSession {
 
   getTypedDisplay(): string {
     return this.typedInput.join('') + this.wrongInput.join('');
+  }
+
+  /** Restore an accepted romaji prefix without firing callbacks or touching stats. */
+  restoreTyped(prefix: string): void {
+    if (this.done) return;
+    const canonical = [...this.canonical];
+    const input = [...String(prefix || '').toLowerCase()];
+    let count = 0;
+    while (count < input.length && count < canonical.length && input[count] === canonical[count]) {
+      count += 1;
+    }
+    if (count >= canonical.length && canonical.length > 0) count = canonical.length - 1;
+    this.typedInput = canonical.slice(0, count);
+    this.wrongInput = [];
+    this.kanaPartial = '';
+    this.romajiAlt = '';
   }
 
   handleKey(key: string): void {

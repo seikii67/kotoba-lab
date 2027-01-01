@@ -1,5 +1,6 @@
 import * as wanakana from 'wanakana';
 import type { FuriganaSegment, SentenceData, StudyCard } from '../types';
+import { toRomaji } from './romaji';
 import { decodeEntities, hasKanji, stripHtml } from './text';
 
 export interface ParsedSentence {
@@ -119,7 +120,7 @@ export function isKanaSentence(text: string): boolean {
 /** Romaji spelling for the "how to type" hint. */
 export function sentenceHowToType(reading: string): string {
   try {
-    return wanakana.toRomaji(reading);
+    return toRomaji(reading);
   } catch {
     return reading;
   }

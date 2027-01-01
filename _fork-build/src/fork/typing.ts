@@ -1,4 +1,3 @@
-import * as wanakana from 'wanakana';
 import type {
   Difficulty,
   FirstTry,
@@ -11,8 +10,15 @@ import type {
 } from '../types';
 import { replaceAllStats } from '../lib/db';
 import { applyAttempt, isMistake, missWeightFor } from '../lib/grade';
+import { toRomaji } from '../lib/romaji';
 import { normalizeSentenceAnswer } from '../lib/sentence';
-import { activeProfileId } from '../lib/storage';
+import {
+  clearSessionSnapshot,
+  saveSessionSnapshotMeta,
+  type SessionMistakeKind,
+  type SessionPoolMode,
+  type SessionSnapshotMeta,
+} from '../lib/sessionStore';
 import { CycleQueue } from '../lib/typingQueue';
 import {
   ROW_LIMITS,
@@ -35,12 +41,18 @@ export interface BoardProps {
   cards: StudyCard[];
   config: SessionConfig;
   initialStats: StatRecord[];
+  sessionId: string;
+  profileId: string;
+  poolKey: string;
+  poolMode: SessionPoolMode;
+  mistakeKind: SessionMistakeKind;
+  restore?: SessionSnapshotMeta | null;
   onFinish: (summary: SessionSummaryData) => void;
   onMistakeCount: (count: number) => void;
 }
 
 export interface BoardHandle {
-  destroy(): void;
+  destroy(options?: { keepSnapshot?: boolean }): void;
   setDifficulty(difficulty: Difficulty): void;
   setThreshold(threshold: number): void;
   focus(): void;
@@ -111,7 +123,7 @@ function sentenceIsPending(raw: string, normalized: string, accepted: string[]):
   const rawLower = normalizeWhitespaceFree(raw.normalize('NFKC').toLowerCase());
   let typedRomaji = '';
   try {
-    typedRomaji = normalizeWhitespaceFree(wanakana.toRomaji(normalized).toLowerCase());
+    typedRomaji = normalizeWhitespaceFree(toRomaji(normalized).toLowerCase());
   } catch {
     typedRomaji = '';
   }
@@ -119,7 +131,7 @@ function sentenceIsPending(raw: string, normalized: string, accepted: string[]):
     if (reading.startsWith(normalized)) return true;
     let readingRomaji = '';
     try {
-      readingRomaji = normalizeWhitespaceFree(wanakana.toRomaji(reading).toLowerCase());
+      readingRomaji = normalizeWhitespaceFree(toRomaji(reading).toLowerCase());
     } catch {
       readingRomaji = '';
     }
@@ -139,8 +151,10 @@ function sentenceIsPending(raw: string, normalized: string, accepted: string[]):
  */
 export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   const { cards, config } = props;
-  const profileId = activeProfileId();
+  const profileId = props.profileId;
+  const restore = props.restore ?? null;
   const queue = new CycleQueue<StudyCard>(cards);
+  if (restore) queue.restoreState(restore.queue);
   const hasSentenceCards = cards.some(isSentenceCard);
 
   let difficulty: Difficulty = config.difficulty;
@@ -148,7 +162,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   let appearance: AppearanceSettings = getAppearance();
   let fontClass = appearance.font;
   let currentCols = 6;
-  let romajiOn = true;
+  let romajiOn = restore ? restore.romajiOn : true;
 
   /* ------------------------------------------------------------- stats state */
 
@@ -188,7 +202,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     <div class="tt-hint-row" aria-hidden="true">
       <span class="tt-hint"><kbd class="tt-key">TAB</kbd> ROMAJI READINGS</span>
       <span class="tt-hint-dot">•</span>
-      <span class="tt-hint"><kbd class="tt-key">SHIFT</kbd> HOLD FOR MEANING</span>
+      <span class="tt-hint"><kbd class="tt-key">SHIFT</kbd> TOGGLE MEANINGS</span>
       <span class="tt-hint-dot">•</span>
       <span class="tt-hint"><kbd class="tt-key">CLICK WORD</kbd> TOGGLE MEANING</span>
       <span class="tt-hint-dot">•</span>
@@ -241,13 +255,26 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   const startedAt = performance.now();
   let mobileInputLast = '';
 
-  let typedTotal = 0;
-  let missesTotal = 0;
+  let typedTotal = restore ? restore.typedTotal : 0;
+  let missesTotal = restore ? restore.missesTotal : 0;
   const touches = new Map<number, TouchEntry>();
+  if (restore) {
+    for (const entry of restore.touches) {
+      touches.set(entry.cardId, {
+        misses: entry.misses,
+        firstKind: entry.firstKind,
+        firstMs: entry.firstMs,
+      });
+    }
+  }
   /** Meaning toggled by click, keyed by cardId. */
-  const meaningOpen = new Set<number>();
-  let shiftHeld = false;
+  const meaningOpen = new Set<number>(restore ? restore.meaningOpen : []);
+  const meaningClosed = new Set<number>(restore ? restore.meaningClosed : []);
+  let allMeanings = restore ? restore.allMeanings : false;
   let focusMode = false;
+  let lastPointerX: number | null = null;
+  let lastPointerY: number | null = null;
+  let elapsedBaseMs = restore ? Math.max(0, restore.elapsedMs) : 0;
 
   /** Persistent slot tiles, ordered row by row from the top-left slot. */
   const tiles: TileState[] = [];
@@ -260,6 +287,54 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       touches.set(cardId, entry);
     }
     return entry;
+  }
+
+  function currentElapsedMs(): number {
+    return Math.max(0, Math.round(elapsedBaseMs + Math.max(0, performance.now() - startedAt)));
+  }
+
+  function buildSnapshotMeta(): SessionSnapshotMeta {
+    const now = performance.now();
+    const rowLocked = lockState === 'row';
+    const activeCard = queue.current();
+    const wordTyped =
+      !rowLocked && lockState === 'none' && session && activeCard && !isSentenceCard(activeCard)
+        ? session.getTypedDisplay()
+        : '';
+    const sentenceValue = !rowLocked && lockState === 'none' ? sentenceRaw : '';
+    return {
+      version: 1,
+      sessionId: props.sessionId,
+      profileId,
+      poolKey: props.poolKey,
+      poolMode: props.poolMode,
+      mistakeKind: props.mistakeKind,
+      config: { ...config, difficulty, mistakeThreshold: threshold },
+      queue: queue.exportState(),
+      activeSlot: rowLocked ? 0 : activeSlot,
+      typedTotal,
+      missesTotal,
+      touches: [...touches.entries()].map(([cardId, entry]) => ({
+        cardId,
+        misses: entry.misses,
+        firstKind: entry.firstKind,
+        firstMs: entry.firstMs,
+      })),
+      allMeanings,
+      meaningOpen: [...meaningOpen],
+      meaningClosed: [...meaningClosed],
+      elapsedMs: currentElapsedMs(),
+      cardElapsedMs: lockState === 'none' ? Math.max(0, Math.round(now - cardStartedAt)) : 0,
+      wordTyped,
+      sentenceRaw: sentenceValue,
+      romajiOn,
+      savedAt: Date.now(),
+    };
+  }
+
+  function saveSnapshot(): void {
+    if (finished || destroyed) return;
+    saveSessionSnapshotMeta(buildSnapshotMeta());
   }
 
   /* --------------------------------------------------------------- rendering */
@@ -359,9 +434,9 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   }
 
   function syncMeanings(): void {
-    const active = activeTile();
     for (const tile of tiles) {
-      const show = meaningOpen.has(tile.card.cardId) || (shiftHeld && tile === active);
+      const id = tile.card.cardId;
+      const show = meaningClosed.has(id) ? false : allMeanings || meaningOpen.has(id);
       tile.el.classList.toggle('is-meaning', show);
     }
   }
@@ -447,6 +522,27 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     layoutRows();
   }
 
+  /** Rebuild the window keeping the restored active tile in its saved slot. */
+  function populateTilesRestored(savedSlot: number): void {
+    const rows = clamp(Math.round(appearance.rowCount), ROW_LIMITS.min, ROW_LIMITS.max);
+    const windowSize = Math.min(rows * currentCols, cards.length);
+    // The active word always sits in the top row, even if columns changed since saving.
+    const topRowLength = Math.max(1, Math.min(currentCols, windowSize));
+    const slot = Math.min(Math.max(0, Math.trunc(savedSlot) || 0), topRowLength - 1);
+    tiles.length = 0;
+    for (let position = 0; position < windowSize; position += 1) {
+      const index = queue.indexAtOffset(position - slot);
+      if (index < 0) continue;
+      const card = cards[index];
+      if (!card) continue;
+      const tile = createTile(index, isSentenceCard(card));
+      if (queue.isCleared(index)) tile.el.classList.add('is-cleared');
+      tiles.push(tile);
+    }
+    activeSlot = slot;
+    layoutRows();
+  }
+
   function rebuildAroundCursor(): void {
     if (destroyed || finished) return;
     const wasLock = lockState;
@@ -489,13 +585,17 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
 
   /* ------------------------------------------------------------- card results */
 
-  function startActive(): void {
+  function startActive(restored?: {
+    wordTyped?: string;
+    sentenceRaw?: string;
+    cardElapsedMs?: number;
+  }): void {
     if (destroyed || finished) return;
     const card = queue.current();
     if (!card) return;
     attemptToken += 1;
     const token = attemptToken;
-    cardStartedAt = performance.now();
+    cardStartedAt = performance.now() - Math.max(0, Math.round(restored?.cardElapsedMs ?? 0));
     sentenceRaw = '';
     mobileInputLast = '';
     mobileInput.value = '';
@@ -503,6 +603,11 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     if (tile) tile.el.classList.remove('tt-wrong', 'tt-shake');
     if (isSentenceCard(card)) {
       session = null;
+      if (restored?.sentenceRaw) {
+        sentenceRaw = restored.sentenceRaw;
+        mobileInput.value = sentenceRaw;
+        mobileInputLast = sentenceRaw;
+      }
     } else {
       const word = wordForCard(card);
       const canonical = typedRomajiFor(word);
@@ -513,6 +618,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
           if (token !== attemptToken || lockState !== 'none' || finished || destroyed) return;
           updateActiveDisplay();
           renderInputBox();
+          saveSnapshot();
         },
         onMistake: (typed) => {
           if (token !== attemptToken || lockState !== 'none' || finished || destroyed) return;
@@ -524,12 +630,19 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
           handleCorrect(card);
         },
       });
+      if (restored?.wordTyped) {
+        session.restoreTyped(restored.wordTyped);
+        const shown = session.getTypedDisplay();
+        mobileInput.value = shown;
+        mobileInputLast = shown;
+      }
     }
     syncActiveTile();
     syncMeanings();
     updateActiveDisplay();
     renderInputBox();
     updateFooter();
+    saveSnapshot();
   }
 
   function handleWrong(card: StudyCard, _typed: string, _wrongCount: number): void {
@@ -554,6 +667,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       }),
     );
     dirty = true;
+    flushStats();
     notifyMistakeCount();
 
     // Clear the input and session at once, but keep the same word active.
@@ -569,6 +683,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
     updateActiveDisplay();
     renderInputBox();
+    saveSnapshot();
 
     if (wrongTimer !== null) clearTimeout(wrongTimer);
     wrongTimer = window.setTimeout(() => {
@@ -590,6 +705,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       applyAttempt(stats.get(card.cardId), card, { firstTry: 'correct', elapsedMs, now: Date.now() }),
     );
     dirty = true;
+    flushStats();
     const entry = touch(card.cardId);
     if (entry.firstKind === null) {
       entry.firstKind = 'correct';
@@ -637,6 +753,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
         if (lockState !== 'row') return;
         finishRowLock();
       }, ROW_LOCK_MS);
+      saveSnapshot();
       return;
     }
 
@@ -686,6 +803,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
         if (!sentenceRaw) return;
         sentenceRaw = [...sentenceRaw].slice(0, -1).join('');
         renderInputBox();
+        saveSnapshot();
         return;
       }
       if (key.length !== 1) return;
@@ -704,6 +822,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     const normalized = normalizeSentenceAnswer(raw);
     if (!normalized) {
       renderInputBox();
+      saveSnapshot();
       return;
     }
     const accepted = card.accepted;
@@ -713,6 +832,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
     if (sentenceIsPending(raw, normalized, accepted)) {
       renderInputBox();
+      saveSnapshot();
       return;
     }
     // Wrong key: stay on the same sentence, shake and lock briefly.
@@ -771,10 +891,21 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     document.body.classList.remove('tt-focus-mode');
   }
 
-  function setShift(held: boolean): void {
-    if (shiftHeld === held) return;
-    shiftHeld = held;
-    if (!destroyed) syncMeanings();
+  function toggleAllMeanings(): void {
+    if (destroyed || finished) return;
+    allMeanings = !allMeanings;
+    syncMeanings();
+    saveSnapshot();
+  }
+
+  function onMouseMove(event: MouseEvent): void {
+    if (destroyed) return;
+    const x = event.clientX;
+    const y = event.clientY;
+    const moved = lastPointerX === null || x !== lastPointerX || y !== lastPointerY;
+    lastPointerX = x;
+    lastPointerY = y;
+    if (moved && focusMode) exitFocusMode();
   }
 
   /* ------------------------------------------------------------ ending a test */
@@ -793,7 +924,6 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
     lockState = 'none';
     session = null;
-    shiftHeld = false;
     exitFocusMode();
     const outcomes: SessionOutcome[] = [];
     for (const card of cards) {
@@ -814,9 +944,10 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       unique: outcomes.length,
       loaded: cards.length,
       cycles: queue.cycle,
-      elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      elapsedMs: currentElapsedMs(),
       outcomes,
     };
+    clearSessionSnapshot(profileId, props.sessionId);
     flushStats();
     props.onFinish(summary);
   }
@@ -826,6 +957,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   function toggleRomaji(): void {
     romajiOn = !romajiOn;
     boardEl.classList.toggle('tt-hide-romaji', !romajiOn);
+    saveSnapshot();
   }
 
   function overlaysOpen(): boolean {
@@ -845,7 +977,10 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
     if (overlaysOpen()) return;
 
-    if (event.key === 'Shift') setShift(true);
+    if (event.key === 'Shift') {
+      if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) toggleAllMeanings();
+      return;
+    }
 
     const mod = event.ctrlKey || event.metaKey;
     if (mod && event.key === 'Enter') {
@@ -867,7 +1002,6 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       return;
     }
     if (mod || event.altKey) return;
-    if (event.key === 'Shift') return;
     if (lockState === 'row') {
       // A new key press finishes the row right away so fast typing never loses a letter.
       if (event.key.length === 1) {
@@ -901,19 +1035,19 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
   }
 
-  function onKeyUp(event: KeyboardEvent): void {
-    if (destroyed) return;
-    if (event.key === 'Shift') setShift(false);
-  }
-
   function onWindowBlur(): void {
     if (destroyed) return;
-    setShift(false);
+    saveSnapshot();
   }
 
   function onVisibilityChange(): void {
     if (destroyed) return;
-    if (document.visibilityState === 'hidden') setShift(false);
+    if (document.visibilityState === 'hidden') saveSnapshot();
+  }
+
+  function onPageHide(): void {
+    if (destroyed) return;
+    saveSnapshot();
   }
 
   function onBoardClick(event: MouseEvent): void {
@@ -924,9 +1058,18 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       const tile = tiles.find((entry) => entry.el === tileEl);
       if (tile) {
         const cardId = tile.card.cardId;
-        if (meaningOpen.has(cardId)) meaningOpen.delete(cardId);
-        else meaningOpen.add(cardId);
+        const shown = !meaningClosed.has(cardId) && (allMeanings || meaningOpen.has(cardId));
+        if (allMeanings) {
+          if (shown) meaningClosed.add(cardId);
+          else meaningClosed.delete(cardId);
+        } else if (shown) {
+          meaningOpen.delete(cardId);
+        } else {
+          meaningOpen.add(cardId);
+          meaningClosed.delete(cardId);
+        }
         syncMeanings();
+        saveSnapshot();
       }
     } else if (target.closest('button, a, input, select, textarea')) {
       return;
@@ -954,8 +1097,9 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   });
 
   window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onWindowBlur);
+  window.addEventListener('mousemove', onMouseMove, { passive: true });
+  window.addEventListener('pagehide', onPageHide);
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('resize', onResize);
   mobileInput.addEventListener('input', readMobileInput);
@@ -965,12 +1109,23 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   applyAppearanceToBoard();
   void loadKanjiYomi();
   notifyMistakeCount(true);
-  populateTiles();
-  startActive();
+  if (restore) {
+    populateTilesRestored(restore.activeSlot);
+    startActive({
+      wordTyped: restore.wordTyped,
+      sentenceRaw: restore.sentenceRaw,
+      cardElapsedMs: restore.cardElapsedMs,
+    });
+  } else {
+    populateTiles();
+    startActive();
+  }
 
   return {
-    destroy(): void {
+    destroy(options?: { keepSnapshot?: boolean }): void {
       if (destroyed) return;
+      const keepSnapshot = options?.keepSnapshot !== false;
+      if (!finished && keepSnapshot) saveSnapshot();
       destroyed = true;
       attemptToken += 1;
       if (wrongTimer !== null) {
@@ -985,13 +1140,14 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
         clearTimeout(toastTimer);
         toastTimer = null;
       }
-      shiftHeld = false;
       exitFocusMode();
       flushStats();
+      if (!keepSnapshot) clearSessionSnapshot(profileId, props.sessionId);
       unsubscribeAppearance();
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', onResize);
       mobileInput.removeEventListener('input', readMobileInput);
@@ -1000,13 +1156,16 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       boardEl.remove();
     },
     setDifficulty(next: Difficulty): void {
+      if (difficulty === next) return;
       difficulty = next;
+      saveSnapshot();
     },
     setThreshold(next: number): void {
       const value = Math.max(1, Math.round(next));
       if (value === threshold) return;
       threshold = value;
       notifyMistakeCount();
+      saveSnapshot();
     },
     focus(): void {
       if (destroyed) return;

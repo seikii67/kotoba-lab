@@ -1,3 +1,9 @@
+export interface CycleQueueState {
+  cursor: number;
+  cleared: number[];
+  cycleCount: number;
+}
+
 /**
  * Endless review cycles over a fixed list of loaded cards.
  *
@@ -56,6 +62,40 @@ export class CycleQueue<T> {
   /** True when the card at `index` has already been cleared in the current cycle. */
   isCleared(index: number): boolean {
     return this.cleared.has(index);
+  }
+
+  /** Snapshot the cursor, cleared marks and completed cycle count. */
+  exportState(): CycleQueueState {
+    return {
+      cursor: this.cursor,
+      cleared: [...this.cleared].sort((a, b) => a - b),
+      cycleCount: this.cycleCount,
+    };
+  }
+
+  /** Restore a snapshot; invalid values are clamped or ignored. */
+  restoreState(state: Partial<CycleQueueState> | null | undefined): void {
+    const size = this.items.length;
+    if (size === 0) {
+      this.cursor = 0;
+      this.cleared.clear();
+      this.cycleCount = 0;
+      return;
+    }
+    const rawCursor = Number(state?.cursor);
+    this.cursor = Number.isFinite(rawCursor)
+      ? Math.min(size - 1, Math.max(0, Math.trunc(rawCursor)))
+      : 0;
+    this.cleared.clear();
+    if (Array.isArray(state?.cleared)) {
+      for (const value of state.cleared) {
+        const index = Number(value);
+        if (Number.isInteger(index) && index >= 0 && index < size) this.cleared.add(index);
+      }
+    }
+    if (this.cleared.size >= size) this.cleared.clear();
+    const rawCycle = Number(state?.cycleCount);
+    this.cycleCount = Number.isFinite(rawCycle) ? Math.max(0, Math.trunc(rawCycle)) : 0;
   }
 
   /** Move to the next card. The active card goes to the back of the queue. */

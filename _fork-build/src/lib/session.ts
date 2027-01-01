@@ -192,7 +192,9 @@ export async function buildSessionCards(
     count: config.count,
     order: config.order,
   });
-  const cachedSelection = await readCachedSelection(selectKey);
+  // Shuffle always reshuffles the full pool; cached selection order is only reused for
+  // deterministic orders (weak-first / deck-order / Most misses).
+  const cachedSelection = config.order === 'shuffle' ? null : await readCachedSelection(selectKey);
   throwIfAborted(signal);
   const poolIds = new Set(pool);
   const firstIds: number[] = [];
