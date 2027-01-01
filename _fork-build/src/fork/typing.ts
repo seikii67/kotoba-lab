@@ -28,6 +28,7 @@ import {
   renderInputChars,
   syncActiveTileDom,
   syncMeaningsDom,
+  syncTileHistory,
   updateRomajiDom,
   type TileState,
 } from './boardTiles';
@@ -97,6 +98,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   const cycleEl = boardEl.querySelector<HTMLElement>('#tt-cycle') as HTMLElement;
   const toastEl = boardEl.querySelector<HTMLElement>('#tt-toast') as HTMLElement;
   const focusExitEl = boardEl.querySelector<HTMLButtonElement>('#tt-focus-exit') as HTMLButtonElement;
+  const endTestEl = boardEl.querySelector<HTMLButtonElement>('#tt-end-test') as HTMLButtonElement;
 
   const hasSentenceCards = props.cards.some(isSentenceCard);
   let appearance: AppearanceSettings = getAppearance();
@@ -151,6 +153,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }
     syncActiveTileDom(tiles, active);
     syncMeaningsDom(tiles, session.meaningClosed, session.meaningOpen, session.allMeanings);
+    syncTileHistory(tiles, (cardId) => session.statFor(cardId));
     updateRomajiDom(tiles, active, session.liveDisplay());
     const input = session.inputDisplay();
     renderInputChars(inputBoxEl, inputTextEl, input.chars, input.wrong);
@@ -268,7 +271,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       tile.el.classList.add('is-correct');
     }
     if (result.cycleDone) {
-      showToast(`CYCLE ${result.cycle} COMPLETE`);
+      showToast(`Cycle ${result.cycle} complete`);
       // The just-completed tiles stay faded until their row disappears; every other
       // visible tile is back in the new cycle and loses its old cleared mark now.
       for (const visible of tiles) {
@@ -534,6 +537,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
   mobileInput.addEventListener('input', readMobileInput);
   boardEl.addEventListener('click', onBoardClick);
   focusExitEl.addEventListener('click', exitFocusMode);
+  endTestEl.addEventListener('click', finish);
 
   applyAppearanceToBoard();
   void loadKanjiYomi();
@@ -581,6 +585,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       mobileInput.removeEventListener('input', readMobileInput);
       boardEl.removeEventListener('click', onBoardClick);
       focusExitEl.removeEventListener('click', exitFocusMode);
+      endTestEl.removeEventListener('click', finish);
       boardEl.remove();
     },
     setDifficulty(next: Difficulty): void {

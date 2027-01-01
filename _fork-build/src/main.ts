@@ -20,7 +20,6 @@ let main: HTMLElement;
 let brandButton: HTMLButtonElement | null = null;
 let navButtons: HTMLButtonElement[] = [];
 let paletteTrigger: HTMLButtonElement | null = null;
-let themeButton: HTMLButtonElement | null = null;
 let profileButton: HTMLButtonElement | null = null;
 let footerThemeButton: HTMLButtonElement | null = null;
 
@@ -75,7 +74,7 @@ function renderCurrentView(): void {
   }
 
   if (view === 'anki') {
-    currentHandle = mountAnki(main, context);
+    currentHandle = mountAnki(main);
   } else if (view === 'mistakes') {
     currentHandle = mountMistakes(main, context);
   } else if (view === 'progress') {
@@ -138,7 +137,6 @@ function init(): void {
   brandButton = document.querySelector<HTMLButtonElement>('[data-brand]');
   navButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-nav]'));
   paletteTrigger = document.querySelector<HTMLButtonElement>('#palette-trigger');
-  themeButton = document.querySelector<HTMLButtonElement>('#theme-btn');
   profileButton = document.querySelector<HTMLButtonElement>('#profile-btn');
   footerThemeButton = document.querySelector<HTMLButtonElement>('#footer-theme-btn');
 

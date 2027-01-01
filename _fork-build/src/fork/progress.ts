@@ -1,3 +1,4 @@
+import { readStats, summarizeDesk } from '../lib/history';
 import { loadDailyLog, getActiveProfile } from '../lib/storage';
 import type { SessionLogEntry } from '../types';
 import { esc, icon, type AppContext, type ViewHandle } from './helpers';
@@ -70,6 +71,12 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
   let destroyed = false;
   const rows: SessionLogEntry[] = loadDailyLog();
   const profile = getActiveProfile();
+  let desk = { total: 0, weak: 0, steady: 0 };
+  try {
+    desk = summarizeDesk(readStats(profile.id));
+  } catch {
+    // Keep the zeroed rollup if local history cannot be read.
+  }
 
   const dayStats = new Map<string, DayStats>();
   let totalCards = 0;
@@ -171,6 +178,9 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
   }
 
   const stats = [
+    { label: 'Tracked', value: formatCount(desk.total), note: 'Cards with saved history' },
+    { label: 'Need work', value: formatCount(desk.weak), note: 'Missed, not steady yet' },
+    { label: 'Steady', value: formatCount(desk.steady), note: 'Three clean clears over 2 days' },
     { label: 'Cards typed', value: sessionsValue(totalCards), note: 'Last 12 months' },
     { label: 'First-try', value: firstTryPct === null ? '—' : `${firstTryPct}%`, note: `${formatCount(cleanCards)} clean of ${formatCount(totalCards)}` },
     { label: 'Sessions', value: formatCount(rows.length), note: `${activeDays} active day${activeDays === 1 ? '' : 's'}` },

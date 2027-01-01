@@ -1,7 +1,7 @@
 import { THEME_GROUPS, getAppearance, onAppearanceChange, themeName, updateAppearance } from './appearance';
 import { esc, icon } from './helpers';
 
-const TRIGGER_SELECTOR = '#theme-btn, #footer-theme-btn';
+const TRIGGER_SELECTOR = '#footer-theme-btn';
 
 export function initThemePicker(): void {
   const pop = document.createElement('div');

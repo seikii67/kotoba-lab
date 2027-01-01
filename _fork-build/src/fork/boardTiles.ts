@@ -1,4 +1,4 @@
-import type { FuriganaSegment, StudyCard } from '../types';
+import type { FuriganaSegment, StatRecord, StudyCard } from '../types';
 import type { CycleQueue } from '../lib/typingQueue';
 import { WORDS_PER_ROW_AUTO, type AppearanceSettings } from './appearance';
 import { clamp, esc } from './helpers';
@@ -13,6 +13,10 @@ export interface TileState {
   wordEl: HTMLElement;
   romajiEl: HTMLElement;
   meaningEl: HTMLElement;
+  historyEl: HTMLElement;
+  missEl: HTMLElement;
+  streakEl: HTMLElement;
+  streakDots: HTMLElement[];
   sentence: boolean;
 }
 
@@ -59,15 +63,6 @@ export function createBoardElement(cardCount: number): HTMLElement {
   const boardEl = document.createElement('div');
   boardEl.className = 'tt-board';
   boardEl.innerHTML = `
-    <div class="tt-hint-row" aria-hidden="true">
-      <span class="tt-hint"><kbd class="tt-key">TAB</kbd> ROMAJI READINGS</span>
-      <span class="tt-hint-dot">•</span>
-      <span class="tt-hint"><kbd class="tt-key">SHIFT</kbd> TOGGLE MEANINGS</span>
-      <span class="tt-hint-dot">•</span>
-      <span class="tt-hint"><kbd class="tt-key">CLICK WORD</kbd> TOGGLE MEANING</span>
-      <span class="tt-hint-dot">•</span>
-      <span class="tt-hint"><kbd class="tt-key">ESC</kbd> SHOW UI</span>
-    </div>
     <div class="tt-grid" id="tt-grid"></div>
     <div class="tt-input-wrap">
       <div class="tt-input-box" id="tt-input-box">
@@ -78,13 +73,13 @@ export function createBoardElement(cardCount: number): HTMLElement {
     </div>
     <input class="tt-mobile-input" id="tt-mobile-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" tabindex="-1" aria-label="Type the active word" />
     <div class="tt-footer" aria-live="off">
-      <span class="tt-foot"><span class="tt-foot-label">WORDS TYPED</span> <span class="tt-foot-num" id="tt-words-typed">0</span></span>
+      <span class="tt-foot"><span class="tt-foot-label">Words typed</span> <span class="tt-foot-num" id="tt-words-typed">0</span></span>
       <span class="tt-foot-sep" aria-hidden="true">/</span>
-      <span class="tt-foot"><span class="tt-foot-label">LOADED</span> <span class="tt-foot-num">${cardCount}w</span></span>
+      <span class="tt-foot"><span class="tt-foot-label">Loaded</span> <span class="tt-foot-num">${cardCount}w</span></span>
       <span class="tt-foot-sep" aria-hidden="true">/</span>
-      <span class="tt-foot"><span class="tt-foot-label">CYCLE</span> <span class="tt-foot-num" id="tt-cycle">1</span></span>
+      <span class="tt-foot"><span class="tt-foot-label">Cycle</span> <span class="tt-foot-num" id="tt-cycle">1</span></span>
       <span class="tt-foot-sep" aria-hidden="true">/</span>
-      <span class="tt-foot tt-foot-end">CTRL + ENTER TO END TEST</span>
+      <button type="button" class="tt-end-btn" id="tt-end-test" title="End test (Ctrl + Enter)">End test</button>
     </div>
     <button type="button" class="tt-focus-exit" id="tt-focus-exit" aria-label="Show typing UI">Show UI <kbd class="tt-key">ESC</kbd></button>
     <div class="tt-toast" id="tt-toast" role="status" aria-live="polite"></div>`;
@@ -129,8 +124,24 @@ function createTile(card: StudyCard, index: number, fontClass: string): TileStat
   meaningEl.className = 'tt-meaning';
   meaningEl.textContent = card.meaning || '';
 
-  el.append(mark, wordEl, romajiEl, meaningEl);
-  return { index, card, el, wordEl, romajiEl, meaningEl, sentence };
+  const historyEl = document.createElement('div');
+  historyEl.className = 'tt-tile-history';
+  const missEl = document.createElement('span');
+  missEl.className = 'tt-tile-misses';
+  missEl.hidden = true;
+  const streakEl = document.createElement('span');
+  streakEl.className = 'tt-tile-streak';
+  streakEl.setAttribute('aria-label', 'Clean streak');
+  const streakDots = [0, 1, 2].map(() => {
+    const dot = document.createElement('span');
+    dot.className = 'tt-streak-dot';
+    streakEl.appendChild(dot);
+    return dot;
+  });
+  historyEl.append(missEl, streakEl);
+
+  el.append(mark, wordEl, romajiEl, meaningEl, historyEl);
+  return { index, card, el, wordEl, romajiEl, meaningEl, historyEl, missEl, streakEl, streakDots, sentence };
 }
 
 /** Build `count` tiles starting at `startOffset` relative to the queue cursor. */
@@ -239,6 +250,25 @@ export function syncMeaningsDom(
   for (const tile of tiles) {
     const show = meaningShown(tile.card.cardId, meaningClosed, meaningOpen, allMeanings);
     tile.el.classList.toggle('is-meaning', show);
+  }
+}
+
+/** Paint each tile's miss tally and three clean-streak dots from its saved stats. */
+export function syncTileHistory(
+  tiles: TileState[],
+  statFor: (cardId: number) => StatRecord | undefined,
+): void {
+  for (const tile of tiles) {
+    const stat = statFor(tile.card.cardId);
+    const misses = Math.max(0, stat?.misses ?? 0);
+    tile.missEl.hidden = misses === 0;
+    tile.missEl.textContent = misses > 0 ? `${misses} miss${misses === 1 ? '' : 'es'}` : '';
+    const streak = clamp(stat?.currentCleanStreak ?? 0, 0, 3);
+    tile.streakDots.forEach((dot, index) => dot.classList.toggle('is-filled', index < streak));
+    tile.streakEl.setAttribute(
+      'aria-label',
+      streak === 0 ? 'Clean streak 0 of 3' : `Clean streak ${streak} of 3`,
+    );
   }
 }
 

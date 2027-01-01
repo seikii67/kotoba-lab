@@ -9,7 +9,6 @@ import type {
   StudyCard,
 } from '../types';
 import { getDeckSource } from '../lib/anki';
-import { readStats, summarizeDesk } from '../lib/history';
 import {
   cardToSentenceStudyCard,
   cardToStudyCard,
@@ -23,7 +22,7 @@ import { enrichSentenceCard } from '../lib/sentence';
 import { pickEvenly } from '../lib/session';
 import { loadFullPrefs, loadSavedMappings, saveMapping, updatePrefs } from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
-import { esc, errorMessage, icon, spinner, type AppContext, type ViewHandle } from './helpers';
+import { esc, errorMessage, icon, spinner, type ViewHandle } from './helpers';
 import { sentenceSegmentsHTML } from './boardTiles';
 
 interface ModelMapping {
@@ -31,12 +30,6 @@ interface ModelMapping {
   fields: string[];
   mapping: FieldMapping;
   sample: AnkiCardInfo[];
-}
-
-interface DeskStats {
-  total: number;
-  weak: number;
-  steady: number;
 }
 
 interface AnkiSnapshot {
@@ -47,7 +40,6 @@ interface AnkiSnapshot {
   counts: Partial<Record<CardSource, number>> | null;
   models: ModelMapping[];
   sampleError: string | null;
-  desk: DeskStats | null;
 }
 
 /** Last seen state per backend so the ANKI tab paints instantly when reopened. */
@@ -125,7 +117,7 @@ function fieldOptionsHTML(fields: string[], selected: string): string {
     .join('');
 }
 
-export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
+export function mountAnki(root: HTMLElement): ViewHandle {
   const initial = loadFullPrefs();
   let destroyed = false;
   let connectionSeq = 0;
@@ -147,8 +139,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
   let models: ModelMapping[] = cached?.models ?? [];
   let sampleLoading = false;
   let sampleError: string | null = cached?.sampleError ?? null;
-
-  let desk: DeskStats | null = cached?.desk ? { ...cached.desk } : null;
 
   const sentenceCache = new Map<string, SentenceState>();
   const pendingDerivations = new Set<string>();
@@ -201,18 +191,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
     return state;
   }
 
-  async function loadDesk(): Promise<void> {
-    try {
-      const rows = readStats();
-      if (destroyed) return;
-      desk = summarizeDesk(rows);
-    } catch {
-      if (destroyed) return;
-      if (!desk) desk = { total: 0, weak: 0, steady: 0 };
-    }
-    render();
-  }
-
   function saveSnapshot(): void {
     snapshots[backend] = {
       connection,
@@ -222,7 +200,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
       counts: counts ? { ...counts } : null,
       models,
       sampleError,
-      desk: desk ? { ...desk } : null,
     };
   }
 
@@ -236,7 +213,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
     counts = snap.counts ? { ...snap.counts } : null;
     models = snap.models;
     sampleError = snap.sampleError;
-    desk = snap.desk ? { ...snap.desk } : null;
     return true;
   }
 
@@ -387,11 +363,9 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
       counts = null;
       models = [];
       sampleError = null;
-      desk = null;
     }
     render();
     void loadConnection();
-    void loadDesk();
   }
 
   function changeDeck(next: string): void {
@@ -661,10 +635,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
         : 'Kotoba Lab guesses the prompt, reading and meaning fields for each note type.') +
       ' Check the previews; edits are saved in this browser.';
 
-    const deskTotal = desk ? String(desk.total) : '—';
-    const deskWeak = desk ? String(desk.weak) : '—';
-    const deskSteady = desk ? String(desk.steady) : '—';
-
     root.innerHTML = `<div class="kl-view kl-anki-view">
       <div class="kl-shell kl-view-shell">
         <header class="kl-view-header kl-view-header-wide">
@@ -688,26 +658,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
           </section>
 
           <aside class="kl-anki-aside">
-            <section class="kl-panel kl-config-panel" aria-label="Your local progress">
-              <h2 class="kl-config-panel-title">Your desk</h2>
-              <div class="kl-desk-stats">
-                <div class="kl-desk-stat">
-                  <p class="kl-desk-value kl-tabular">${deskTotal}</p>
-                  <p class="kl-desk-label">Tracked</p>
-                </div>
-                <div class="kl-desk-stat">
-                  <p class="kl-desk-value kl-tabular">${deskWeak}</p>
-                  <p class="kl-desk-label">Need work</p>
-                </div>
-                <div class="kl-desk-stat">
-                  <p class="kl-desk-value kl-tabular">${deskSteady}</p>
-                  <p class="kl-desk-label">Steady</p>
-                </div>
-              </div>
-              <p class="kl-hint kl-desk-note">History stays in this browser, keyed by Anki card ID.</p>
-              <button type="button" class="kl-btn kl-btn-block kl-desk-btn" data-action="open-mistakes">Open mistake book</button>
-            </section>
-
             <section class="kl-panel kl-config-panel" aria-label="Typing settings">
               <h2 class="kl-config-panel-title">Next step</h2>
               <p class="kl-hint kl-desk-note">Card text sizes, Mistake Book threshold, font, theme and sounds live in the CONFIG tab. Pick your session pool, order and card count in the TYPE tab.</p>
@@ -753,9 +703,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
           case 'reset-mapping':
             resetMapping(element.dataset.model || '');
             break;
-          case 'open-mistakes':
-            ctx.go('mistakes');
-            break;
           default:
             break;
         }
@@ -777,7 +724,6 @@ export function mountAnki(root: HTMLElement, ctx: AppContext): ViewHandle {
   }
 
   render();
-  void loadDesk();
   void loadConnection();
 
   return {

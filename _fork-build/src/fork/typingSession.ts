@@ -221,6 +221,10 @@ export class TypingSession {
     return this.queue.current();
   }
 
+  statFor(cardId: number): StatRecord | undefined {
+    return this.stats.get(cardId);
+  }
+
   setActiveSlot(slot: number): void {
     this._activeSlot = slot;
   }

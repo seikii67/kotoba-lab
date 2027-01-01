@@ -35,7 +35,6 @@ export const THEME_IDS = [
 
 export const FONT_IDS = [
   'font-modern',
-  'font-noto',
   'font-serif',
   'font-hina',
   'font-brush',
@@ -103,8 +102,7 @@ export const FONT_GROUPS: OptionGroup[] = [
   {
     label: 'Standard Styles',
     options: [
-      { value: 'font-modern', label: 'Modern Gothic (Default)' },
-      { value: 'font-noto', label: 'Noto Sans (Ultra Clean)' },
+      { value: 'font-modern', label: 'Noto Sans JP (Default)' },
       { value: 'font-serif', label: 'Traditional Mincho (Kaisei)' },
       { value: 'font-hina', label: 'Delicate Mincho (Hina)' },
     ],
@@ -191,9 +189,9 @@ export function themeName(id: string): string {
 }
 
 export const SIZE_LIMITS = {
-  main: { min: 1.2, max: 4.0, step: 0.1, default: 2.2 },
-  sub: { min: 0.6, max: 2.0, step: 0.05, default: 1.0 },
-  meaning: { min: 0.5, max: 2.0, step: 0.05, default: 0.9 },
+  main: { min: 1.2, max: 4.0, step: 0.1, default: 2.6 },
+  sub: { min: 0.6, max: 2.0, step: 0.05, default: 1.3 },
+  meaning: { min: 0.5, max: 2.0, step: 0.05, default: 1.0 },
 } as const;
 
 export const ROW_LIMITS = { min: 1, max: 5, default: 3 } as const;

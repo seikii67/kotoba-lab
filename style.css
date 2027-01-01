@@ -10,11 +10,11 @@
     --accent-red: #e5534b;
     --border-color: #373e47;
 
-    --kanji-font-size: 2.2rem;
-    /* The reading under each word. Raised from 1.0rem, which was small against a 2.2rem
-       expression and set in muted grey. Only the default: CONFIG's ROMAJI FONT SIZE slider
-       stores its own value and keeps whatever you chose. */
-    --sub-font-size: 1.15rem;
+    --kanji-font-size: 2.6rem;
+    /* Japanese-friendly defaults: a larger word and reading than the old 2.2 / 1.0
+       pair. Only the default: CONFIG's size sliders store their own values. */
+    --sub-font-size: 1.3rem;
+    --meaning-font-size: 1rem;
 
     /* Everything below the navbar shares one measure, wider than the navbar itself, so
        the words, the results and the race board all line up with each other rather than
@@ -254,8 +254,7 @@ body {
 }
 
 /* Dynamic Font Families */
-.font-modern { font-family: 'Plus Jakarta Sans', sans-serif; }
-.font-noto { font-family: 'Noto Sans JP', sans-serif; }
+.font-modern { font-family: 'Noto Sans JP', sans-serif; }
 .font-serif { font-family: 'Kaisei Tokumin', serif; }
 .font-hina { font-family: 'Hina Mincho', serif; }
 .font-brush { font-family: 'Yuji Syuku', serif; }
@@ -5286,11 +5285,11 @@ textarea {
 .kl-eyebrow {
     margin-bottom: 0.35rem;
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--accent-main);
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--muted);
 }
 
 .kl-view-title,
@@ -7329,7 +7328,7 @@ body {
     font-weight: 500;
     line-height: 1.2;
     letter-spacing: 0;
-    text-transform: lowercase;
+    text-transform: none;
     white-space: nowrap;
     cursor: pointer;
     transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
@@ -8546,7 +8545,7 @@ body.palette-open {
 
 .kl-progress-stats {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.7rem;
     margin-bottom: 1.1rem;
 }
@@ -8561,10 +8560,10 @@ body.palette-open {
 
 .kl-progress-stat-label {
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 0.74rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
@@ -8882,6 +8881,12 @@ body.palette-open {
 @media (max-width: 900px) {
     .kl-progress-stats {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 700px) {
+    .kl-progress-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
@@ -9216,11 +9221,11 @@ body.palette-open {
 
 .tt-deck-kind {
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.64rem;
-    font-weight: 700;
-    letter-spacing: 0.11em;
-    text-transform: uppercase;
-    color: var(--accent-main);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--muted);
 }
 
 .tt-deck-kind:empty {
@@ -9265,12 +9270,12 @@ body.palette-open {
 
 .tt-chip-label {
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.6rem;
-    font-weight: 700;
+    font-size: 0.7rem;
+    font-weight: 600;
     line-height: 1.2;
-    letter-spacing: 0.11em;
-    text-transform: uppercase;
-    color: var(--faint);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--muted);
 }
 
 .tt-chip-row {
@@ -9524,8 +9529,8 @@ body.palette-open {
     justify-content: center;
     gap: 2px;
     min-width: 0;
-    min-height: 88px;
-    padding: 12px 8px 10px;
+    min-height: 108px;
+    padding: 12px 8px 12px;
     border: 1px solid transparent;
     border-radius: 12px;
     background: color-mix(in srgb, var(--surface) 40%, transparent);
@@ -9855,15 +9860,15 @@ body.palette-open {
     align-items: center;
     justify-content: center;
     flex-wrap: wrap;
-    gap: 4px 8px;
+    gap: 4px 10px;
     padding: 3px 4px 0;
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.64rem;
-    font-weight: 600;
+    font-size: 0.72rem;
+    font-weight: 500;
     line-height: 1.5;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--faint);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--muted);
     text-align: center;
 }
 
@@ -9906,11 +9911,11 @@ body.palette-open {
     background: color-mix(in srgb, var(--good) 16%, var(--bg));
     color: var(--text);
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.74rem;
-    font-weight: 700;
+    font-size: 0.8rem;
+    font-weight: 600;
     line-height: 1.35;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    letter-spacing: 0;
+    text-transform: none;
     text-align: center;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
     opacity: 0;
@@ -9924,28 +9929,18 @@ body.palette-open {
     transform: translate(-50%, 0);
 }
 
-/* ---------- focus mode: hide chrome while typing, keep its space ---------- */
-
-.top-navbar,
-.app-footer,
-.tt-head,
-.tt-chips,
-.tt-book-note,
-.tt-hint-row,
-.tt-footer {
-    transition: opacity 180ms ease, visibility 180ms ease;
-}
+/* ---------- focus mode: remove chrome from layout while typing ---------- */
 
 body.tt-focus-mode .top-navbar,
 body.tt-focus-mode .app-footer,
 body.tt-focus-mode .tt-head,
-body.tt-focus-mode .tt-chips,
 body.tt-focus-mode .tt-book-note,
-body.tt-focus-mode .tt-hint-row,
 body.tt-focus-mode .tt-footer {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
+    display: none !important;
+}
+
+body.tt-focus-mode .tt-page {
+    padding-top: 18px;
 }
 
 .tt-focus-exit {
@@ -9962,10 +9957,10 @@ body.tt-focus-mode .tt-footer {
     background: color-mix(in srgb, var(--surface) 88%, transparent);
     color: var(--muted);
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.66rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
     cursor: pointer;
     opacity: 0;
     visibility: hidden;
@@ -10203,22 +10198,22 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     }
 
     .tt-tile {
-        min-height: 82px;
-        padding: 13px 4px 10px;
+        min-height: 100px;
+        padding: 13px 4px 11px;
         border-radius: 10px;
     }
 
     .tt-meaning {
-        font-size: min(var(--meaning-font-size, 0.74rem), 0.86rem);
+        font-size: min(var(--meaning-font-size, 0.9rem), 0.95rem);
     }
 
     .tt-word {
-        font-size: min(var(--kanji-font-size), 1.7rem);
+        font-size: min(var(--kanji-font-size), 2.1rem);
         line-height: 1.22;
     }
 
     .tt-romaji {
-        font-size: min(var(--sub-font-size), 0.86rem);
+        font-size: min(var(--sub-font-size), 1.05rem);
         line-height: 1.3;
     }
 
@@ -10245,9 +10240,9 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     }
 
     .tt-footer {
-        gap: 3px 7px;
-        font-size: 0.58rem;
-        letter-spacing: 0.06em;
+        gap: 3px 8px;
+        font-size: 0.68rem;
+        letter-spacing: 0;
     }
 
     .tt-foot-end {
@@ -10297,7 +10292,286 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     .tt-book-note,
     .tt-hint-row,
     .tt-footer,
-    .tt-focus-exit {
+    .tt-focus-exit,
+    .tt-session-toggle svg {
         transition: none;
+    }
+}
+
+/* ==========================================================================
+   Board-first TYPE header, per-tile history, and mobile navigation
+   ========================================================================== */
+
+.tt-head {
+    position: relative;
+}
+
+.tt-session-toggle {
+    width: auto;
+    height: 32px;
+    padding: 0 10px;
+    gap: 5px;
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.tt-session-toggle svg {
+    transition: transform 140ms ease;
+}
+
+.tt-session-toggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+}
+
+.tt-session-pop {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(760px, calc(100vw - 24px));
+    max-height: min(70vh, 520px);
+    overflow-y: auto;
+    padding: 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 96%, var(--bg));
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.32);
+}
+
+.tt-session-pop[hidden] {
+    display: none;
+}
+
+.tt-session-summary {
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.tt-session-pop .tt-chips {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+.tt-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding-top: 9px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    font-size: 0.72rem;
+    line-height: 1.4;
+    color: var(--muted);
+}
+
+.tt-shortcut {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.tt-key {
+    text-transform: uppercase;
+}
+
+/* ---------- per-tile history ---------- */
+
+.tt-tile-history {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    width: 100%;
+    min-height: 5px;
+    margin-top: 3px;
+    line-height: 1;
+    pointer-events: none;
+}
+
+.tt-tile-misses {
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+    font-size: 0.58rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--bad);
+    white-space: nowrap;
+}
+
+.tt-tile-misses[hidden] {
+    display: none;
+}
+
+.tt-tile-streak {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: auto;
+}
+
+.tt-streak-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--text) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line-strong) 65%, transparent);
+}
+
+.tt-streak-dot.is-filled {
+    background: var(--good);
+    box-shadow: none;
+}
+
+/* ---------- end test button ---------- */
+
+.tt-end-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.tt-end-btn:focus-visible {
+    outline: 2px solid var(--accent-main);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) {
+    .tt-end-btn:hover {
+        border-color: var(--line-strong);
+        background: var(--surface-2);
+        color: var(--text);
+    }
+}
+
+/* ---------- two-row mobile header ---------- */
+
+@media (max-width: 700px) {
+    .top-navbar .nav-content {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "brand tools"
+            "views views";
+        align-items: center;
+        gap: 6px 8px;
+        padding: 8px 10px;
+    }
+
+    .top-navbar .nav-left-group {
+        grid-area: brand;
+        min-width: 0;
+    }
+
+    .top-navbar .logo-text {
+        display: inline;
+        font-size: 0.95rem;
+    }
+
+    .top-navbar .nav-tools {
+        grid-area: tools;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .top-navbar .nav-actions {
+        grid-area: views;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        width: 100%;
+        margin: 0;
+        gap: 2px;
+    }
+
+    .top-navbar .nav-actions .nav-btn {
+        width: auto;
+        height: 34px;
+        min-width: 0;
+        padding: 5px 2px;
+        gap: 4px;
+        font-size: clamp(0.7rem, 2.9vw, 0.8rem);
+    }
+
+    .top-navbar .nav-actions .nav-btn > span {
+        display: inline;
+    }
+
+    .top-navbar .nav-actions .nav-btn svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    .top-navbar .palette-trigger {
+        width: auto;
+        height: 34px;
+        padding: 0 9px;
+        justify-content: center;
+    }
+
+    .top-navbar .palette-trigger-text {
+        display: inline;
+    }
+
+    .top-navbar .palette-trigger-kbd {
+        display: none;
+    }
+
+    .top-navbar .nav-profile {
+        width: auto;
+        height: 34px;
+        max-width: 150px;
+        padding: 0 9px 0 4px;
+        justify-content: center;
+    }
+
+    .top-navbar .profile-chip-name {
+        display: inline;
+        max-width: 82px;
+    }
+
+    .tt-page {
+        padding: 8px 10px 20px;
+    }
+
+    .tt-head {
+        gap: 6px;
+    }
+
+    .tt-head-row {
+        gap: 6px;
+    }
+
+    .tt-session-pop {
+        position: static;
+        width: 100%;
+        max-height: none;
+        padding: 10px;
+        box-shadow: none;
+    }
+
+    .tt-session-toggle {
+        height: 32px;
+        padding: 0 9px;
+        font-size: 0.74rem;
     }
 }

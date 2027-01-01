@@ -107,6 +107,7 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   let poolMode: PoolMode = 'anki';
   let mistakeKind: MistakeKind = 'all';
   let mistakeCount = 0;
+  let sessionOpen = false;
 
   let board: BoardHandle | null = null;
   let controller: AbortController | null = null;
@@ -123,13 +124,12 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       <header class="tt-head">
         <div class="tt-head-row">
           <div class="tt-tabs" role="group" aria-label="Card pool">
-            <button type="button" class="tt-tab" data-action="mode" data-value="anki">Anki</button>
-            <button type="button" class="tt-tab" data-action="mode" data-value="mistakes">Mistake Book <span class="tt-tab-count" data-mistake-count>0</span></button>
+            <button type="button" class="tt-tab" data-action="mode" data-value="anki">Deck pool</button>
+            <button type="button" class="tt-tab" data-action="mode" data-value="mistakes">Mistake pool <span class="tt-tab-count" data-mistake-count>0</span></button>
           </div>
           <div class="tt-head-tools">
             <button type="button" class="tt-tool" data-action="reload" title="Reload cards" aria-label="Reload cards">${icon('refresh', 15)}</button>
-            <button type="button" class="tt-tool" data-action="open-anki" title="Deck and field mapping" aria-label="Deck and field mapping">${icon('layers', 15)}</button>
-            <button type="button" class="tt-tool" data-action="open-config" title="Typing settings (Ctrl K)" aria-label="Open typing settings">${icon('sliders', 15)}</button>
+            <button type="button" class="tt-tool tt-session-toggle" data-action="toggle-session" aria-expanded="false" aria-controls="tt-session-panel">Session ${icon('chevronDown', 14)}</button>
           </div>
         </div>
         <div class="tt-head-meta">
@@ -137,8 +137,18 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
           <span class="tt-deck-name"></span>
           <span class="tt-status" role="status" aria-live="polite"></span>
         </div>
+        <div class="tt-session-pop" id="tt-session-panel" data-session-panel hidden>
+          <p class="tt-session-summary" data-session-summary></p>
+          <div class="tt-chips" data-chips></div>
+          <div class="tt-shortcuts" aria-label="Shortcuts">
+            <span class="tt-shortcut"><kbd class="tt-key">TAB</kbd> Romaji readings</span>
+            <span class="tt-shortcut"><kbd class="tt-key">SHIFT</kbd> Toggle meanings</span>
+            <span class="tt-shortcut"><kbd class="tt-key">CLICK</kbd> Toggle meaning</span>
+            <span class="tt-shortcut"><kbd class="tt-key">CTRL + ENTER</kbd> End test</span>
+            <span class="tt-shortcut"><kbd class="tt-key">ESC</kbd> Show UI</span>
+          </div>
+        </div>
       </header>
-      <div class="tt-chips" data-chips></div>
       <p class="tt-book-note" data-book-note hidden></p>
       <div class="tt-stage" id="tt-stage"></div>
     </div>
@@ -152,6 +162,9 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
   const statusEl = root.querySelector<HTMLElement>('.tt-status') as HTMLElement;
   const tabAnki = root.querySelector<HTMLElement>('.tt-tab[data-value="anki"]') as HTMLElement;
   const tabMistakes = root.querySelector<HTMLElement>('.tt-tab[data-value="mistakes"]') as HTMLElement;
+  const sessionPanelEl = root.querySelector<HTMLElement>('[data-session-panel]') as HTMLElement;
+  const sessionSummaryEl = root.querySelector<HTMLElement>('[data-session-summary]') as HTMLElement;
+  const sessionToggleEl = root.querySelector<HTMLButtonElement>('.tt-session-toggle') as HTMLButtonElement;
 
   /* ------------------------------------------------------------- shell sync */
 
@@ -226,6 +239,24 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     return parts.join('');
   }
 
+  function labelFor<T extends string>(items: readonly { value: T; label: string }[], value: T): string {
+    return items.find((item) => item.value === value)?.label ?? value;
+  }
+
+  function sessionSummary(): string {
+    const difficulty = labelFor(DIFFICULTIES, prefs.difficulty);
+    if (poolMode === 'anki') {
+      const source = labelFor(SOURCES, prefs.source);
+      const count = prefs.count === 0 ? 'Max cards' : `${formatCount(prefs.count)} card${prefs.count === 1 ? '' : 's'}`;
+      const order = labelFor(ORDERS, prefs.order);
+      const cardType = labelFor(CARD_TYPES, prefs.cardType);
+      return `${source} · ${count} · ${order} · ${cardType} · ${difficulty}`;
+    }
+    const order = labelFor(MISTAKE_ORDERS, prefs.order);
+    const kind = labelFor(MISTAKE_KINDS, mistakeKind);
+    return `Mistake pool · ${kind} · ${order} · ${difficulty}`;
+  }
+
   function updateBookNote(): void {
     if (poolMode !== 'mistakes') {
       bookNoteEl.hidden = true;
@@ -250,6 +281,10 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     nameEl.textContent = poolMode === 'anki' ? effectiveDeck(prefs) || 'No deck selected' : 'Review pool';
     const showOffline = Boolean(offlineError) && stageState.kind !== 'loading';
     statusEl.textContent = showOffline ? 'Anki offline' : statusText;
+    sessionPanelEl.hidden = !sessionOpen;
+    sessionToggleEl.setAttribute('aria-expanded', String(sessionOpen));
+    sessionToggleEl.classList.toggle('is-active', sessionOpen);
+    sessionSummaryEl.textContent = sessionSummary();
     chipsEl.innerHTML = chipsHTML();
     updateBookNote();
   }
@@ -514,6 +549,11 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
         void loadBoard({ fresh: true, clearCache: true });
         break;
       }
+      case 'toggle-session': {
+        sessionOpen = !sessionOpen;
+        syncShell();
+        break;
+      }
       case 'retry': {
         counts = null;
         countsKey = '';
@@ -530,14 +570,6 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       case 'try-whole': {
         if (prefs.source === 'whole') return;
         updatePrefs({ source: 'whole' });
-        break;
-      }
-      case 'open-anki': {
-        ctx.go('anki');
-        break;
-      }
-      case 'open-config': {
-        ctx.go('config');
         break;
       }
       default:
@@ -624,8 +656,24 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
     if (loadSeq === beforeSeq) void loadBoard();
   }
 
+  function onDocumentClick(event: MouseEvent): void {
+    if (!sessionOpen) return;
+    const target = event.target as Node | null;
+    if (!target || sessionPanelEl.contains(target) || sessionToggleEl.contains(target)) return;
+    sessionOpen = false;
+    syncShell();
+  }
+
+  function onDocumentKeyDown(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !sessionOpen) return;
+    sessionOpen = false;
+    syncShell();
+  }
+
   const unsubscribePrefs = onPrefsChange(handlePrefsChange);
   root.addEventListener('click', onRootClick);
+  document.addEventListener('click', onDocumentClick);
+  document.addEventListener('keydown', onDocumentKeyDown);
 
   syncShell();
   renderStage();
@@ -641,6 +689,8 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
       controller = null;
       unsubscribePrefs();
       root.removeEventListener('click', onRootClick);
+      document.removeEventListener('click', onDocumentClick);
+      document.removeEventListener('keydown', onDocumentKeyDown);
       destroyBoard();
       root.innerHTML = '';
     },
