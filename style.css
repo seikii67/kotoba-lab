@@ -9721,7 +9721,7 @@ body.palette-open {
     font-size: 0.68rem;
     font-weight: 700;
     line-height: 1;
-    color: var(--good);
+    color: var(--muted);
     opacity: 0;
     transition: opacity 140ms ease;
 }
@@ -9754,17 +9754,6 @@ body.palette-open {
     display: inline-block;
     border-radius: 2px;
     transition: color 80ms ease;
-}
-
-.tt-romaji .ch.done {
-    color: var(--good);
-}
-
-.tt-romaji .ch.cur {
-    color: var(--accent-main);
-    font-weight: 700;
-    text-decoration: underline;
-    text-underline-offset: 3px;
 }
 
 .tt-hide-romaji .tt-romaji {
@@ -9809,7 +9798,6 @@ body.palette-open {
 
 .tt-tile.tt-active .tt-word {
     color: var(--text);
-    text-shadow: 0 0 18px color-mix(in srgb, var(--accent-main) 55%, transparent);
 }
 
 .tt-tile.tt-active.is-meaning {
@@ -9821,14 +9809,6 @@ body.palette-open {
     background: color-mix(in srgb, var(--bad) 16%, var(--surface));
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 38%, transparent);
     animation: tt-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
-}
-
-.tt-tile.tt-wrong .tt-word {
-    color: var(--bad);
-}
-
-.tt-tile.tt-wrong .tt-romaji .ch.cur {
-    color: var(--bad);
 }
 
 .tt-tile.is-correct {
@@ -10548,7 +10528,7 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     font-size: 0.58rem;
     font-weight: 600;
     letter-spacing: 0;
-    color: var(--bad);
+    color: color-mix(in srgb, var(--muted) 90%, var(--bg));
     white-space: nowrap;
 }
 
@@ -10833,15 +10813,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     line-height: 1;
 }
 
-.tt-tile.is-correct .tt-word,
-.tt-tile.is-correct .tt-romaji {
-    color: var(--good);
-}
-
-.tt-tile.is-cleared .tt-tile-mark {
-    color: var(--good);
-}
-
 .tt-input-wrap {
     padding: 0;
 }
@@ -10872,15 +10843,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
         opacity: 1;
     }
 
-    .tt-tile:hover .tt-word,
-    .tt-tile:hover .tt-romaji {
-        color: var(--text);
-    }
-
-    .tt-tile.is-correct:hover .tt-word,
-    .tt-tile.is-correct:hover .tt-romaji {
-        color: var(--good);
-    }
 }
 
 @media (max-width: 680px) {
@@ -10922,49 +10884,27 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     }
 }
 
-.tt-tile.is-mistake .tt-word,
-.tt-tile.is-mistake.tt-active .tt-word,
-.tt-tile.is-mistake.is-correct .tt-word {
-    color: var(--bad);
-}
-
-@media (hover: hover) {
-    .tt-tile.is-mistake:hover .tt-word,
-    .tt-tile.is-mistake.is-correct:hover .tt-word {
-        color: var(--bad);
-    }
-}
-
-/* The active word is lit: full text and romaji, plus an accent underline and glow. */
-.tt-tile.tt-active .tt-word {
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--accent-main) 80%, transparent);
-    text-decoration-thickness: 0.075em;
-    text-underline-offset: 0.16em;
-}
-
+/* Simple board hierarchy: the active word is plain bright text; every other
+   word, romaji, mark and miss tally stays uniformly dim gray. No state colors,
+   glow, or underline. State selectors are included so hover cannot brighten
+   non-active tiles. */
+.tt-tile.tt-active .tt-word,
 .tt-tile.tt-active .tt-romaji {
     color: var(--text);
+    text-decoration: none;
+    text-shadow: none;
 }
 
-/* Completed words recede behind the active word without dropping below WCAG AA:
-   large bold words keep 3:1 at 75%, romaji keeps 4.5:1 at 90%. */
-.tt-tile.is-correct:not(.is-mistake) .tt-word {
-    color: color-mix(in srgb, var(--good) 75%, var(--bg));
+.tt-tile.tt-active .tt-tile-mark {
+    opacity: 0;
 }
 
-.tt-tile.is-correct .tt-romaji,
-.tt-tile.is-correct .tt-tile-mark {
-    color: color-mix(in srgb, var(--good) 90%, var(--bg));
-}
-
-/* Upcoming words stay dimmer than the active word without dropping below WCAG AA
-   (large bold words 3:1 at 75%, romaji 4.5:1 at 90%). State selectors are excluded
-   so hover cannot brighten upcoming words. */
-.tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake) .tt-word {
+.tt-tile:not(.tt-active) .tt-word {
     color: color-mix(in srgb, var(--muted) 75%, var(--bg));
 }
 
-.tt-tile:not(.tt-active):not(.tt-wrong):not(.is-correct):not(.is-mistake) .tt-romaji {
+.tt-tile:not(.tt-active) .tt-romaji,
+.tt-tile:not(.tt-active) .tt-tile-mark,
+.tt-tile:not(.tt-active) .tt-tile-misses {
     color: color-mix(in srgb, var(--muted) 90%, var(--bg));
 }
