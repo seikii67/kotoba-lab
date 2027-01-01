@@ -1,4 +1,4 @@
-import type { FirstTry, SessionConfig, StudyCard } from '../types';
+import type { CardKind, FirstTry, MappingsMap, SessionConfig, StudyCard } from '../types';
 import type { CycleQueueState } from './typingQueue';
 
 export type SessionPoolMode = 'anki' | 'mistakes';
@@ -158,52 +158,41 @@ async function idbGet(store: string, key: string): Promise<unknown> {
   }
 }
 
-async function idbPutMany(store: string, entries: [string, unknown][]): Promise<void> {
-  if (entries.length === 0) return;
+async function idbWrite(store: string, action: (objectStore: IDBObjectStore) => void): Promise<void> {
   const db = await openDb();
   if (!db) return;
-  try {
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const finish = (): void => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      };
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    try {
       const tx = db.transaction(store, 'readwrite');
-      const objectStore = tx.objectStore(store);
-      for (const [key, value] of entries) objectStore.put(value, key);
+      action(tx.objectStore(store));
       tx.oncomplete = finish;
       tx.onerror = finish;
       tx.onabort = finish;
-    });
-  } catch {
-    // IndexedDB can be blocked or disabled; localStorage still holds the snapshot.
-  }
+    } catch {
+      // IndexedDB can be blocked or disabled; localStorage still holds the snapshot.
+      finish();
+    }
+  });
+}
+
+async function idbPutMany(store: string, entries: [string, unknown][]): Promise<void> {
+  if (entries.length === 0) return;
+  await idbWrite(store, (objectStore) => {
+    for (const [key, value] of entries) objectStore.put(value, key);
+  });
 }
 
 async function idbDeleteMany(store: string, keys: string[]): Promise<void> {
   if (keys.length === 0) return;
-  const db = await openDb();
-  if (!db) return;
-  try {
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const finish = (): void => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      };
-      const tx = db.transaction(store, 'readwrite');
-      const objectStore = tx.objectStore(store);
-      for (const key of keys) objectStore.delete(key);
-      tx.oncomplete = finish;
-      tx.onerror = finish;
-      tx.onabort = finish;
-    });
-  } catch {
-    // Memory/localStorage cleanup already happened.
-  }
+  await idbWrite(store, (objectStore) => {
+    for (const key of keys) objectStore.delete(key);
+  });
 }
 
 function enqueue(task: () => Promise<void>): Promise<void> {
@@ -302,14 +291,27 @@ function sanitizeConfig(raw: unknown): SessionConfig | null {
   if (!Number.isFinite(Number(c.mistakeThreshold))) return null;
   if (!c.mappings || typeof c.mappings !== 'object') return null;
   const config: SessionConfig = {
-    ...(c as unknown as SessionConfig),
+    backend: c.backend,
+    deckName: c.deckName,
+    source: c.source,
+    order: c.order,
     count: wholeNumber(c.count),
+    difficulty: c.difficulty,
+    cardType: c.cardType,
     mistakeThreshold: Math.max(1, wholeNumber(c.mistakeThreshold, 3)),
+    mappings: c.mappings as MappingsMap,
   };
+  if (c.mistakeBook === true) config.mistakeBook = true;
   if (Array.isArray(c.drillCardIds)) {
     config.drillCardIds = c.drillCardIds.map(Number).filter((id) => Number.isFinite(id));
-  } else {
-    delete config.drillCardIds;
+  }
+  if (c.drillCardKinds && typeof c.drillCardKinds === 'object') {
+    const kinds: Record<number, CardKind> = {};
+    for (const [key, value] of Object.entries(c.drillCardKinds as Record<string, unknown>)) {
+      const id = Number(key);
+      if (Number.isFinite(id) && (value === 'word' || value === 'sentence')) kinds[id] = value;
+    }
+    config.drillCardKinds = kinds;
   }
   return config;
 }

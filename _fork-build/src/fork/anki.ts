@@ -25,7 +25,7 @@ import { pickEvenly } from '../lib/session';
 import { loadFullPrefs, loadSavedMappings, saveMapping, updatePrefs } from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
 import { esc, errorMessage, icon, spinner, type AppContext, type ViewHandle } from './helpers';
-import { sentenceSegmentsHTML } from './typing';
+import { sentenceSegmentsHTML } from './boardTiles';
 
 interface ModelMapping {
   modelName: string;
