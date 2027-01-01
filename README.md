@@ -2,7 +2,7 @@
 
 A static fork of [TangoType](https://github.com/SakusenCoffee/tangotype) that turns your Anki decks into a live typing board. Open it and start typing right away: rows of words shift up as you clear them, a wrong key shakes the word and keeps it active, and once every loaded word has been cleared the next cycle starts on its own. Press **Shift** to toggle meanings on and off, and the UI hides itself while you type (move the mouse to bring it back). Your typing progress stays put across tab switches and page refreshes until you press **Ctrl+Enter**. Words that collect enough wrong keys move into a threshold-based **Mistake Book**. Mekuri only reads from Anki — it never changes your cards or schedule. Loaded cards are cached in the browser, so reloads start instantly until you press Reload. Local profiles keep separate history and heatmaps in this browser.
 
-**Repo:** <https://github.com/seikii67/mekuri> · **Live site:** <https://kotoba.uogh.workers.dev/> (Cloudflare Workers static assets, deployed from the repo root).
+**Repo:** <https://github.com/seikii67/mekuri> · **Live site:** <https://mekuri.uogh.workers.dev/> (Cloudflare Workers static assets, deployed from the repo root).
 
 Run locally at `http://localhost:4173` for the AnkiConnect proxy (the live static site offers the Demo deck; local profiles and progress stay in each browser).
 
@@ -38,7 +38,7 @@ The bundle is a readable IIFE with `wanakana` included. `style.css` is a single 
 
 ## Deploy
 
-The live site is a Workers static-assets Worker (`kotoba`) serving the repo root:
+The live site is a Workers static-assets Worker (`mekuri`) serving the repo root:
 
 ```powershell
 npm run build
@@ -46,7 +46,7 @@ node --check app.js
 npm run deploy    # npx --yes wrangler deploy
 ```
 
-- `wrangler.toml` – assets-only Worker config (`name = "kotoba"`, `[assets] directory = "."`).
+- `wrangler.toml` – assets-only Worker config (`name = "mekuri"`, `[assets] directory = "."`).
 - `.assetsignore` – keeps dev files (`.git`, `node_modules`, `_fork-build`, `scripts`, package files, docs, wrangler config) out of the upload.
 - `_redirects` – maps `/kuromoji-dict/raw/<name>` to `/kuromoji-dict/<name>.bin` with a 200 rewrite.
 - `_redirects`, `README.md`, `PROJECT_STATE.md`, `package*.json` and `node_modules` are not served publicly. The deployed static site has no `/anki` proxy, so use the Demo deck online or `npm start` locally for AnkiConnect.
