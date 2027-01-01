@@ -115,7 +115,7 @@ wrangler.toml         Cloudflare Worker config (static assets from repo root)
 .assetsignore         files excluded from the Worker upload
 _redirects            Worker rewrite for /kuromoji-dict/raw/* → *.bin
 kanji-yomi.json       kanji → reading table
-favicon.svg           app icon: rows shifting up (blue rounded square, white dot over two tiles)
+favicon.svg           app icon: two turning cards (ink rounded square, coral card over cream card)
 favicon.ico           16 + 32 fallback icon
 apple-touch-icon.png  180×180 iOS home-screen icon (solid background)
 icon-192.png, icon-512.png  Android / PWA icons
