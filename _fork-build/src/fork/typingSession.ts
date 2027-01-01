@@ -336,6 +336,15 @@ export class TypingSession {
     this.wordSession?.handleKey(key);
   }
 
+  /** A reveal shortcut was used while the word was active and fail-on-reveal is on. Returns true if a miss was recorded. */
+  failReveal(): boolean {
+    if (this._lockState !== 'none' || this._finished || this._disposed) return false;
+    const card = this.queue.current();
+    if (!card) return false;
+    this.handleWrong(card, 1);
+    return this._lockState === 'wrong';
+  }
+
   private handleWrong(card: StudyCard, wrongCount: number): void {
     void wrongCount;
     if (this._lockState !== 'none' || this._finished || this._disposed) return;

@@ -127,6 +127,12 @@ export function mountConfig(root: HTMLElement): ViewHandle {
     const soundButtons = `<button type="button" class="kl-seg-btn${appearance.soundOn ? ' is-active' : ''}" data-action="sound-on" aria-pressed="${appearance.soundOn}">${icon('volume', 14)} On</button>
       <button type="button" class="kl-seg-btn${!appearance.soundOn ? ' is-active' : ''}" data-action="sound-off" aria-pressed="${!appearance.soundOn}">${icon('volumeOff', 14)} Off</button>`;
 
+    const revealButtons = `<button type="button" class="kl-seg-btn${appearance.failOnReveal ? ' is-active' : ''}" data-action="reveal-on" aria-pressed="${appearance.failOnReveal}">On</button>
+      <button type="button" class="kl-seg-btn${!appearance.failOnReveal ? ' is-active' : ''}" data-action="reveal-off" aria-pressed="${!appearance.failOnReveal}">Off</button>`;
+
+    const autoplayButtons = `<button type="button" class="kl-seg-btn${appearance.autoplayAudio ? ' is-active' : ''}" data-action="autoplay-on" aria-pressed="${appearance.autoplayAudio}">On</button>
+      <button type="button" class="kl-seg-btn${!appearance.autoplayAudio ? ' is-active' : ''}" data-action="autoplay-off" aria-pressed="${!appearance.autoplayAudio}">Off</button>`;
+
     root.innerHTML = `<div class="kl-view kl-config-view">
       <div class="kl-shell kl-view-shell">
         <header class="kl-view-header kl-config-header">
@@ -226,6 +232,22 @@ export function mountConfig(root: HTMLElement): ViewHandle {
                     <p class="kl-hint">A short local tone for each key you press while typing. Nothing is downloaded.</p>
                   </div>
                 </div>
+
+                <div class="kl-row">
+                  <span id="fail-on-reveal-label" class="kl-row-label">Fail on reveal</span>
+                  <div class="kl-row-body">
+                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="fail-on-reveal-label">${revealButtons}</div>
+                    <p class="kl-hint">Using Tab to show romaji or Shift to show meanings counts as 1 miss and keeps the active word on screen. Turned off, both reveals are free.</p>
+                  </div>
+                </div>
+
+                <div class="kl-row">
+                  <span id="autoplay-audio-label" class="kl-row-label">Autoplay word audio</span>
+                  <div class="kl-row-body">
+                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="autoplay-audio-label">${autoplayButtons}</div>
+                    <p class="kl-hint">Plays the word's card audio when you finish it correctly, falling back to browser Japanese speech. Alt+P always plays the active word.</p>
+                  </div>
+                </div>
               </div>
             </section>
           </div>
@@ -320,6 +342,18 @@ export function mountConfig(root: HTMLElement): ViewHandle {
         break;
       case 'sound-off':
         setAppearance({ soundOn: false });
+        break;
+      case 'reveal-on':
+        setAppearance({ failOnReveal: true });
+        break;
+      case 'reveal-off':
+        setAppearance({ failOnReveal: false });
+        break;
+      case 'autoplay-on':
+        setAppearance({ autoplayAudio: true });
+        break;
+      case 'autoplay-off':
+        setAppearance({ autoplayAudio: false });
         break;
       default:
         break;

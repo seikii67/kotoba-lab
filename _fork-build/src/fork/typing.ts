@@ -5,6 +5,7 @@ import {
   type SessionSnapshotMeta,
 } from '../lib/snapshot';
 import type { SessionPoolMode } from '../lib/poolIdentity';
+import { playWordAudio, stopWordAudio } from '../lib/audio';
 import {
   ROW_LIMITS,
   getAppearance,
@@ -257,8 +258,19 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     }, ROW_LOCK_MS);
   }
 
+  function playCardAudio(card: StudyCard): void {
+    void playWordAudio(props.config.backend, card.audio, card.accepted[0] ?? card.prompt);
+  }
+
+  function triggerRevealFailure(): void {
+    if (!session.failReveal()) return;
+    resetMobileInput();
+    scheduleWrongTimer();
+  }
+
   function handleCorrectResult(result: CorrectResult): void {
     const tile = tiles[session.activeSlot] ?? null;
+    if (appearance.autoplayAudio) playCardAudio(result.card);
     if (tile) {
       tile.el.classList.remove('tt-active', 'tt-wrong', 'tt-shake');
       tile.el.classList.add('is-correct');
@@ -389,6 +401,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       rowTimer = null;
     }
     exitFocusMode();
+    stopWordAudio();
     const summary = session.finish();
     if (summary) props.onFinish(summary);
   }
@@ -417,11 +430,21 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     if (overlaysOpen()) return;
 
     if (event.key === 'Shift') {
-      if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) session.toggleAllMeanings();
+      if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const revealing = !session.allMeanings;
+        session.toggleAllMeanings();
+        if (revealing && appearance.failOnReveal) triggerRevealFailure();
+      }
       return;
     }
 
     const mod = event.ctrlKey || event.metaKey;
+    if (event.altKey && !mod && event.code === 'KeyP') {
+      event.preventDefault();
+      const card = session.currentCard();
+      if (card) playCardAudio(card);
+      return;
+    }
     if (mod && event.key === 'Enter') {
       event.preventDefault();
       finish();
@@ -430,7 +453,9 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
     if (event.key === 'Tab') {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       event.preventDefault();
+      const revealing = !session.romajiOn;
       toggleRomaji();
+      if (revealing && appearance.failOnReveal) triggerRevealFailure();
       return;
     }
     if (event.key === 'Escape') {
@@ -552,6 +577,7 @@ export function mountBoard(stage: HTMLElement, props: BoardProps): BoardHandle {
       const keepSnapshot = options?.keepSnapshot !== false;
       if (!session.finished && keepSnapshot) saveSnapshotImmediate();
       destroyed = true;
+      stopWordAudio();
       session.dispose();
       if (wrongTimer !== null) {
         clearTimeout(wrongTimer);

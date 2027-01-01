@@ -12,6 +12,10 @@ export interface AppearanceSettings {
   inputBoxHidden: boolean;
   sound: string;
   soundOn: boolean;
+  /** Revealing reading (Tab) or meanings (Shift) counts as a miss and keeps the card active. */
+  failOnReveal: boolean;
+  /** Play the active word's audio automatically after a correct answer. */
+  autoplayAudio: boolean;
 }
 
 export const THEME_IDS = [
@@ -209,6 +213,8 @@ export const APPEARANCE_DEFAULTS: AppearanceSettings = {
   inputBoxHidden: false,
   sound: 'click',
   soundOn: false,
+  failOnReveal: false,
+  autoplayAudio: false,
 };
 
 const KEYS = {
@@ -223,6 +229,8 @@ const KEYS = {
   font: 'anki_type_font',
   sound: 'anki_type_sound',
   soundOn: 'anki_type_sound_on',
+  failOnReveal: 'anki_type_fail_on_reveal',
+  autoplayAudio: 'anki_type_autoplay_audio',
 } as const;
 
 function readRaw(key: string): string | null {
@@ -287,6 +295,8 @@ export function loadAppearance(): AppearanceSettings {
     inputBoxHidden: readRaw(KEYS.inputBoxHidden) === 'true',
     sound: sound && (SOUND_IDS as readonly string[]).includes(sound) ? sound : APPEARANCE_DEFAULTS.sound,
     soundOn: readRaw(KEYS.soundOn) === 'true',
+    failOnReveal: readRaw(KEYS.failOnReveal) === 'true',
+    autoplayAudio: readRaw(KEYS.autoplayAudio) === 'true',
   };
 }
 
@@ -368,6 +378,8 @@ function validateAppearance(next: AppearanceSettings): AppearanceSettings {
     inputBoxHidden: Boolean(next.inputBoxHidden),
     sound: (SOUND_IDS as readonly string[]).includes(next.sound) ? next.sound : APPEARANCE_DEFAULTS.sound,
     soundOn: Boolean(next.soundOn),
+    failOnReveal: Boolean(next.failOnReveal),
+    autoplayAudio: Boolean(next.autoplayAudio),
   };
 }
 
@@ -383,6 +395,8 @@ function persistAppearance(settings: AppearanceSettings): void {
   writeRaw(KEYS.inputBoxHidden, String(settings.inputBoxHidden));
   writeRaw(KEYS.sound, settings.sound);
   writeRaw(KEYS.soundOn, String(settings.soundOn));
+  writeRaw(KEYS.failOnReveal, String(settings.failOnReveal));
+  writeRaw(KEYS.autoplayAudio, String(settings.autoplayAudio));
 }
 
 export function updateAppearance(patch: Partial<AppearanceSettings>): AppearanceSettings {
