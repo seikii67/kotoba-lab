@@ -5174,9 +5174,9 @@ html {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *:not(.tt-tile),
+  *:not(.tt-tile)::before,
+  *:not(.tt-tile)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -10484,9 +10484,10 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    /* Keep state feedback, but switch it to instant color and mark changes. */
+    /* Keep state feedback, but switch it to instant color and mark changes.
+       The wrong-word shake on .tt-tile.tt-wrong is intentionally left on so
+       wrong key feedback stays visible even when the OS asks for less motion. */
     .tt-caret,
-    .tt-tile.tt-wrong,
     .tt-tile.is-correct .tt-tile-mark,
     .tt-tile-misses.is-tick,
     .animate-in {
