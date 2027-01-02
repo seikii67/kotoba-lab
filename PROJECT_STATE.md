@@ -1,7 +1,7 @@
 # `mekuri` (formerly `kotoba-lab`): Project State
 
 ## Status
-- Active; latest local work: compact Config UI + live Preview + green completed words (2027-01-02, local commit pending, no deploy).
+- Active; latest local work: compact Config UI + live Preview + green completed words (2027-01-02, local commit `83f16fb`, no deploy).
 - Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); no push/deploy this batch.
 
 ## Stack & Commands
@@ -29,7 +29,7 @@
 ## Last Work (2027-01-02)
 - Config Preview redesign + flowing active romaji: commits `a605513` + docs `85254d9`; rebuilt `app.js`, `node --check` OK.
 - Compact Config UI: slim header, 1180px shell, three-column desktop settings cards, tighter rows/controls, desktop row hints visually hidden (shown narrow), Preview full width below with tighter tiles/input and inline header note; `style.css` only, `app.js` rebuilt/checked unchanged. Committed `99cc79b`.
-- Green completed words: `.tt-tile.is-correct` / `.is-cleared` word, romaji and checkmark use `var(--good)`; `style.css` only, docs updated. Commit pending.
+- Green completed words: `.tt-tile.is-correct` / `.is-cleared` word, romaji and checkmark use `var(--good)`; `style.css` only, docs updated. Committed `83f16fb`.
 
 ## Next Steps
 - Await Seki's browser check of compact Config and Preview.
