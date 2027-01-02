@@ -15,6 +15,7 @@ export interface TileState {
   meaningEl: HTMLElement;
   historyEl: HTMLElement;
   missEl: HTMLElement;
+  lastMisses?: number;
 }
 
 export function computeColumns(settings: AppearanceSettings): number {
@@ -154,6 +155,7 @@ export function buildWindowTiles(
 /** Lay the persistent tiles out into rows of `cols` columns. */
 export function layoutRows(gridEl: HTMLElement, tiles: TileState[], cols: number): void {
   gridEl.style.setProperty('--tt-cols', String(cols));
+  gridEl.dataset.cols = String(clamp(cols, 1, 10));
   gridEl.innerHTML = '';
   const fragment = document.createDocumentFragment();
   for (let start = 0; start < tiles.length; start += cols) {
@@ -220,8 +222,17 @@ export function syncTileHistory(
   for (const tile of tiles) {
     const stat = statFor(tile.card.cardId);
     const misses = Math.max(0, stat?.misses ?? 0);
+    const previous = tile.lastMisses;
     tile.missEl.hidden = misses === 0;
     tile.missEl.textContent = misses > 0 ? `${misses} miss${misses === 1 ? '' : 'es'}` : '';
+    if (misses === 0) {
+      tile.missEl.classList.remove('is-tick');
+    } else if (previous !== undefined && misses > previous) {
+      tile.missEl.classList.remove('is-tick');
+      void tile.missEl.offsetWidth;
+      tile.missEl.classList.add('is-tick');
+    }
+    tile.lastMisses = misses;
     tile.el.classList.toggle('is-mistake', isMistakeFor(tile.card.cardId));
   }
 }

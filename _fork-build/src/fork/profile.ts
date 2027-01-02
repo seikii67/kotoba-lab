@@ -155,7 +155,7 @@ function profileRowHTML(profile: Profile, active: boolean, guest: boolean): stri
   const meta = profileMeta(profile, guest);
   const picture = profile.googleSub ? profile.picture : undefined;
   const avatar = picture
-    ? `<span class="kl-profile-avatar kl-profile-avatar-photo" aria-hidden="true"><img src="${esc(picture)}" alt="" referrerpolicy="no-referrer" loading="lazy" /></span>`
+    ? `<span class="kl-profile-avatar kl-profile-avatar-photo" aria-hidden="true"><span class="kl-profile-avatar-initial">${esc(initialOf(profile.name))}</span><img src="${esc(picture)}" alt="" referrerpolicy="no-referrer" loading="lazy" /></span>`
     : `<span class="kl-profile-avatar" aria-hidden="true">${esc(initialOf(profile.name))}</span>`;
   return `<button type="button" class="kl-profile-row${active ? ' is-active' : ''}" data-profile-switch="${esc(profile.id)}" aria-pressed="${active}">
     ${avatar}
@@ -410,6 +410,16 @@ export function initProfileUI(): void {
   });
 
   backdrop.querySelector<HTMLElement>('[data-profile-close]')?.addEventListener('click', () => closeModal(true));
+
+  list.addEventListener(
+    'error',
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLImageElement) || !list.contains(target)) return;
+      target.closest<HTMLElement>('.kl-profile-avatar-photo')?.classList.add('is-fallback');
+    },
+    true,
+  );
 
   list.addEventListener('click', (event) => {
     const target = event.target as Element | null;

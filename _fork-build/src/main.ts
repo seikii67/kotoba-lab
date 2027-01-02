@@ -172,7 +172,6 @@ function init(): void {
   view = 'type';
   updateChrome();
   renderCurrentView();
-  animateViewEntry();
 }
 
 if (document.readyState === 'loading') {

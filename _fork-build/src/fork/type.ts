@@ -660,8 +660,10 @@ export function mountType(root: HTMLElement, ctx: AppContext): ViewHandle {
 
   function onDocumentClick(event: MouseEvent): void {
     if (!sessionOpen) return;
-    const target = event.target as Node | null;
-    if (!target || sessionPanelEl.contains(target) || sessionToggleEl.contains(target)) return;
+    // Options re-render the panel in place, so event.target can already be detached.
+    // Check the original dispatch path to keep the panel open for clicks inside it.
+    const path = event.composedPath();
+    if (path.includes(sessionPanelEl) || path.includes(sessionToggleEl)) return;
     sessionOpen = false;
     syncShell();
   }

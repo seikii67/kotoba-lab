@@ -5161,7 +5161,7 @@ html {
 @keyframes kl-view-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -5170,16 +5170,17 @@ html {
 }
 
 .animate-in {
-  animation: kl-view-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: kl-view-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *:not(.tt-tile),
-  *:not(.tt-tile)::before,
-  *:not(.tt-tile)::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -5552,6 +5553,7 @@ label {
     font-size: 0.92rem;
     line-height: 1.6;
     color: var(--muted);
+    overflow-wrap: anywhere;
 }
 
 .kl-panel-pad {
@@ -5560,7 +5562,7 @@ label {
 
 .kl-page {
     width: 100%;
-    padding: 20px 0 10px;
+    padding-block: 20px 10px;
 }
 
 .kl-narrow {
@@ -6526,8 +6528,13 @@ label {
     grid-template-columns: repeat(4, auto);
     gap: 0.2rem 0.85rem;
     flex-shrink: 0;
+    min-width: 0;
     margin: 0;
     text-align: right;
+}
+
+.kl-mistake-stat {
+    min-width: 0;
 }
 
 .kl-mistake-stat dt {
@@ -6535,6 +6542,7 @@ label {
     font-weight: 600;
     letter-spacing: 0.01em;
     color: var(--faint);
+    overflow-wrap: anywhere;
 }
 
 .kl-mistake-stat dd {
@@ -6542,6 +6550,7 @@ label {
     font-size: 0.86rem;
     font-weight: 650;
     color: var(--text-primary);
+    overflow-wrap: anywhere;
 }
 
 .kl-mistake-actions {
@@ -6779,6 +6788,7 @@ label {
     line-height: 1.1;
     color: var(--text-primary);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
 
 .kl-stat-label {
@@ -6786,12 +6796,14 @@ label {
     font-size: 0.8rem;
     font-weight: 600;
     color: var(--text-primary);
+    overflow-wrap: anywhere;
 }
 
 .kl-stat-sub {
     margin-top: 0.15rem;
     font-size: 0.75rem;
     color: var(--muted);
+    overflow-wrap: anywhere;
 }
 
 .kl-section-head {
@@ -6842,6 +6854,7 @@ label {
 }
 
 .kl-summary-main {
+    flex: 1 1 auto;
     min-width: 0;
 }
 
@@ -6866,6 +6879,7 @@ label {
 .kl-summary-reading {
     font-size: 0.85rem;
     color: var(--muted);
+    overflow-wrap: anywhere;
 }
 
 .kl-summary-meaning {
@@ -6882,8 +6896,10 @@ label {
     align-items: flex-end;
     gap: 0.15rem;
     flex-shrink: 0;
+    min-width: 0;
     text-align: right;
     font-size: 0.78rem;
+    overflow-wrap: anywhere;
 }
 
 .kl-summary-time {
@@ -7326,7 +7342,8 @@ label {
     }
 
     .kl-mistake-stats {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.45rem 1rem;
         width: 100%;
         padding-left: 1.8rem;
         text-align: left;
@@ -8274,6 +8291,7 @@ body.typing-focus .top-navbar {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 0;
 }
 
 .kl-profile-row {
@@ -8281,6 +8299,7 @@ body.typing-focus .top-navbar {
     align-items: center;
     gap: 10px;
     width: 100%;
+    min-width: 0;
     padding: 8px 10px;
     border: 1px solid var(--line);
     border-radius: 11px;
@@ -8338,9 +8357,11 @@ body.typing-focus .top-navbar {
 }
 
 .kl-profile-row-meta {
+    min-width: 0;
     font-size: 0.72rem;
     line-height: 1.35;
     color: var(--muted);
+    overflow-wrap: anywhere;
 }
 
 .kl-profile-row-badge {
@@ -8481,18 +8502,35 @@ body.typing-focus .top-navbar {
 }
 
 .kl-profile-avatar-photo {
+    position: relative;
     padding: 0;
     overflow: hidden;
-    background: var(--surface-2);
+    background: var(--accent-soft);
+    color: var(--accent-text, var(--accent-main));
+}
+
+.kl-profile-avatar-initial {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
 }
 
 .kl-profile-avatar-photo img {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
     outline: 1px solid var(--image-outline);
     outline-offset: -1px;
+}
+
+.kl-profile-avatar-photo.is-fallback img {
+    display: none;
 }
 
 /* ---------- Ctrl+K command palette ---------- */
@@ -9856,7 +9894,7 @@ body.palette-open {
     border-color: var(--bad);
     background: color-mix(in srgb, var(--bad) 16%, var(--surface));
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 38%, transparent);
-    animation: tt-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    animation: tt-shake 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .tt-tile.is-correct {
@@ -9868,6 +9906,7 @@ body.palette-open {
 
 .tt-tile.is-correct .tt-tile-mark {
     opacity: 1;
+    animation: tt-mark-pop 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes tt-shake {
@@ -9875,23 +9914,31 @@ body.palette-open {
     100% {
         transform: translateX(0) rotate(0deg);
     }
-    12% {
-        transform: translateX(-8px) rotate(-0.6deg);
+    16% {
+        transform: translateX(-6px) rotate(-0.45deg);
     }
-    26% {
-        transform: translateX(7px) rotate(0.5deg);
+    34% {
+        transform: translateX(5px) rotate(0.35deg);
     }
-    40% {
-        transform: translateX(-6px) rotate(-0.4deg);
-    }
-    55% {
-        transform: translateX(5px) rotate(0.25deg);
+    52% {
+        transform: translateX(-4px) rotate(-0.25deg);
     }
     70% {
-        transform: translateX(-3px);
+        transform: translateX(3px);
     }
-    84% {
-        transform: translateX(2px);
+    86% {
+        transform: translateX(-1px);
+    }
+}
+
+@keyframes tt-mark-pop {
+    from {
+        opacity: 0;
+        transform: scale(0.72);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
     }
 }
 
@@ -10424,10 +10471,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
         min-width: 0;
     }
 
-    .kl-mistake-stats {
-        padding-left: 0;
-    }
-
 }
 
 @media (max-width: 560px) {
@@ -10441,16 +10484,21 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    /* Keep the typing feedback (wrong-word shake, correct-word fade) active even when
-       the OS asks for reduced motion; only decorative motion is trimmed below. */
-    .tt-caret {
+    /* Keep state feedback, but switch it to instant color and mark changes. */
+    .tt-caret,
+    .tt-tile.tt-wrong,
+    .tt-tile.is-correct .tt-tile-mark,
+    .tt-tile-misses.is-tick,
+    .animate-in {
         animation: none;
     }
 
-    .tt-toast {
-        transition: none;
-    }
-
+    .tt-tile,
+    .tt-word,
+    .tt-romaji,
+    .tt-tile-misses,
+    .tt-toast,
+    .tt-session-pop,
     .top-navbar,
     .app-footer,
     .tt-head,
@@ -10511,13 +10559,14 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     box-shadow: 0 18px 42px rgba(0, 0, 0, 0.32);
     opacity: 1;
     transform: translateY(0);
-    transition: opacity 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform-origin: top right;
+    transition: opacity 140ms ease, transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @starting-style {
     .tt-session-pop:not([hidden]) {
         opacity: 0;
-        transform: translateY(-4px);
+        transform: translateY(-3px);
     }
 }
 
@@ -10580,12 +10629,31 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 .tt-tile-misses {
+    display: inline-block;
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
     font-size: 0.58rem;
     font-weight: 600;
     letter-spacing: 0;
-    color: color-mix(in srgb, var(--muted) 90%, var(--bg));
+    font-variant-numeric: tabular-nums;
+    transform-origin: left center;
+    color: var(--bad);
     white-space: nowrap;
+}
+
+.tt-tile-misses.is-tick {
+    animation: tt-miss-tick 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tt-miss-tick {
+    0% {
+        transform: translateY(0) scale(1);
+    }
+    38% {
+        transform: translateY(-1px) scale(1.16);
+    }
+    100% {
+        transform: translateY(0) scale(1);
+    }
 }
 
 .tt-tile-misses[hidden] {
@@ -10811,6 +10879,36 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 /* Words sit as plain text in linear rows instead of cards. */
 .tt-grid {
     gap: 4px;
+    container-type: inline-size;
+    --tt-word-factor: 0.28;
+    --tt-romaji-factor: 0.15;
+    --tt-meaning-factor: 0.15;
+}
+
+/* Dense column settings shrink long words relative to the tile instead of
+   stacking them one character per line. */
+.tt-grid[data-cols="7"] {
+    --tt-word-factor: 0.24;
+    --tt-romaji-factor: 0.125;
+    --tt-meaning-factor: 0.125;
+}
+
+.tt-grid[data-cols="8"] {
+    --tt-word-factor: 0.20;
+    --tt-romaji-factor: 0.105;
+    --tt-meaning-factor: 0.105;
+}
+
+.tt-grid[data-cols="9"] {
+    --tt-word-factor: 0.165;
+    --tt-romaji-factor: 0.085;
+    --tt-meaning-factor: 0.085;
+}
+
+.tt-grid[data-cols="10"] {
+    --tt-word-factor: 0.14;
+    --tt-romaji-factor: 0.075;
+    --tt-meaning-factor: 0.075;
 }
 
 .tt-row {
@@ -10839,16 +10937,20 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 .tt-word {
+    font-size: min(var(--kanji-font-size), max(0.72rem, calc(100cqw / var(--tt-cols, 6) * var(--tt-word-factor))));
     line-height: 1.1;
     transition: color 160ms ease;
 }
 
 .tt-romaji {
+    font-size: min(var(--sub-font-size), max(0.58rem, calc(100cqw / var(--tt-cols, 6) * var(--tt-romaji-factor))));
     line-height: 1.15;
+    transition: color 140ms ease;
 }
 
 .tt-meaning {
     margin-top: 1px;
+    font-size: min(var(--meaning-font-size, 0.74rem), max(0.56rem, calc(100cqw / var(--tt-cols, 6) * var(--tt-meaning-factor))));
     line-height: 1.25;
 }
 
@@ -10940,10 +11042,8 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     }
 }
 
-/* Simple board hierarchy: the active word is plain bright text; every other
-   word, romaji, mark and miss tally stays uniformly dim gray. No state colors,
-   glow, or underline. State selectors are included so hover cannot brighten
-   non-active tiles. */
+/* Simple board hierarchy: the active word is plain bright text; other words,
+   romaji and marks stay uniformly dim gray. Miss tallies are the one red accent. */
 .tt-tile.tt-active .tt-word,
 .tt-tile.tt-active .tt-romaji {
     color: var(--text);
@@ -10960,7 +11060,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 .tt-tile:not(.tt-active) .tt-romaji,
-.tt-tile:not(.tt-active) .tt-tile-mark,
-.tt-tile:not(.tt-active) .tt-tile-misses {
+.tt-tile:not(.tt-active) .tt-tile-mark {
     color: color-mix(in srgb, var(--muted) 90%, var(--bg));
 }
