@@ -47,7 +47,7 @@ npm run deploy    # npx --yes wrangler deploy
 ```
 
 - `wrangler.toml` – assets-only Worker config (`name = "mekuri"`, `[assets] directory = "."`).
-- `.assetsignore` – keeps dev files (`.git`, `node_modules`, `_fork-build`, `scripts`, package files, docs, wrangler config) out of the upload.
+- `.assetsignore` – keeps dev and private files (`.git`, `.impeccable`, `.env*`, `.dev.vars*`, `AGENTS.md`, `node_modules`, `_fork-build`, `scripts`, package files, docs, wrangler config) out of the upload.
 - `_redirects` – maps `/kuromoji-dict/raw/<name>` to `/kuromoji-dict/<name>.bin` with a 200 rewrite.
 - `_redirects`, `README.md`, `PROJECT_STATE.md`, `package*.json` and `node_modules` are not served publicly. The deployed static site has no `/anki` proxy, so it calls AnkiConnect at `http://127.0.0.1:8765` directly (allow the site origin in Anki when prompted or in `webCorsOriginList`), or use the Demo deck / `npm start` locally.
 
