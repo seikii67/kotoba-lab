@@ -63,7 +63,7 @@ export function createBoardElement(cardCount: number): HTMLElement {
   return boardEl;
 }
 
-function createTile(card: StudyCard, index: number, fontClass: string): TileState {
+export function createTile(card: StudyCard, index: number, fontClass: string): TileState {
   const el = document.createElement('div');
   el.className = 'tt-tile';
   el.dataset.index = String(index);

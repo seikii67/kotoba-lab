@@ -5765,7 +5765,7 @@ label {
 
 .kl-config-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1.1rem;
     align-items: start;
 }
@@ -5775,15 +5775,6 @@ label {
     flex-direction: column;
     gap: 1.1rem;
     min-width: 0;
-}
-
-.kl-config-aside {
-    display: flex;
-    flex-direction: column;
-    gap: 1.1rem;
-    min-width: 0;
-    position: sticky;
-    top: 16px;
 }
 
 .kl-config-panel {
@@ -5927,36 +5918,17 @@ label {
 }
 
 .kl-config-preview-stage {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.65rem;
-    min-height: 190px;
-    padding: 1.5rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--bg) 55%, var(--surface));
-    text-align: center;
+    min-width: 0;
 }
 
-.kl-config-preview-prompt {
-    color: var(--text-primary);
-    font-weight: 700;
-}
-
-.kl-config-preview-reading {
-    color: var(--text-primary);
-    font-weight: 600;
-}
-
-.kl-config-preview-meaning {
-    color: var(--accent-main);
-    line-height: 1.4;
+.kl-config-preview-stage .tt-board {
+    margin-block: 0;
+    padding-top: 0;
 }
 
 .kl-config-preview-note {
-    margin-top: -0.1rem;
+    margin-top: 0.15rem;
+    max-width: 62ch;
 }
 
 /* ==========================================================================
@@ -7300,14 +7272,6 @@ label {
     .kl-anki-grid {
         grid-template-columns: minmax(0, 1fr);
     }
-
-    .kl-config-aside {
-        position: static;
-    }
-
-    .kl-config-preview-stage {
-        min-height: 160px;
-    }
 }
 
 @media (max-width: 700px) {
@@ -7905,10 +7869,6 @@ body.typing-focus .top-navbar {
 
 .kl-config-panel {
     padding: 1.1rem 1.25rem 1.15rem;
-}
-
-.kl-config-aside {
-    top: 68px;
 }
 
 /* ---------- TYPE desk ---------- */
@@ -9187,10 +9147,6 @@ body.palette-open {
 
     .kl-type-deck-name {
         font-size: 1.45rem;
-    }
-
-    .kl-config-aside {
-        top: auto;
     }
 
     .kl-progress-panel {
@@ -11044,10 +11000,17 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 /* Simple board hierarchy: the active word is plain bright text; other words,
-   romaji and marks stay uniformly dim gray. Miss tallies are the one red accent. */
-.tt-tile.tt-active .tt-word,
-.tt-tile.tt-active .tt-romaji {
+   romaji and marks stay uniformly dim gray. Miss tallies are the one red accent.
+   The active word's romaji flows per key: typed bright/bold, next char accent
+   with a reserved 2px underline, everything else dim. */
+.tt-tile.tt-active .tt-word {
     color: var(--text);
+    text-decoration: none;
+    text-shadow: none;
+}
+
+.tt-tile.tt-active .tt-romaji {
+    color: color-mix(in srgb, var(--muted) 78%, var(--bg));
     text-decoration: none;
     text-shadow: none;
 }
@@ -11063,4 +11026,26 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 .tt-tile:not(.tt-active) .tt-romaji,
 .tt-tile:not(.tt-active) .tt-tile-mark {
     color: color-mix(in srgb, var(--muted) 90%, var(--bg));
+}
+
+.tt-romaji .ch {
+    border-bottom: 2px solid transparent;
+}
+
+.tt-tile.tt-active .tt-romaji .ch.done {
+    color: var(--text);
+    font-weight: 700;
+    border-bottom-color: transparent;
+}
+
+.tt-tile.tt-active .tt-romaji .ch.cur {
+    color: var(--accent-main);
+    font-weight: 700;
+    border-bottom-color: var(--accent-main);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tt-romaji .ch {
+        transition: none;
+    }
 }

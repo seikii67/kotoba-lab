@@ -24,6 +24,7 @@ import {
   type AppearanceSettings,
   type OptionGroup,
 } from './appearance';
+import { mountConfigPreview, type ConfigPreviewHandle } from './configPreview';
 import { clamp, esc, icon, type ViewHandle } from './helpers';
 
 type SizeKey = 'main' | 'sub' | 'meaning';
@@ -82,15 +83,76 @@ export function mountConfig(root: HTMLElement): ViewHandle {
   let ignoreNotify = false;
   let prefs: SavedPrefs = loadFullPrefs();
   let appearance: AppearanceSettings = getAppearance();
+  let preview: ConfigPreviewHandle | null = null;
 
   const unsubscribe = onAppearanceChange((settings) => {
     if (destroyed || ignoreNotify) return;
     appearance = settings;
-    render();
+    syncAppearanceUI();
+    preview?.update(appearance);
   });
+
+  function syncAppearanceUI(): void {
+    const a = appearance;
+    for (const row of SIZE_ROWS) {
+      const slider = root.querySelector<HTMLInputElement>(
+        `input[data-slider="size"][data-size-key="${row.key}"]`,
+      );
+      if (!slider) continue;
+      const value =
+        row.key === 'main' ? a.mainFontSize : row.key === 'sub' ? a.subFontSize : a.meaningFontSize;
+      slider.value = String(value);
+      const text = formatRem(value, row.key);
+      updateSliderUI(slider, text, value, row.limits.min, row.limits.max, text);
+    }
+
+    const rowsSlider = root.querySelector<HTMLInputElement>('input[data-slider="rows"]');
+    if (rowsSlider) {
+      rowsSlider.value = String(a.rowCount);
+      updateSliderUI(
+        rowsSlider,
+        String(a.rowCount),
+        a.rowCount,
+        ROW_LIMITS.min,
+        ROW_LIMITS.max,
+        `${a.rowCount} row${a.rowCount === 1 ? '' : 's'}`,
+      );
+    }
+
+    const themeSelect = root.querySelector<HTMLSelectElement>('select[data-change="theme"]');
+    if (themeSelect) themeSelect.value = a.theme;
+    const fontSelect = root.querySelector<HTMLSelectElement>('select[data-change="font"]');
+    if (fontSelect) fontSelect.value = a.font;
+    const soundSelect = root.querySelector<HTMLSelectElement>('select[data-change="sound"]');
+    if (soundSelect) soundSelect.value = a.sound;
+    const wordsSelect = root.querySelector<HTMLSelectElement>('select[data-change="words-per-row"]');
+    if (wordsSelect) wordsSelect.value = a.wordsPerRow;
+
+    const buttonStates: Record<string, boolean> = {
+      'spacing-normal': !a.tightSpacing,
+      'spacing-tight': a.tightSpacing,
+      'input-show': !a.inputBoxHidden,
+      'input-hide': a.inputBoxHidden,
+      'sound-on': a.soundOn,
+      'sound-off': !a.soundOn,
+      'reveal-on': a.failOnReveal,
+      'reveal-off': !a.failOnReveal,
+      'autoplay-on': a.autoplayAudio,
+      'autoplay-off': !a.autoplayAudio,
+    };
+    root.querySelectorAll<HTMLElement>('[data-action]').forEach((button) => {
+      const action = button.dataset.action || '';
+      if (!(action in buttonStates)) return;
+      const active = buttonStates[action] as boolean;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
 
   function render(): void {
     if (destroyed) return;
+    preview?.destroy();
+    preview = null;
     prefs = loadFullPrefs();
     appearance = getAppearance();
 
@@ -250,24 +312,23 @@ export function mountConfig(root: HTMLElement): ViewHandle {
                 </div>
               </div>
             </section>
-          </div>
-
-          <aside class="kl-config-aside">
-            <section class="kl-panel kl-config-panel kl-config-preview" aria-label="Typing card preview">
-              <h2 class="kl-config-panel-title">Preview</h2>
-              <div class="kl-config-preview-stage">
-                <p class="kl-prompt kl-config-preview-prompt ${esc(appearance.font)}">成績</p>
-                <p class="kl-typing-reading kl-config-preview-reading font-jp-sans">せいせき</p>
-                <p class="kl-meaning kl-config-preview-meaning">grades; academic record</p>
+            <section class="kl-panel kl-config-panel kl-config-preview" aria-label="Typing card board preview">
+              <div class="kl-config-panel-head">
+                <div>
+                  <h2 class="kl-config-panel-title">Preview</h2>
+                  <p class="kl-hint kl-config-preview-note">A live TangoType-style board using your settings. Nothing you type here is saved.</p>
+                </div>
               </div>
-              <p class="kl-hint kl-config-preview-note">Sizes are shown live on the card.</p>
+              <div class="kl-config-preview-stage" data-config-preview></div>
             </section>
-          </aside>
+          </div>
         </div>
       </div>
     </div>`;
 
     bind();
+    const previewHost = root.querySelector<HTMLElement>('[data-config-preview]');
+    if (previewHost) preview = mountConfigPreview(previewHost, appearance);
   }
 
   function bind(): void {
@@ -364,7 +425,8 @@ export function mountConfig(root: HTMLElement): ViewHandle {
     ignoreNotify = true;
     appearance = updateAppearance(patch);
     ignoreNotify = false;
-    render();
+    syncAppearanceUI();
+    preview?.update(appearance);
   }
 
   function handleSelect(change: string, value: string): void {
@@ -376,10 +438,7 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       setAppearance({ font: value });
     } else if (change === 'sound') {
       if (!(SOUND_IDS as readonly string[]).includes(value)) return;
-      ignoreNotify = true;
-      appearance = updateAppearance({ sound: value, soundOn: true });
-      ignoreNotify = false;
-      render();
+      setAppearance({ sound: value, soundOn: true });
       playKeySound();
     } else if (change === 'words-per-row') {
       setAppearance({ wordsPerRow: value });
@@ -407,12 +466,14 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       ignoreNotify = false;
       const text = formatRem(next, key);
       updateSliderUI(slider, text, next, limits.min, limits.max, text);
+      preview?.update(appearance);
     } else if (kind === 'rows') {
       const next = clamp(Math.round(value), ROW_LIMITS.min, ROW_LIMITS.max);
       ignoreNotify = true;
       appearance = updateAppearance({ rowCount: next });
       ignoreNotify = false;
       updateSliderUI(slider, String(next), next, ROW_LIMITS.min, ROW_LIMITS.max, `${next} row${next === 1 ? '' : 's'}`);
+      preview?.update(appearance);
     }
   }
 
@@ -421,6 +482,8 @@ export function mountConfig(root: HTMLElement): ViewHandle {
   return {
     destroy() {
       destroyed = true;
+      preview?.destroy();
+      preview = null;
       unsubscribe();
       root.innerHTML = '';
     },
