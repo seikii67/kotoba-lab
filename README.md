@@ -47,7 +47,8 @@ npm run deploy    # npx --yes wrangler deploy
 ```
 
 - `wrangler.toml` – assets-only Worker config (`name = "mekuri"`, `[assets] directory = "."`).
-- `.assetsignore` – keeps dev and private files (`.git`, `.impeccable`, `.env*`, `.dev.vars*`, `AGENTS.md`, `node_modules`, `_fork-build`, `scripts`, package files, docs, wrangler config) out of the upload.
+- `.assetsignore` – keeps dev and private files (`.git`, `.githooks`, `.impeccable`, `.env*`, `.dev.vars*`, `AGENTS.md`, `node_modules`, `_fork-build`, `scripts`, package files, docs, wrangler config) out of the upload.
+- **Auto-deploy on push** – `.githooks/pre-push` runs `npm run deploy` before pushing `main` when `git config core.hooksPath .githooks` is set (done in this clone) and Wrangler is logged in on that machine. For deploys from any push or machine, connect the repo in Cloudflare Workers Builds: branch `main`, build command `npm run build`, deploy command `npx wrangler deploy`.
 - `_redirects` – maps `/kuromoji-dict/raw/<name>` to `/kuromoji-dict/<name>.bin` with a 200 rewrite.
 - `_redirects`, `README.md`, `PROJECT_STATE.md`, `package*.json` and `node_modules` are not served publicly. The deployed static site has no `/anki` proxy, so it calls AnkiConnect at `http://127.0.0.1:8765` directly (allow the site origin in Anki when prompted or in `webCorsOriginList`), or use the Demo deck / `npm start` locally.
 

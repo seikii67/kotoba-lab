@@ -1,0 +1,24 @@
+#!/bin/sh
+# Deploy Mekuri before pushing main when Wrangler is logged in on this machine.
+deploy=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$local_ref" = "refs/heads/main" ] && [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
+    deploy=1
+  fi
+done
+
+if [ "$deploy" -ne 1 ]; then
+  exit 0
+fi
+
+echo "Deploying Mekuri to Cloudflare Workers before push..."
+if command -v npm >/dev/null 2>&1; then
+  npm run deploy
+else
+  npx --yes wrangler deploy
+fi
+status=$?
+if [ "$status" -ne 0 ]; then
+  echo "Deploy failed; push aborted." >&2
+  exit "$status"
+fi

@@ -1,8 +1,8 @@
 # `mekuri` (formerly `kotoba-lab`): Project State
 
 ## Status
-- Active; latest local work: fixed the TYPE Session button overlapping Reload; prior batches removed the Anki Next step card and smoothed the wrong-word shake, compacted the whole UI, removed the checkmark and compacted Config/Mistake Book with help tooltips (2027-01-02, local commits this session, no deploy).
-- Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); deployed on request (version `392af5e9-7045-4d9a-ba9e-b539de8eba02`); `origin/main` last pushed at `80b79b3`.
+- Active; latest local work: added a push-to-deploy git pre-push hook; prior batches fixed the TYPE Session/Reload overlap, removed the Anki Next step card, smoothed the wrong-word shake, compacted the whole UI, removed the checkmark and compacted Config/Mistake Book with help tooltips (2027-01-02).
+- Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); deployed on request (version `392af5e9-7045-4d9a-ba9e-b539de8eba02`); auto-deploy hook installed locally; Cloudflare dashboard Git integration not yet connected (needs dashboard login).
 
 ## Stack & Commands
 - Plain HTML/CSS + vanilla TypeScript modules bundled by rolldown into minified IIFE `app.js` (~193 kB); only runtime dep wanakana bundled.
@@ -39,10 +39,11 @@
 - Removed the Anki "Next step" card (`anki.ts`) and its `.kl-anki-aside` CSS; Anki grid is now single-column full width; `npm run build` + `node --check app.js` OK; local commit this batch.
 - Fixed TYPE Session button label overlapping Reload: compact/mobile `.tt-session-toggle` rules now set `width: auto` so `.tt-tool` sizing no longer shrinks the label; `style.css` only; local commit this batch.
 - Pushed `main` to `https://github.com/seikii67/mekuri.git` (`4383b49..305641c`).
-- Deployed `npm run deploy` to `https://mekuri.uogh.workers.dev/`; first upload included `.impeccable` and `AGENTS.md`, so `.assetsignore` now blocks `.impeccable`, `AGENTS.md`, `.env*` and `.dev.vars*`, then redeployed and verified both return 404. Commit this docs/assetsignore batch locally (not pushed yet).
+- Deployed `npm run deploy` to `https://mekuri.uogh.workers.dev/`; first upload included `.impeccable` and `AGENTS.md`, so `.assetsignore` now blocks `.githooks`, `.impeccable`, `AGENTS.md`, `.env*` and `.dev.vars*`, then redeployed and verified both return 404.
+- Added `.githooks/pre-push` (tracked) and set local `core.hooksPath=.githooks`; pushes to `main` from this clone run `npm run deploy` first and abort only if deploy fails; hook requires local Wrangler login. GitHub-independent auto-deploy still needs Cloudflare Workers Builds Git connection.
 
 ## Next Steps
 - Await Seki's browser check of the live site (TYPE Session/Reload controls, Anki view without the Next step card, smoother wrong-word shake and compact UI pass).
-- Push the `.assetsignore` docs commit only when approved.
+- Optionally connect Cloudflare Workers Builds Git integration from the dashboard for pushes made anywhere; local pushes already deploy through the pre-push hook.
 - Local folder rename `Kotoba Lab` → `Mekuri` remains pending until the folder is released.
 - Known: Google Fonts need network; Google sign-in is wired and local-only; long words wrap in narrow tiles.

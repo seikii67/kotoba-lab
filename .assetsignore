@@ -3,6 +3,7 @@
 .gitignore
 .assetsignore
 .wrangler
+.githooks
 .impeccable
 _fork-build
 AGENTS.md
