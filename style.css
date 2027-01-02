@@ -5937,17 +5937,10 @@ label {
 
 .kl-anki-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 290px;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1.1rem;
     align-items: start;
     margin-bottom: 1.1rem;
-}
-
-.kl-anki-aside {
-    display: flex;
-    flex-direction: column;
-    gap: 1.1rem;
-    min-width: 0;
 }
 
 .kl-anki-form {
@@ -12205,13 +12198,8 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     font-size: 0.88rem;
 }
 
-.kl-anki-aside {
-    gap: 0.65rem;
-}
-
 @media (min-width: 921px) {
     .kl-anki-grid {
-        grid-template-columns: minmax(0, 1fr) 264px;
         gap: 0.65rem;
         margin-bottom: 0.65rem;
     }

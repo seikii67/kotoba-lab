@@ -93,15 +93,6 @@
             </div>
             ${c}
           </section>
-
-          <aside class="kl-anki-aside">
-            <section class="kl-panel kl-config-panel" aria-label="Typing settings">
-              <div class="kl-panel-title-row">
-                <h2 class="kl-config-panel-title">Next step</h2>
-                ${H(`Next step`,`Card text sizes, Mistake Book threshold, font and sounds live in Config. Pick the theme from the footer theme picker or Search (Ctrl+K). Set your session pool, order and card count in the Session panel on the Type board.`)}
-              </div>
-            </section>
-          </aside>
         </div>
 
         <section class="kl-panel kl-config-panel kl-anki-mapping" aria-label="Field mapping">
