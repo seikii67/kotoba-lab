@@ -1,7 +1,7 @@
 # `mekuri` (formerly `kotoba-lab`): Project State
 
 ## Status
-- Active; latest local work: compact Config UI + live Preview + flowing romaji (2027-01-02, local commit pending, no deploy).
+- Active; latest local work: compact Config UI + live Preview + flowing romaji (2027-01-02, local commit `93131d9`, no deploy).
 - Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); no push/deploy this batch.
 
 ## Stack & Commands
@@ -28,7 +28,7 @@
 
 ## Last Work (2027-01-02)
 - Config Preview redesign + flowing active romaji: commits `a605513` + docs `85254d9`; rebuilt `app.js`, `node --check` OK.
-- Compact Config UI: slim header, 1180px shell, two-column settings cards, tighter rows/controls/hints, Preview full width below; changed `_fork-build/src/fork/config.ts` and `style.css`, rebuilt `app.js`, docs updated. Commit pending.
+- Compact Config UI: slim header, 1180px shell, two-column settings cards, tighter rows/controls/hints, Preview full width below; changed `_fork-build/src/fork/config.ts` and `style.css`, rebuilt `app.js`, docs updated. Committed `93131d9`.
 
 ## Next Steps
 - Await Seki's browser check of compact Config and Preview.
