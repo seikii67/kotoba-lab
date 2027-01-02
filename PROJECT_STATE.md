@@ -1,7 +1,7 @@
 # `mekuri` (formerly `kotoba-lab`): Project State
 
 ## Status
-- Active; latest local work: compact Config polish, compact Mistake Book, and hover/focus/tap help tooltips (2027-01-02, local commit this batch, no deploy).
+- Active; latest local work: removed the completed-word checkmark; prior batch compacted Config/Mistake Book with help tooltips (2027-01-02, local commits this session, no deploy).
 - Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); no push/deploy this batch.
 
 ## Stack & Commands
@@ -13,7 +13,7 @@
 
 ## Conventions & Gotchas
 - Anki is read-only: never add `answerCards` or write to Anki.
-- Every wrong key adds 1 miss, shakes (~280 ms) and retries the same word after ~450 ms lock; miss tallies are red (`--bad`); active word bright, unfinished non-active dim, completed words green (`--good` on word/romaji/checkmark); active romaji flows per key (typed bright/bold, next char accent + 2px underline, rest dim).
+- Every wrong key adds 1 miss, shakes (~280 ms) and retries the same word after ~450 ms lock; miss tallies are red (`--bad`); active word bright, unfinished non-active dim, completed words green (`--good` on word/romaji, no checkmark); active romaji flows per key (typed bright/bold, next char accent + 2px underline, rest dim).
 - Reduced motion still plays the wrong-word shake; other feedback becomes instant.
 - Config Preview (`fork/configPreview.ts`): 18 sample words, current rows × words per row, font/sizes/spacing/theme; typing never writes history/snapshots/cache; keys ignored while a Config control or modal is focused. Full-width below settings.
 - Config layout: compact left-aligned header, three side-by-side settings cards on desktop (`Typing card text` | `Appearance` | `Session & feedback`), single column ≤920px; Preview full width below with tighter tiles/input and no tile history row. Color theme and Word spacing rows are removed from Config (theme stays in footer picker/Ctrl+K; word spacing stays Normal). Threshold number input hides native spinners and aligns with the `None (off)` checkbox.
@@ -32,10 +32,11 @@
 - Config Preview redesign + flowing active romaji: commits `a605513` + docs `85254d9`; rebuilt `app.js`, `node --check` OK.
 - Compact Config UI: slim header, 1180px shell, three-column desktop settings cards, tighter rows/controls, desktop row hints visually hidden (shown narrow), Preview full width below with tighter tiles/input and inline header note; `style.css` only, `app.js` rebuilt/checked unchanged. Committed `99cc79b`.
 - Green completed words: `.tt-tile.is-correct` / `.is-cleared` word, romaji and checkmark use `var(--good)`; `style.css` only, docs updated. Committed `83f16fb`.
-- Help tooltip batch: removed Config Color theme + Word spacing rows, converted help small print in Config/Mistakes/Anki/Profile/Progress to info triggers, aligned compact threshold controls, rebuilt compact Mistake Book header/rows/stats; `npm run build` + `node --check app.js` OK; docs updated; local commit this batch.
+- Help tooltip batch: removed Config Color theme + Word spacing rows, converted help small print in Config/Mistakes/Anki/Profile/Progress to info triggers, aligned compact threshold controls, rebuilt compact Mistake Book header/rows/stats; `npm run build` + `node --check app.js` OK; docs updated; local commit `620a04b`.
+- Removed the completed-word checkmark from `createTile` (`boardTiles.ts`); completed words still turn green via `--good`; rebuilt/checked; docs updated; local commit this batch.
 
 ## Next Steps
-- Await Seki's browser check of the help tooltips, compact Config threshold row and compact Mistake Book.
+- Await Seki's browser check of the removed checkmark, help tooltips, compact Config threshold row and compact Mistake Book.
 - Deploy only when approved (`npm run deploy`).
 - Local folder rename `Kotoba Lab` → `Mekuri` remains pending until the folder is released.
 - Known: Google Fonts need network; Google sign-in is wired and local-only; long words wrap in narrow tiles.

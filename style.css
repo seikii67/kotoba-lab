@@ -10440,11 +10440,10 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    /* Keep state feedback, but switch it to instant color and mark changes.
+    /* Keep state feedback, but switch it to instant color changes.
        The wrong-word shake on .tt-tile.tt-wrong is intentionally left on so
        wrong key feedback stays visible even when the OS asks for less motion. */
     .tt-caret,
-    .tt-tile.is-correct .tt-tile-mark,
     .tt-tile-misses.is-tick,
     .animate-in {
         animation: none;
@@ -11000,8 +10999,8 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 /* Simple board hierarchy: the active word is plain bright text; unfinished
-   words, romaji and marks stay uniformly dim gray; completed words light up
-   green. Miss tallies are the one red accent. The active word's romaji flows
+   words and romaji stay uniformly dim gray; completed words light up green.
+   Miss tallies are the one red accent. The active word's romaji flows
    per key: typed bright/bold, next char accent with a reserved 2px underline,
    everything else dim. */
 .tt-tile.tt-active .tt-word {
@@ -11045,13 +11044,11 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     border-bottom-color: var(--accent-main);
 }
 
-/* Completed words light up green on the word, reading and checkmark. */
+/* Completed words light up green on the word and reading. */
 .tt-tile.is-correct .tt-word,
 .tt-tile.is-correct .tt-romaji,
-.tt-tile.is-correct .tt-tile-mark,
 .tt-tile.is-cleared .tt-word,
-.tt-tile.is-cleared .tt-romaji,
-.tt-tile.is-cleared .tt-tile-mark {
+.tt-tile.is-cleared .tt-romaji {
     color: var(--good);
 }
 

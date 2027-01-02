@@ -68,11 +68,6 @@ export function createTile(card: StudyCard, index: number, fontClass: string): T
   el.className = 'tt-tile';
   el.dataset.index = String(index);
 
-  const mark = document.createElement('span');
-  mark.className = 'tt-tile-mark';
-  mark.setAttribute('aria-hidden', 'true');
-  mark.textContent = '✓';
-
   const wordEl = document.createElement('div');
   wordEl.className = `tt-word ${fontClass}`;
 
@@ -99,7 +94,7 @@ export function createTile(card: StudyCard, index: number, fontClass: string): T
   missEl.hidden = true;
   historyEl.append(missEl);
 
-  el.append(mark, wordEl, romajiEl, meaningEl, historyEl);
+  el.append(wordEl, romajiEl, meaningEl, historyEl);
   return { index, card, el, wordEl, romajiEl, meaningEl, historyEl, missEl };
 }
 
