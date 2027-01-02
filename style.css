@@ -11055,7 +11055,7 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
    ========================================================================== */
 
 .kl-config-view.kl-view {
-    padding: 10px 0 18px;
+    padding: 8px 0 14px;
 }
 
 .kl-config-view .kl-view-shell {
@@ -11067,27 +11067,27 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: flex-start;
-    gap: 0.15rem 0.55rem;
+    gap: 0.1rem 0.5rem;
     max-width: none;
-    margin: 0 0 0.7rem;
+    margin: 0 0 0.55rem;
     text-align: left;
 }
 
 .kl-config-header .kl-view-eyebrow {
     margin: 0;
-    font-size: 0.74rem;
+    font-size: 0.72rem;
 }
 
 .kl-config-header .kl-view-title {
     margin: 0;
-    font-size: clamp(1.25rem, 2vw, 1.5rem);
+    font-size: clamp(1.15rem, 1.8vw, 1.38rem);
     line-height: 1.15;
 }
 
 .kl-config-header .kl-view-lead {
     margin: 0;
-    font-size: 0.8rem;
-    line-height: 1.4;
+    font-size: 0.78rem;
+    line-height: 1.35;
 }
 
 .kl-config-grid {
@@ -11096,110 +11096,236 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 
 .kl-config-main {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.75rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
     align-items: start;
+    min-width: 0;
 }
 
 .kl-config-col {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    min-width: 0;
+    display: contents;
 }
 
 .kl-config-preview {
     grid-column: 1 / -1;
+    min-width: 0;
 }
 
 .kl-config-view .kl-config-panel {
-    gap: 0.5rem;
-    padding: 0.75rem 0.9rem 0.8rem;
+    gap: 0.3rem;
+    padding: 0.5rem 0.65rem 0.55rem;
+    min-width: 0;
 }
 
 .kl-config-view .kl-config-panel-head {
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.4rem;
+}
+
+.kl-config-preview .kl-config-panel-head {
+    align-items: baseline;
+}
+
+.kl-config-preview .kl-config-panel-head > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.5rem;
+    min-width: 0;
 }
 
 .kl-config-view .kl-config-panel-title {
-    font-size: 0.92rem;
-    line-height: 1.25;
+    font-size: 0.88rem;
+    line-height: 1.2;
 }
 
 .kl-config-view .kl-config-panel-sub,
 .kl-config-view .kl-config-preview-note {
-    margin-top: 0.1rem;
-    font-size: 0.76rem;
-    line-height: 1.35;
+    margin: 0;
+    font-size: 0.72rem;
+    line-height: 1.3;
 }
 
 .kl-config-view .kl-row {
-    grid-template-columns: minmax(88px, 124px) minmax(0, 1fr);
-    gap: 0.15rem 0.65rem;
-    padding: 0.42rem 0;
+    grid-template-columns: minmax(84px, 102px) minmax(0, 1fr);
+    gap: 0.1rem 0.5rem;
+    align-items: center;
+    padding: 0.22rem 0;
 }
 
 .kl-config-view .kl-row-label {
-    padding-top: 0.32rem;
-    font-size: 0.8rem;
-    line-height: 1.25;
+    padding-top: 0;
+    font-size: 0.78rem;
+    line-height: 1.22;
 }
 
 .kl-config-view .kl-row-body {
-    gap: 0.2rem;
+    gap: 0.15rem;
 }
 
 .kl-config-view .kl-row-body .kl-hint {
     max-width: 58ch;
-    font-size: 0.73rem;
-    line-height: 1.38;
+    font-size: 0.72rem;
+    line-height: 1.35;
 }
 
 .kl-config-view .kl-row-body .kl-select {
-    max-width: 300px;
-    padding: 0.38rem 2.05rem 0.38rem 0.6rem;
-    background-position: right 0.5rem center;
-    font-size: 0.82rem;
+    max-width: 320px;
+    padding: 0.28rem 1.8rem 0.28rem 0.55rem;
+    background-position: right 0.45rem center;
+    font-size: 0.8rem;
+    line-height: 1.25;
 }
 
 .kl-config-view .kl-number-input {
-    width: 5.25rem;
-    padding: 0.38rem 0.6rem;
-    font-size: 0.82rem;
+    width: 4.5rem;
+    padding: 0.28rem 0.45rem;
+    font-size: 0.8rem;
+    line-height: 1.25;
+}
+
+.kl-config-view .kl-seg {
+    padding: 2px;
+    border-radius: 9px;
 }
 
 .kl-config-view .kl-seg-btn {
-    padding: 0.28rem 0.58rem;
-    font-size: 0.78rem;
+    gap: 0.25rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 7px;
+    font-size: 0.76rem;
+    line-height: 1.2;
 }
 
 .kl-config-view .kl-slider-line {
-    gap: 0.55rem;
+    gap: 0.4rem;
     max-width: 100%;
 }
 
 .kl-config-view .kl-slider-line output {
-    min-width: 3.5rem;
-    font-size: 0.78rem;
+    min-width: 3.1rem;
+    font-size: 0.76rem;
 }
 
 .kl-config-view .kl-threshold-controls,
 .kl-config-view .kl-config-sound-row {
-    gap: 0.45rem;
+    gap: 0.35rem;
+}
+
+.kl-config-view .kl-config-sound-select {
+    flex: 1 1 120px;
 }
 
 .kl-config-view .kl-check-row {
-    font-size: 0.8rem;
+    gap: 0.3rem;
+    font-size: 0.78rem;
+}
+
+.kl-config-view .kl-check-row input[type='checkbox'] {
+    width: 0.95rem;
+    height: 0.95rem;
+}
+
+/* Tighter live board inside Config only; TYPE keeps its own board scale. */
+.kl-config-view .kl-config-preview {
+    gap: 0.25rem;
+    padding: 0.45rem 0.65rem 0.5rem;
 }
 
 .kl-config-view .kl-config-preview-stage .tt-board {
-    gap: 8px;
+    gap: 5px;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-grid {
+    gap: 3px;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-row {
+    gap: 1px 8px;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-tile {
+    padding: 2px 3px 3px;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-tile-history {
+    display: none;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-hint-row {
+    min-height: 1.2em;
+    gap: 2px 7px;
+    font-size: 0.6rem;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-hint {
+    gap: 4px;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-key {
+    padding: 1px 4px;
+    font-size: 0.6rem;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-input-wrap {
+    padding: 0;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-input-box {
+    min-height: 34px;
+    padding: 4px 12px;
+    border-radius: 9px;
+}
+
+.kl-config-view .kl-config-preview-stage .tt-input-box:not(.is-filled) .tt-caret {
+    left: 12px;
+}
+
+/* Desktop keeps the cards compact by moving row hints and the card subnote
+   off-screen while leaving them available to assistive tech. */
+@media (min-width: 921px) {
+    .kl-config-view .kl-config-panel-sub,
+    .kl-config-view .kl-row-body .kl-hint {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+    }
 }
 
 @media (max-width: 920px) {
     .kl-config-main {
         grid-template-columns: minmax(0, 1fr);
+        gap: 0.65rem;
+    }
+
+    .kl-config-col {
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+        min-width: 0;
+    }
+
+    .kl-config-view .kl-config-panel {
+        gap: 0.45rem;
+        padding: 0.65rem 0.8rem 0.7rem;
+    }
+
+    .kl-config-view .kl-row {
+        grid-template-columns: minmax(88px, 124px) minmax(0, 1fr);
+        gap: 0.15rem 0.65rem;
+        align-items: start;
+        padding: 0.35rem 0;
+    }
+
+    .kl-config-view .kl-row-label {
+        padding-top: 0.28rem;
     }
 }
 
@@ -11209,7 +11335,7 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     }
 
     .kl-config-view .kl-config-panel {
-        padding: 0.7rem 0.8rem 0.75rem;
+        padding: 0.6rem 0.75rem 0.65rem;
     }
 }
 
@@ -11217,7 +11343,7 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     .kl-config-view .kl-row {
         grid-template-columns: minmax(0, 1fr);
         gap: 0.15rem;
-        padding: 0.4rem 0;
+        padding: 0.35rem 0;
     }
 
     .kl-config-view .kl-row-label {
