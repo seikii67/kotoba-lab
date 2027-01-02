@@ -10999,10 +10999,11 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     }
 }
 
-/* Simple board hierarchy: the active word is plain bright text; other words,
-   romaji and marks stay uniformly dim gray. Miss tallies are the one red accent.
-   The active word's romaji flows per key: typed bright/bold, next char accent
-   with a reserved 2px underline, everything else dim. */
+/* Simple board hierarchy: the active word is plain bright text; unfinished
+   words, romaji and marks stay uniformly dim gray; completed words light up
+   green. Miss tallies are the one red accent. The active word's romaji flows
+   per key: typed bright/bold, next char accent with a reserved 2px underline,
+   everything else dim. */
 .tt-tile.tt-active .tt-word {
     color: var(--text);
     text-decoration: none;
@@ -11042,6 +11043,16 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     color: var(--accent-main);
     font-weight: 700;
     border-bottom-color: var(--accent-main);
+}
+
+/* Completed words light up green on the word, reading and checkmark. */
+.tt-tile.is-correct .tt-word,
+.tt-tile.is-correct .tt-romaji,
+.tt-tile.is-correct .tt-tile-mark,
+.tt-tile.is-cleared .tt-word,
+.tt-tile.is-cleared .tt-romaji,
+.tt-tile.is-cleared .tt-tile-mark {
+    color: var(--good);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,7 +1,7 @@
 # `mekuri` (formerly `kotoba-lab`): Project State
 
 ## Status
-- Active; latest local work: compact Config UI + live Preview + flowing romaji (2027-01-02, local commit `99cc79b`, no deploy).
+- Active; latest local work: compact Config UI + live Preview + green completed words (2027-01-02, local commit pending, no deploy).
 - Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); no push/deploy this batch.
 
 ## Stack & Commands
@@ -13,7 +13,7 @@
 
 ## Conventions & Gotchas
 - Anki is read-only: never add `answerCards` or write to Anki.
-- Every wrong key adds 1 miss, shakes (~280 ms) and retries the same word after ~450 ms lock; miss tallies are red (`--bad`); active word bright, non-active dim; active romaji flows per key (typed bright/bold, next char accent + 2px underline, rest dim).
+- Every wrong key adds 1 miss, shakes (~280 ms) and retries the same word after ~450 ms lock; miss tallies are red (`--bad`); active word bright, unfinished non-active dim, completed words green (`--good` on word/romaji/checkmark); active romaji flows per key (typed bright/bold, next char accent + 2px underline, rest dim).
 - Reduced motion still plays the wrong-word shake; other feedback becomes instant.
 - Config Preview (`fork/configPreview.ts`): 18 sample words, current rows × words per row, font/sizes/spacing/theme; typing never writes history/snapshots/cache; keys ignored while a Config control or modal is focused. Full-width below settings.
 - Config layout: compact left-aligned header, three side-by-side settings cards on desktop (`Typing card text` | `Appearance` | `Session & feedback`), single column ≤920px; row hints/subnote visually hidden on desktop only, shown on narrow screens; Preview full width below with tighter tiles/input and no tile history row.
@@ -29,6 +29,7 @@
 ## Last Work (2027-01-02)
 - Config Preview redesign + flowing active romaji: commits `a605513` + docs `85254d9`; rebuilt `app.js`, `node --check` OK.
 - Compact Config UI: slim header, 1180px shell, three-column desktop settings cards, tighter rows/controls, desktop row hints visually hidden (shown narrow), Preview full width below with tighter tiles/input and inline header note; `style.css` only, `app.js` rebuilt/checked unchanged. Committed `99cc79b`.
+- Green completed words: `.tt-tile.is-correct` / `.is-cleared` word, romaji and checkmark use `var(--good)`; `style.css` only, docs updated. Commit pending.
 
 ## Next Steps
 - Await Seki's browser check of compact Config and Preview.
