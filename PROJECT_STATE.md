@@ -2,7 +2,7 @@
 
 ## Status
 - Active; latest local work: added a push-to-deploy git pre-push hook; prior batches fixed the TYPE Session/Reload overlap, removed the Anki Next step card, smoothed the wrong-word shake, compacted the whole UI, removed the checkmark and compacted Config/Mistake Book with help tooltips (2027-01-02).
-- Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); deployed on request (version `392af5e9-7045-4d9a-ba9e-b539de8eba02`); auto-deploy hook installed locally; Cloudflare dashboard Git integration not yet connected (needs dashboard login).
+- Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); auto-deploy hook verified on push `109d313`; Cloudflare dashboard Git integration not yet connected (needs dashboard login).
 
 ## Stack & Commands
 - Plain HTML/CSS + vanilla TypeScript modules bundled by rolldown into minified IIFE `app.js` (~193 kB); only runtime dep wanakana bundled.
@@ -40,7 +40,7 @@
 - Fixed TYPE Session button label overlapping Reload: compact/mobile `.tt-session-toggle` rules now set `width: auto` so `.tt-tool` sizing no longer shrinks the label; `style.css` only; local commit this batch.
 - Pushed `main` to `https://github.com/seikii67/mekuri.git` (`4383b49..305641c`).
 - Deployed `npm run deploy` to `https://mekuri.uogh.workers.dev/`; first upload included `.impeccable` and `AGENTS.md`, so `.assetsignore` now blocks `.githooks`, `.impeccable`, `AGENTS.md`, `.env*` and `.dev.vars*`, then redeployed and verified both return 404.
-- Added `.githooks/pre-push` (tracked) and set local `core.hooksPath=.githooks`; pushes to `main` from this clone run `npm run deploy` first and abort only if deploy fails; hook requires local Wrangler login. GitHub-independent auto-deploy still needs Cloudflare Workers Builds Git connection.
+- Added `.githooks/pre-push` (tracked) and set local `core.hooksPath=.githooks`; pushes to `main` from this clone run `npm run deploy` first and abort only if deploy fails; verified with push `109d313` (deployed before GitHub update); hook requires local Wrangler login. GitHub-independent auto-deploy still needs Cloudflare Workers Builds Git connection.
 
 ## Next Steps
 - Await Seki's browser check of the live site (TYPE Session/Reload controls, Anki view without the Next step card, smoother wrong-word shake and compact UI pass).
