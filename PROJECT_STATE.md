@@ -1,7 +1,7 @@
 # `mekuri` (formerly `kotoba-lab`): Project State
 
 ## Status
-- Active; latest local work: removed the Anki Next step card; prior batches smoothed the wrong-word shake and compacted the whole UI; earlier batches removed the checkmark and compacted Config/Mistake Book with help tooltips (2027-01-02, local commits this session, no deploy).
+- Active; latest local work: fixed the TYPE Session button overlapping Reload; prior batches removed the Anki Next step card and smoothed the wrong-word shake, compacted the whole UI, removed the checkmark and compacted Config/Mistake Book with help tooltips (2027-01-02, local commits this session, no deploy).
 - Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); no push/deploy this batch.
 
 ## Stack & Commands
@@ -37,9 +37,10 @@
 - Compact UI pass: slimmer desktop navbar/footer, removed redundant footer Ctrl+K hint and dead `.tt-tile-mark` CSS; tightened headers, panels and spacing across TYPE, Session, Summary, Config, Anki, Progress, Mistake Book, Profile, palette and theme picker; mobile target sizes kept; `style.css` + `index.html`; rebuild/check OK; local commit this batch.
 - Smooth wrong-word shake: `tt-shake` now 320ms `linear` with 21 densely sampled decaying-sine horizontal `translate3d` keyframes (no rotation) for glide between direction changes; reduced-motion shake preserved; `style.css` only; rebuild/check OK; local commit this batch.
 - Removed the Anki "Next step" card (`anki.ts`) and its `.kl-anki-aside` CSS; Anki grid is now single-column full width; `npm run build` + `node --check app.js` OK; local commit this batch.
+- Fixed TYPE Session button label overlapping Reload: compact/mobile `.tt-session-toggle` rules now set `width: auto` so `.tt-tool` sizing no longer shrinks the label; `style.css` only; local commit this batch.
 
 ## Next Steps
-- Await Seki's browser check of the Anki view without the Next step card, smoother wrong-word shake and compact UI pass.
+- Await Seki's browser check of the TYPE Session/Reload controls, Anki view without the Next step card, smoother wrong-word shake and compact UI pass.
 - Deploy only when approved (`npm run deploy`).
 - Local folder rename `Kotoba Lab` → `Mekuri` remains pending until the folder is released.
 - Known: Google Fonts need network; Google sign-in is wired and local-only; long words wrap in narrow tiles.

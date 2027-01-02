@@ -11922,6 +11922,7 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 }
 
 .tt-session-toggle {
+    width: auto;
     height: 29px;
     gap: 4px;
     padding: 0 7px 0 8px;
@@ -12638,6 +12639,7 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     }
 
     .tt-session-toggle {
+        width: auto;
         height: 32px;
     }
 
