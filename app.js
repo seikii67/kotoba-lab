@@ -134,7 +134,7 @@
         <span class="tt-input-text"></span>
         <span class="tt-caret" aria-hidden="true"></span>
       </div>
-    </div>`,e.appendChild(g);let _=g.querySelector(`.tt-grid`),v=g.querySelector(`.tt-input-box`),y=g.querySelector(`.tt-input-text`);function b(){g.classList.toggle(`tt-no-input`,r.inputBoxHidden),g.classList.toggle(`tt-hide-romaji`,!1)}function x(){return l[s]??null}function S(){u!==null&&(clearTimeout(u),u=null),d!==null&&(clearTimeout(d),d=null)}function C(){if(n)return;let e=p?null:x();for(let t of l){let n=f&&t===e;t.el.classList.toggle(`tt-wrong`,n),t.el.classList.toggle(`tt-shake`,n),t.el.classList.toggle(`is-meaning`,t===e||h.has(t.el))}rg(l,e);let t=e&&m&&!f&&!p?m.getState():null;cg(l,e,t?{typed:t.typed,wrong:t.wrong}:null);let r=t?{chars:t.typed,wrong:t.wrong}:{chars:[],wrong:0};lg(v,y,r.chars,r.wrong),b()}function w(){n||f||p||(f=!0,m=null,u!==null&&clearTimeout(u),u=window.setTimeout(()=>{u=null,n||(f=!1,D(),C())},450),C())}function T(){if(n||f||p)return;let e=x();e&&(e.el.classList.remove(`tt-active`,`tt-wrong`,`tt-shake`),e.el.classList.add(`is-correct`)),m=null,s>=i-1?(p=!0,d!==null&&clearTimeout(d),d=window.setTimeout(()=>{d=null,n||E()},180)):(s+=1,o+=1,D()),C()}function E(){if(n||!p)return;let e=c,t=l.splice(0,i);for(let e of t)h.delete(e.el),e.el.remove();let u=l.length,d=e+a*i;for(let e=0;e<i;e+=1)l.push(_h(dg(d+e),u+e,r.font));c=e+i,o+=1,s=0,p=!1,ng(_,l,i),D(),C()}function D(){if(m=null,n)return;let e=x();e&&(m=new ph(um(e.card),{keepMistakes:!1,onKeySound:()=>dr(),onDisplayChange:()=>{n||f||p||C()},onMistake:()=>{n||f||p||w()},onComplete:()=>{n||f||p||T()}}))}function O(e){n||f||(p?e!==`Backspace`&&e.length===1&&(d!==null&&(clearTimeout(d),d=null),E(),!n&&m&&m.handleKey(e)):m?.handleKey(e))}function k(){c=o-s;let e=a*i;l=[];for(let t=0;t<e;t+=1)l.push(_h(dg(c+t),t,r.font));h.clear(),ng(_,l,i)}function A(e){if(n)return;let t=mh(e),c=B(Math.round(e.rowCount),U.min,U.max),u=t!==i||c!==a;if(r={...e},!u){b();for(let e of l)e.wordEl.className=`tt-word ${r.font}`;C();return}S();let d=!f&&!p?m:null;p&&(o+=1,s=0),f&&(d=null),f=!1,p=!1,d||(m=null),a=c,i=t,s>=i&&(s=i-1),k();let h=d?.word??null,g=x()?um(x().card):null;h&&g===h?m=d:D(),C()}function j(){for(let e of[`palette-overlay`,`profile-modal`,`theme-popover`]){let t=document.getElementById(e);if(t instanceof HTMLElement&&!t.hidden)return!0}return!1}function M(e){return e instanceof HTMLElement?e.isContentEditable?!0:!!e.closest(`input, select, textarea, button, a, [contenteditable="true"]`):!1}function N(e){if(n||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||j()||M(e.target))return;let t=document.activeElement;if(t instanceof HTMLElement&&t!==document.body&&M(t))return;let r=e.key;r===`Backspace`?(e.preventDefault(),O(`Backspace`)):r.length===1&&r!==` `&&(e.preventDefault(),O(r))}function P(){n||mh(r)!==i&&A(r)}function F(e){if(n)return;let t=e.target;if(t instanceof HTMLElement){let e=t.closest(`.tt-tile`);if(e&&_.contains(e)){let t=l.find(t=>t.el===e),n=x();t&&t!==n&&!t.el.classList.contains(`is-correct`)&&(h.has(t.el)?h.delete(t.el):h.add(t.el),C())}}let r=document.activeElement;r instanceof HTMLElement&&r!==document.body&&r.blur()}return k(),b(),D(),C(),window.addEventListener(`keydown`,N),window.addEventListener(`resize`,P),g.addEventListener(`click`,F),{update:A,destroy(){n||(n=!0,S(),m=null,h.clear(),window.removeEventListener(`keydown`,N),window.removeEventListener(`resize`,P),g.removeEventListener(`click`,F),g.remove())}}}let pg=[{key:`main`,id:`size-main`,label:`Main expression`,hint:`The big kanji prompt on each word card.`,limits:H.main},{key:`sub`,id:`size-sub`,label:`Reading & input`,hint:`The romaji reading under each word and the typing input.`,limits:H.sub},{key:`meaning`,id:`size-meaning`,label:`Definition`,hint:`The meaning shown on the active word while you hold Shift or click the word.`,limits:H.meaning}];function mg(e,t){return e.map(e=>`<optgroup label="${z(e.label)}">${e.options.map(e=>`<option value="${z(e.value)}"${e.value===t?` selected`:``}>${z(e.label)}</option>`).join(``)}</optgroup>`).join(``)}function hg(e,t,n){let r=n>t?(e-t)/(n-t)*100:0;return`${Math.round(r*10)/10}%`}function gg(e){let t=!1,n=!1,r=I(),i=q(),a=null,o=fn(e=>{t||n||(i=e,s(),a?.update(i))});function s(){let t=i;for(let n of pg){let r=e.querySelector(`input[data-slider="size"][data-size-key="${n.key}"]`);if(!r)continue;let i=n.key===`main`?t.mainFontSize:n.key===`sub`?t.subFontSize:t.meaningFontSize;r.value=String(i);let a=nr(i,n.key);m(r,a,i,n.limits.min,n.limits.max,a)}let n=e.querySelector(`input[data-slider="rows"]`);n&&(n.value=String(t.rowCount),m(n,String(t.rowCount),t.rowCount,U.min,U.max,`${t.rowCount} row${t.rowCount===1?``:`s`}`));let r=e.querySelector(`select[data-change="theme"]`);r&&(r.value=t.theme);let a=e.querySelector(`select[data-change="font"]`);a&&(a.value=t.font);let o=e.querySelector(`select[data-change="sound"]`);o&&(o.value=t.sound);let s=e.querySelector(`select[data-change="words-per-row"]`);s&&(s.value=t.wordsPerRow);let c={"spacing-normal":!t.tightSpacing,"spacing-tight":t.tightSpacing,"input-show":!t.inputBoxHidden,"input-hide":t.inputBoxHidden,"sound-on":t.soundOn,"sound-off":!t.soundOn,"reveal-on":t.failOnReveal,"reveal-off":!t.failOnReveal,"autoplay-on":t.autoplayAudio,"autoplay-off":!t.autoplayAudio};e.querySelectorAll(`[data-action]`).forEach(e=>{let t=e.dataset.action||``;if(!(t in c))return;let n=c[t];e.classList.toggle(`is-active`,n),e.setAttribute(`aria-pressed`,String(n))})}function c(){if(t)return;a?.destroy(),a=null,r=I(),i=q();let n=pg.map(e=>{let t=e.key===`main`?i.mainFontSize:e.key===`sub`?i.subFontSize:i.meaningFontSize,n=nr(t,e.key);return`<div class="kl-row">
+    </div>`,e.appendChild(g);let _=g.querySelector(`.tt-grid`),v=g.querySelector(`.tt-input-box`),y=g.querySelector(`.tt-input-text`);function b(){g.classList.toggle(`tt-no-input`,r.inputBoxHidden),g.classList.toggle(`tt-hide-romaji`,!1)}function x(){return l[s]??null}function S(){u!==null&&(clearTimeout(u),u=null),d!==null&&(clearTimeout(d),d=null)}function C(){if(n)return;let e=p?null:x();for(let t of l){let n=f&&t===e;t.el.classList.toggle(`tt-wrong`,n),t.el.classList.toggle(`tt-shake`,n),t.el.classList.toggle(`is-meaning`,t===e||h.has(t.el))}rg(l,e);let t=e&&m&&!f&&!p?m.getState():null;cg(l,e,t?{typed:t.typed,wrong:t.wrong}:null);let r=t?{chars:t.typed,wrong:t.wrong}:{chars:[],wrong:0};lg(v,y,r.chars,r.wrong),b()}function w(){n||f||p||(f=!0,m=null,u!==null&&clearTimeout(u),u=window.setTimeout(()=>{u=null,n||(f=!1,D(),C())},450),C())}function T(){if(n||f||p)return;let e=x();e&&(e.el.classList.remove(`tt-active`,`tt-wrong`,`tt-shake`),e.el.classList.add(`is-correct`)),m=null,s>=i-1?(p=!0,d!==null&&clearTimeout(d),d=window.setTimeout(()=>{d=null,n||E()},180)):(s+=1,o+=1,D()),C()}function E(){if(n||!p)return;let e=c,t=l.splice(0,i);for(let e of t)h.delete(e.el),e.el.remove();let u=l.length,d=e+a*i;for(let e=0;e<i;e+=1)l.push(_h(dg(d+e),u+e,r.font));c=e+i,o+=1,s=0,p=!1,ng(_,l,i),D(),C()}function D(){if(m=null,n)return;let e=x();e&&(m=new ph(um(e.card),{keepMistakes:!1,onKeySound:()=>dr(),onDisplayChange:()=>{n||f||p||C()},onMistake:()=>{n||f||p||w()},onComplete:()=>{n||f||p||T()}}))}function O(e){n||f||(p?e!==`Backspace`&&e.length===1&&(d!==null&&(clearTimeout(d),d=null),E(),!n&&m&&m.handleKey(e)):m?.handleKey(e))}function k(){c=o-s;let e=a*i;l=[];for(let t=0;t<e;t+=1)l.push(_h(dg(c+t),t,r.font));h.clear(),ng(_,l,i)}function A(e){if(n)return;let t=mh(e),c=B(Math.round(e.rowCount),U.min,U.max),u=t!==i||c!==a;if(r={...e},!u){b();for(let e of l)e.wordEl.className=`tt-word ${r.font}`;C();return}S();let d=!f&&!p?m:null;p&&(o+=1,s=0),f&&(d=null),f=!1,p=!1,d||(m=null),a=c,i=t,s>=i&&(s=i-1),k();let h=d?.word??null,g=x()?um(x().card):null;h&&g===h?m=d:D(),C()}function j(){for(let e of[`palette-overlay`,`profile-modal`,`theme-popover`]){let t=document.getElementById(e);if(t instanceof HTMLElement&&!t.hidden)return!0}return!1}function M(e){return e instanceof HTMLElement?e.isContentEditable?!0:!!e.closest(`input, select, textarea, button, a, [contenteditable="true"]`):!1}function N(e){if(n||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||j()||M(e.target))return;let t=document.activeElement;if(t instanceof HTMLElement&&t!==document.body&&M(t))return;let r=e.key;r===`Backspace`?(e.preventDefault(),O(`Backspace`)):r.length===1&&r!==` `&&(e.preventDefault(),O(r))}function P(){n||mh(r)!==i&&A(r)}function F(e){if(n)return;let t=e.target;if(t instanceof HTMLElement){let e=t.closest(`.tt-tile`);if(e&&_.contains(e)){let t=l.find(t=>t.el===e),n=x();t&&t!==n&&!t.el.classList.contains(`is-correct`)&&(h.has(t.el)?h.delete(t.el):h.add(t.el),C())}}let r=document.activeElement;r instanceof HTMLElement&&r!==document.body&&r.blur()}return k(),b(),D(),C(),window.addEventListener(`keydown`,N),window.addEventListener(`resize`,P),g.addEventListener(`click`,F),{update:A,destroy(){n||(n=!0,S(),m=null,h.clear(),window.removeEventListener(`keydown`,N),window.removeEventListener(`resize`,P),g.removeEventListener(`click`,F),g.remove())}}}let pg=[{key:`main`,id:`size-main`,label:`Main expression`,hint:`Big kanji prompt on each card.`,limits:H.main},{key:`sub`,id:`size-sub`,label:`Reading & input`,hint:`Romaji under each word and the typing input.`,limits:H.sub},{key:`meaning`,id:`size-meaning`,label:`Definition`,hint:`Meaning shown on the active word.`,limits:H.meaning}];function mg(e,t){return e.map(e=>`<optgroup label="${z(e.label)}">${e.options.map(e=>`<option value="${z(e.value)}"${e.value===t?` selected`:``}>${z(e.label)}</option>`).join(``)}</optgroup>`).join(``)}function hg(e,t,n){let r=n>t?(e-t)/(n-t)*100:0;return`${Math.round(r*10)/10}%`}function gg(e){let t=!1,n=!1,r=I(),i=q(),a=null,o=fn(e=>{t||n||(i=e,s(),a?.update(i))});function s(){let t=i;for(let n of pg){let r=e.querySelector(`input[data-slider="size"][data-size-key="${n.key}"]`);if(!r)continue;let i=n.key===`main`?t.mainFontSize:n.key===`sub`?t.subFontSize:t.meaningFontSize;r.value=String(i);let a=nr(i,n.key);m(r,a,i,n.limits.min,n.limits.max,a)}let n=e.querySelector(`input[data-slider="rows"]`);n&&(n.value=String(t.rowCount),m(n,String(t.rowCount),t.rowCount,U.min,U.max,`${t.rowCount} row${t.rowCount===1?``:`s`}`));let r=e.querySelector(`select[data-change="theme"]`);r&&(r.value=t.theme);let a=e.querySelector(`select[data-change="font"]`);a&&(a.value=t.font);let o=e.querySelector(`select[data-change="sound"]`);o&&(o.value=t.sound);let s=e.querySelector(`select[data-change="words-per-row"]`);s&&(s.value=t.wordsPerRow);let c={"spacing-normal":!t.tightSpacing,"spacing-tight":t.tightSpacing,"input-show":!t.inputBoxHidden,"input-hide":t.inputBoxHidden,"sound-on":t.soundOn,"sound-off":!t.soundOn,"reveal-on":t.failOnReveal,"reveal-off":!t.failOnReveal,"autoplay-on":t.autoplayAudio,"autoplay-off":!t.autoplayAudio};e.querySelectorAll(`[data-action]`).forEach(e=>{let t=e.dataset.action||``;if(!(t in c))return;let n=c[t];e.classList.toggle(`is-active`,n),e.setAttribute(`aria-pressed`,String(n))})}function c(){if(t)return;a?.destroy(),a=null,r=I(),i=q();let n=pg.map(e=>{let t=e.key===`main`?i.mainFontSize:e.key===`sub`?i.subFontSize:i.meaningFontSize,n=nr(t,e.key);return`<div class="kl-row">
         <label for="${e.id}" class="kl-row-label">${z(e.label)}</label>
         <div class="kl-row-body">
           <div class="kl-slider-line">
@@ -143,7 +143,7 @@
           </div>
           <p class="kl-hint">${z(e.hint)}</p>
         </div>
-      </div>`}).join(``),o=r.mistakeThreshold,s=o===null,c=s?``:String(o),u=s?`Mistake Book is off: no words are flagged or collected. Untick None or type a number to turn it back on.`:`Cumulative misses needed to put a word in the Mistake Book. Any whole number from 1 up (Session offers None or a Custom value). Each wrong key adds 1 miss; misses never reset.`,d=i.rowCount,f=String(d),p=`<button type="button" class="kl-seg-btn${i.tightSpacing?``:` is-active`}" data-action="spacing-normal" aria-pressed="${!i.tightSpacing}">Normal</button>
+      </div>`}).join(``),o=r.mistakeThreshold,s=o===null,c=s?``:String(o),u=s?`Mistake Book is off: no words are collected. Untick None or enter a number to enable.`:`Cumulative misses before a word joins the Mistake Book. Each wrong key adds 1; misses never reset.`,d=i.rowCount,f=String(d),p=`<button type="button" class="kl-seg-btn${i.tightSpacing?``:` is-active`}" data-action="spacing-normal" aria-pressed="${!i.tightSpacing}">Normal</button>
       <button type="button" class="kl-seg-btn${i.tightSpacing?` is-active`:``}" data-action="spacing-tight" aria-pressed="${i.tightSpacing}">No spaces</button>`,m=`<button type="button" class="kl-seg-btn${i.inputBoxHidden?``:` is-active`}" data-action="input-show" aria-pressed="${!i.inputBoxHidden}">Show</button>
       <button type="button" class="kl-seg-btn${i.inputBoxHidden?` is-active`:``}" data-action="input-hide" aria-pressed="${i.inputBoxHidden}">Hide</button>`,h=`<button type="button" class="kl-seg-btn${i.soundOn?` is-active`:``}" data-action="sound-on" aria-pressed="${i.soundOn}">${V(`volume`,14)} On</button>
       <button type="button" class="kl-seg-btn${i.soundOn?``:` is-active`}" data-action="sound-off" aria-pressed="${!i.soundOn}">${V(`volumeOff`,14)} Off</button>`,g=`<button type="button" class="kl-seg-btn${i.failOnReveal?` is-active`:``}" data-action="reveal-on" aria-pressed="${i.failOnReveal}">On</button>
@@ -158,113 +158,122 @@
 
         <div class="kl-config-grid">
           <div class="kl-config-main">
-            <section class="kl-panel kl-config-panel" aria-label="Typing card text">
-              <div class="kl-config-panel-head">
-                <div>
-                  <h2 class="kl-config-panel-title">Typing card text</h2>
-                  <p class="kl-hint kl-config-panel-sub">Only the typing card changes; menus and lists stay at normal size.</p>
+            <div class="kl-config-col">
+              <section class="kl-panel kl-config-panel" aria-label="Typing card text">
+                <div class="kl-config-panel-head">
+                  <div>
+                    <h2 class="kl-config-panel-title">Typing card text</h2>
+                    <p class="kl-hint kl-config-panel-sub">Changes the typing card only; menus and lists stay normal.</p>
+                  </div>
+                  <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="reset">${V(`rotateCcw`,12)} Reset to defaults</button>
                 </div>
-                <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="reset">${V(`rotateCcw`,12)} Reset to defaults</button>
-              </div>
-              <div class="kl-config-rows">${n}</div>
-            </section>
+                <div class="kl-config-rows">${n}</div>
+              </section>
 
-            <section class="kl-panel kl-config-panel" aria-label="Session and appearance">
-              <h2 class="kl-config-panel-title">Session &amp; appearance</h2>
-              <div class="kl-config-rows">
-                <div class="kl-row">
-                  <label for="mistake-threshold" class="kl-row-label">Mistake Book threshold</label>
-                  <div class="kl-row-body">
-                    <div class="kl-threshold-controls">
-                      <input id="mistake-threshold" type="number" class="kl-number-input kl-tabular" data-number="threshold" min="1" step="1" inputmode="numeric" placeholder="Off" value="${z(c)}"${s?` disabled`:``} aria-describedby="mistake-threshold-hint" />
-                      <label class="kl-check-row"><input type="checkbox" data-check="threshold-off"${s?` checked`:``} /><span>None (off)</span></label>
+              <section class="kl-panel kl-config-panel" aria-label="Appearance">
+                <h2 class="kl-config-panel-title">Appearance</h2>
+                <div class="kl-config-rows">
+                  <div class="kl-row">
+                    <label for="theme-select" class="kl-row-label">Color theme</label>
+                    <div class="kl-row-body">
+                      <select id="theme-select" class="kl-select kl-config-select" data-change="theme">${mg(_t,i.theme)}</select>
                     </div>
-                    <p id="mistake-threshold-hint" class="kl-hint">${z(u)}</p>
                   </div>
-                </div>
 
-                <div class="kl-row">
-                  <label for="theme-select" class="kl-row-label">Color theme</label>
-                  <div class="kl-row-body">
-                    <select id="theme-select" class="kl-select kl-config-select" data-change="theme">${mg(_t,i.theme)}</select>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <label for="font-select" class="kl-row-label">Japanese font</label>
-                  <div class="kl-row-body">
-                    <select id="font-select" class="kl-select kl-config-select" data-change="font">${mg(en,i.font)}</select>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <span id="spacing-label" class="kl-row-label">Word spacing</span>
-                  <div class="kl-row-body">
-                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="spacing-label">${p}</div>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <label for="row-count" class="kl-row-label">Visible rows</label>
-                  <div class="kl-row-body">
-                    <div class="kl-slider-line">
-                      <input id="row-count" type="range" class="kl-slider kl-config-slider" data-slider="rows" min="${U.min}" max="${U.max}" step="1" value="${d}" style="--pct: ${hg(d,U.min,U.max)}" aria-valuetext="${d} row${d===1?``:`s`}" />
-                      <output for="row-count" class="kl-slider-value kl-tabular" data-slider-output="rows" aria-live="polite">${f}</output>
+                  <div class="kl-row">
+                    <label for="font-select" class="kl-row-label">Japanese font</label>
+                    <div class="kl-row-body">
+                      <select id="font-select" class="kl-select kl-config-select" data-change="font">${mg(en,i.font)}</select>
                     </div>
-                    <p class="kl-hint">Rows of words shown around the active card.</p>
                   </div>
-                </div>
 
-                <div class="kl-row">
-                  <label for="words-per-row" class="kl-row-label">Words per row</label>
-                  <div class="kl-row-body">
-                    <select id="words-per-row" class="kl-select kl-config-select" data-change="words-per-row">
-                      <option value="${an}"${i.wordsPerRow===`auto`?` selected`:``}>Auto (${rr(an)})</option>
-                      ${Array.from({length:10},(e,t)=>t+1).map(e=>`<option value="${e}"${i.wordsPerRow===String(e)?` selected`:``}>${e} per row</option>`).join(``)}
-                    </select>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <span id="live-input-label" class="kl-row-label">Live input box</span>
-                  <div class="kl-row-body">
-                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="live-input-label">${m}</div>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <span id="sound-label" class="kl-row-label">Keystroke sound</span>
-                  <div class="kl-row-body">
-                    <div class="kl-config-sound-row">
-                      <div class="kl-seg kl-config-seg" role="group" aria-label="Keystroke sound on or off">${h}</div>
-                      <select id="sound-select" class="kl-select kl-config-select kl-config-sound-select" data-change="sound" aria-label="Keystroke sound">${mg(tn,i.sound)}</select>
+                  <div class="kl-row">
+                    <span id="spacing-label" class="kl-row-label">Word spacing</span>
+                    <div class="kl-row-body">
+                      <div class="kl-seg kl-config-seg" role="group" aria-labelledby="spacing-label">${p}</div>
                     </div>
-                    <p class="kl-hint">A short local tone for each key you press while typing. Nothing is downloaded.</p>
                   </div>
-                </div>
 
-                <div class="kl-row">
-                  <span id="fail-on-reveal-label" class="kl-row-label">Fail on reveal</span>
-                  <div class="kl-row-body">
-                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="fail-on-reveal-label">${g}</div>
-                    <p class="kl-hint">Using Tab to show romaji or Shift to show meanings counts as 1 miss and keeps the active word on screen. Turned off, both reveals are free. Also available in the TYPE Session panel.</p>
+                  <div class="kl-row">
+                    <label for="row-count" class="kl-row-label">Visible rows</label>
+                    <div class="kl-row-body">
+                      <div class="kl-slider-line">
+                        <input id="row-count" type="range" class="kl-slider kl-config-slider" data-slider="rows" min="${U.min}" max="${U.max}" step="1" value="${d}" style="--pct: ${hg(d,U.min,U.max)}" aria-valuetext="${d} row${d===1?``:`s`}" />
+                        <output for="row-count" class="kl-slider-value kl-tabular" data-slider-output="rows" aria-live="polite">${f}</output>
+                      </div>
+                      <p class="kl-hint">Rows shown around the active word.</p>
+                    </div>
                   </div>
-                </div>
 
-                <div class="kl-row">
-                  <span id="autoplay-audio-label" class="kl-row-label">Autoplay audio on correct word</span>
-                  <div class="kl-row-body">
-                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="autoplay-audio-label">${_}</div>
-                    <p class="kl-hint">Plays the word's card audio as soon as you complete it correctly, falling back to browser Japanese speech. Alt+P always plays the active word. Also available in the TYPE Session panel.</p>
+                  <div class="kl-row">
+                    <label for="words-per-row" class="kl-row-label">Words per row</label>
+                    <div class="kl-row-body">
+                      <select id="words-per-row" class="kl-select kl-config-select" data-change="words-per-row">
+                        <option value="${an}"${i.wordsPerRow===`auto`?` selected`:``}>Auto (${rr(an)})</option>
+                        ${Array.from({length:10},(e,t)=>t+1).map(e=>`<option value="${e}"${i.wordsPerRow===String(e)?` selected`:``}>${e} per row</option>`).join(``)}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="kl-row">
+                    <span id="live-input-label" class="kl-row-label">Live input box</span>
+                    <div class="kl-row-body">
+                      <div class="kl-seg kl-config-seg" role="group" aria-labelledby="live-input-label">${m}</div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </section>
+              </section>
+            </div>
+
+            <div class="kl-config-col">
+              <section class="kl-panel kl-config-panel" aria-label="Session and feedback">
+                <h2 class="kl-config-panel-title">Session &amp; feedback</h2>
+                <div class="kl-config-rows">
+                  <div class="kl-row">
+                    <label for="mistake-threshold" class="kl-row-label">Mistake Book threshold</label>
+                    <div class="kl-row-body">
+                      <div class="kl-threshold-controls">
+                        <input id="mistake-threshold" type="number" class="kl-number-input kl-tabular" data-number="threshold" min="1" step="1" inputmode="numeric" placeholder="Off" value="${z(c)}"${s?` disabled`:``} aria-describedby="mistake-threshold-hint" />
+                        <label class="kl-check-row"><input type="checkbox" data-check="threshold-off"${s?` checked`:``} /><span>None (off)</span></label>
+                      </div>
+                      <p id="mistake-threshold-hint" class="kl-hint">${z(u)}</p>
+                    </div>
+                  </div>
+
+                  <div class="kl-row">
+                    <span id="sound-label" class="kl-row-label">Keystroke sound</span>
+                    <div class="kl-row-body">
+                      <div class="kl-config-sound-row">
+                        <div class="kl-seg kl-config-seg" role="group" aria-label="Keystroke sound on or off">${h}</div>
+                        <select id="sound-select" class="kl-select kl-config-select kl-config-sound-select" data-change="sound" aria-label="Keystroke sound">${mg(tn,i.sound)}</select>
+                      </div>
+                      <p class="kl-hint">Short local tone per key; nothing is downloaded.</p>
+                    </div>
+                  </div>
+
+                  <div class="kl-row">
+                    <span id="fail-on-reveal-label" class="kl-row-label">Fail on reveal</span>
+                    <div class="kl-row-body">
+                      <div class="kl-seg kl-config-seg" role="group" aria-labelledby="fail-on-reveal-label">${g}</div>
+                      <p class="kl-hint">Tab or Shift reveals count as 1 miss and keep the word. Also in TYPE → Session.</p>
+                    </div>
+                  </div>
+
+                  <div class="kl-row">
+                    <span id="autoplay-audio-label" class="kl-row-label">Autoplay audio on correct word</span>
+                    <div class="kl-row-body">
+                      <div class="kl-seg kl-config-seg" role="group" aria-labelledby="autoplay-audio-label">${_}</div>
+                      <p class="kl-hint">Plays the word's card audio when you complete it; Alt+P always plays. Also in TYPE → Session.</p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
             <section class="kl-panel kl-config-panel kl-config-preview" aria-label="Typing card board preview">
               <div class="kl-config-panel-head">
                 <div>
                   <h2 class="kl-config-panel-title">Preview</h2>
-                  <p class="kl-hint kl-config-preview-note">A live TangoType-style board using your settings. Nothing you type here is saved.</p>
+                  <p class="kl-hint kl-config-preview-note">Live board preview with your settings. Typing here is never saved.</p>
                 </div>
               </div>
               <div class="kl-config-preview-stage" data-config-preview></div>

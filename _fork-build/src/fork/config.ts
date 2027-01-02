@@ -40,21 +40,21 @@ const SIZE_ROWS: {
     key: 'main',
     id: 'size-main',
     label: 'Main expression',
-    hint: 'The big kanji prompt on each word card.',
+    hint: 'Big kanji prompt on each card.',
     limits: SIZE_LIMITS.main,
   },
   {
     key: 'sub',
     id: 'size-sub',
     label: 'Reading & input',
-    hint: 'The romaji reading under each word and the typing input.',
+    hint: 'Romaji under each word and the typing input.',
     limits: SIZE_LIMITS.sub,
   },
   {
     key: 'meaning',
     id: 'size-meaning',
     label: 'Definition',
-    hint: 'The meaning shown on the active word while you hold Shift or click the word.',
+    hint: 'Meaning shown on the active word.',
     limits: SIZE_LIMITS.meaning,
   },
 ];
@@ -175,8 +175,8 @@ export function mountConfig(root: HTMLElement): ViewHandle {
     const thresholdOff = threshold === null;
     const thresholdValue = thresholdOff ? '' : String(threshold);
     const thresholdHint = thresholdOff
-      ? 'Mistake Book is off: no words are flagged or collected. Untick None or type a number to turn it back on.'
-      : 'Cumulative misses needed to put a word in the Mistake Book. Any whole number from 1 up (Session offers None or a Custom value). Each wrong key adds 1 miss; misses never reset.';
+      ? 'Mistake Book is off: no words are collected. Untick None or enter a number to enable.'
+      : 'Cumulative misses before a word joins the Mistake Book. Each wrong key adds 1; misses never reset.';
     const rows = appearance.rowCount;
     const rowsText = String(rows);
 
@@ -205,118 +205,127 @@ export function mountConfig(root: HTMLElement): ViewHandle {
 
         <div class="kl-config-grid">
           <div class="kl-config-main">
-            <section class="kl-panel kl-config-panel" aria-label="Typing card text">
-              <div class="kl-config-panel-head">
-                <div>
-                  <h2 class="kl-config-panel-title">Typing card text</h2>
-                  <p class="kl-hint kl-config-panel-sub">Only the typing card changes; menus and lists stay at normal size.</p>
+            <div class="kl-config-col">
+              <section class="kl-panel kl-config-panel" aria-label="Typing card text">
+                <div class="kl-config-panel-head">
+                  <div>
+                    <h2 class="kl-config-panel-title">Typing card text</h2>
+                    <p class="kl-hint kl-config-panel-sub">Changes the typing card only; menus and lists stay normal.</p>
+                  </div>
+                  <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="reset">${icon('rotateCcw', 12)} Reset to defaults</button>
                 </div>
-                <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="reset">${icon('rotateCcw', 12)} Reset to defaults</button>
-              </div>
-              <div class="kl-config-rows">${sizeHTML}</div>
-            </section>
+                <div class="kl-config-rows">${sizeHTML}</div>
+              </section>
 
-            <section class="kl-panel kl-config-panel" aria-label="Session and appearance">
-              <h2 class="kl-config-panel-title">Session &amp; appearance</h2>
-              <div class="kl-config-rows">
-                <div class="kl-row">
-                  <label for="mistake-threshold" class="kl-row-label">Mistake Book threshold</label>
-                  <div class="kl-row-body">
-                    <div class="kl-threshold-controls">
-                      <input id="mistake-threshold" type="number" class="kl-number-input kl-tabular" data-number="threshold" min="${MISTAKE_THRESHOLD_LIMITS.min}" step="${MISTAKE_THRESHOLD_LIMITS.step}" inputmode="numeric" placeholder="Off" value="${esc(thresholdValue)}"${thresholdOff ? ' disabled' : ''} aria-describedby="mistake-threshold-hint" />
-                      <label class="kl-check-row"><input type="checkbox" data-check="threshold-off"${thresholdOff ? ' checked' : ''} /><span>None (off)</span></label>
+              <section class="kl-panel kl-config-panel" aria-label="Appearance">
+                <h2 class="kl-config-panel-title">Appearance</h2>
+                <div class="kl-config-rows">
+                  <div class="kl-row">
+                    <label for="theme-select" class="kl-row-label">Color theme</label>
+                    <div class="kl-row-body">
+                      <select id="theme-select" class="kl-select kl-config-select" data-change="theme">${optionGroups(THEME_GROUPS, appearance.theme)}</select>
                     </div>
-                    <p id="mistake-threshold-hint" class="kl-hint">${esc(thresholdHint)}</p>
                   </div>
-                </div>
 
-                <div class="kl-row">
-                  <label for="theme-select" class="kl-row-label">Color theme</label>
-                  <div class="kl-row-body">
-                    <select id="theme-select" class="kl-select kl-config-select" data-change="theme">${optionGroups(THEME_GROUPS, appearance.theme)}</select>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <label for="font-select" class="kl-row-label">Japanese font</label>
-                  <div class="kl-row-body">
-                    <select id="font-select" class="kl-select kl-config-select" data-change="font">${optionGroups(FONT_GROUPS, appearance.font)}</select>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <span id="spacing-label" class="kl-row-label">Word spacing</span>
-                  <div class="kl-row-body">
-                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="spacing-label">${wordSpacingButtons}</div>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <label for="row-count" class="kl-row-label">Visible rows</label>
-                  <div class="kl-row-body">
-                    <div class="kl-slider-line">
-                      <input id="row-count" type="range" class="kl-slider kl-config-slider" data-slider="rows" min="${ROW_LIMITS.min}" max="${ROW_LIMITS.max}" step="1" value="${rows}" style="--pct: ${percent(rows, ROW_LIMITS.min, ROW_LIMITS.max)}" aria-valuetext="${rows} row${rows === 1 ? '' : 's'}" />
-                      <output for="row-count" class="kl-slider-value kl-tabular" data-slider-output="rows" aria-live="polite">${rowsText}</output>
+                  <div class="kl-row">
+                    <label for="font-select" class="kl-row-label">Japanese font</label>
+                    <div class="kl-row-body">
+                      <select id="font-select" class="kl-select kl-config-select" data-change="font">${optionGroups(FONT_GROUPS, appearance.font)}</select>
                     </div>
-                    <p class="kl-hint">Rows of words shown around the active card.</p>
                   </div>
-                </div>
 
-                <div class="kl-row">
-                  <label for="words-per-row" class="kl-row-label">Words per row</label>
-                  <div class="kl-row-body">
-                    <select id="words-per-row" class="kl-select kl-config-select" data-change="words-per-row">
-                      <option value="${WORDS_PER_ROW_AUTO}"${appearance.wordsPerRow === WORDS_PER_ROW_AUTO ? ' selected' : ''}>Auto (${wordsPerRowLabel(WORDS_PER_ROW_AUTO)})</option>
-                      ${Array.from({ length: 10 }, (_, index) => index + 1)
-                        .map(
-                          (value) =>
-                            `<option value="${value}"${appearance.wordsPerRow === String(value) ? ' selected' : ''}>${value} per row</option>`,
-                        )
-                        .join('')}
-                    </select>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <span id="live-input-label" class="kl-row-label">Live input box</span>
-                  <div class="kl-row-body">
-                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="live-input-label">${liveInputButtons}</div>
-                  </div>
-                </div>
-
-                <div class="kl-row">
-                  <span id="sound-label" class="kl-row-label">Keystroke sound</span>
-                  <div class="kl-row-body">
-                    <div class="kl-config-sound-row">
-                      <div class="kl-seg kl-config-seg" role="group" aria-label="Keystroke sound on or off">${soundButtons}</div>
-                      <select id="sound-select" class="kl-select kl-config-select kl-config-sound-select" data-change="sound" aria-label="Keystroke sound">${optionGroups(SOUND_GROUPS, appearance.sound)}</select>
+                  <div class="kl-row">
+                    <span id="spacing-label" class="kl-row-label">Word spacing</span>
+                    <div class="kl-row-body">
+                      <div class="kl-seg kl-config-seg" role="group" aria-labelledby="spacing-label">${wordSpacingButtons}</div>
                     </div>
-                    <p class="kl-hint">A short local tone for each key you press while typing. Nothing is downloaded.</p>
                   </div>
-                </div>
 
-                <div class="kl-row">
-                  <span id="fail-on-reveal-label" class="kl-row-label">Fail on reveal</span>
-                  <div class="kl-row-body">
-                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="fail-on-reveal-label">${revealButtons}</div>
-                    <p class="kl-hint">Using Tab to show romaji or Shift to show meanings counts as 1 miss and keeps the active word on screen. Turned off, both reveals are free. Also available in the TYPE Session panel.</p>
+                  <div class="kl-row">
+                    <label for="row-count" class="kl-row-label">Visible rows</label>
+                    <div class="kl-row-body">
+                      <div class="kl-slider-line">
+                        <input id="row-count" type="range" class="kl-slider kl-config-slider" data-slider="rows" min="${ROW_LIMITS.min}" max="${ROW_LIMITS.max}" step="1" value="${rows}" style="--pct: ${percent(rows, ROW_LIMITS.min, ROW_LIMITS.max)}" aria-valuetext="${rows} row${rows === 1 ? '' : 's'}" />
+                        <output for="row-count" class="kl-slider-value kl-tabular" data-slider-output="rows" aria-live="polite">${rowsText}</output>
+                      </div>
+                      <p class="kl-hint">Rows shown around the active word.</p>
+                    </div>
                   </div>
-                </div>
 
-                <div class="kl-row">
-                  <span id="autoplay-audio-label" class="kl-row-label">Autoplay audio on correct word</span>
-                  <div class="kl-row-body">
-                    <div class="kl-seg kl-config-seg" role="group" aria-labelledby="autoplay-audio-label">${autoplayButtons}</div>
-                    <p class="kl-hint">Plays the word's card audio as soon as you complete it correctly, falling back to browser Japanese speech. Alt+P always plays the active word. Also available in the TYPE Session panel.</p>
+                  <div class="kl-row">
+                    <label for="words-per-row" class="kl-row-label">Words per row</label>
+                    <div class="kl-row-body">
+                      <select id="words-per-row" class="kl-select kl-config-select" data-change="words-per-row">
+                        <option value="${WORDS_PER_ROW_AUTO}"${appearance.wordsPerRow === WORDS_PER_ROW_AUTO ? ' selected' : ''}>Auto (${wordsPerRowLabel(WORDS_PER_ROW_AUTO)})</option>
+                        ${Array.from({ length: 10 }, (_, index) => index + 1)
+                          .map(
+                            (value) =>
+                              `<option value="${value}"${appearance.wordsPerRow === String(value) ? ' selected' : ''}>${value} per row</option>`,
+                          )
+                          .join('')}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="kl-row">
+                    <span id="live-input-label" class="kl-row-label">Live input box</span>
+                    <div class="kl-row-body">
+                      <div class="kl-seg kl-config-seg" role="group" aria-labelledby="live-input-label">${liveInputButtons}</div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </section>
+              </section>
+            </div>
+
+            <div class="kl-config-col">
+              <section class="kl-panel kl-config-panel" aria-label="Session and feedback">
+                <h2 class="kl-config-panel-title">Session &amp; feedback</h2>
+                <div class="kl-config-rows">
+                  <div class="kl-row">
+                    <label for="mistake-threshold" class="kl-row-label">Mistake Book threshold</label>
+                    <div class="kl-row-body">
+                      <div class="kl-threshold-controls">
+                        <input id="mistake-threshold" type="number" class="kl-number-input kl-tabular" data-number="threshold" min="${MISTAKE_THRESHOLD_LIMITS.min}" step="${MISTAKE_THRESHOLD_LIMITS.step}" inputmode="numeric" placeholder="Off" value="${esc(thresholdValue)}"${thresholdOff ? ' disabled' : ''} aria-describedby="mistake-threshold-hint" />
+                        <label class="kl-check-row"><input type="checkbox" data-check="threshold-off"${thresholdOff ? ' checked' : ''} /><span>None (off)</span></label>
+                      </div>
+                      <p id="mistake-threshold-hint" class="kl-hint">${esc(thresholdHint)}</p>
+                    </div>
+                  </div>
+
+                  <div class="kl-row">
+                    <span id="sound-label" class="kl-row-label">Keystroke sound</span>
+                    <div class="kl-row-body">
+                      <div class="kl-config-sound-row">
+                        <div class="kl-seg kl-config-seg" role="group" aria-label="Keystroke sound on or off">${soundButtons}</div>
+                        <select id="sound-select" class="kl-select kl-config-select kl-config-sound-select" data-change="sound" aria-label="Keystroke sound">${optionGroups(SOUND_GROUPS, appearance.sound)}</select>
+                      </div>
+                      <p class="kl-hint">Short local tone per key; nothing is downloaded.</p>
+                    </div>
+                  </div>
+
+                  <div class="kl-row">
+                    <span id="fail-on-reveal-label" class="kl-row-label">Fail on reveal</span>
+                    <div class="kl-row-body">
+                      <div class="kl-seg kl-config-seg" role="group" aria-labelledby="fail-on-reveal-label">${revealButtons}</div>
+                      <p class="kl-hint">Tab or Shift reveals count as 1 miss and keep the word. Also in TYPE → Session.</p>
+                    </div>
+                  </div>
+
+                  <div class="kl-row">
+                    <span id="autoplay-audio-label" class="kl-row-label">Autoplay audio on correct word</span>
+                    <div class="kl-row-body">
+                      <div class="kl-seg kl-config-seg" role="group" aria-labelledby="autoplay-audio-label">${autoplayButtons}</div>
+                      <p class="kl-hint">Plays the word's card audio when you complete it; Alt+P always plays. Also in TYPE → Session.</p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
             <section class="kl-panel kl-config-panel kl-config-preview" aria-label="Typing card board preview">
               <div class="kl-config-panel-head">
                 <div>
                   <h2 class="kl-config-panel-title">Preview</h2>
-                  <p class="kl-hint kl-config-preview-note">A live TangoType-style board using your settings. Nothing you type here is saved.</p>
+                  <p class="kl-hint kl-config-preview-note">Live board preview with your settings. Typing here is never saved.</p>
                 </div>
               </div>
               <div class="kl-config-preview-stage" data-config-preview></div>
