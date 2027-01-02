@@ -1,7 +1,7 @@
 # `mekuri` (formerly `kotoba-lab`): Project State
 
 ## Status
-- Active; latest local work: compact UI pass across the whole app; prior batches removed the completed-word checkmark and compacted Config/Mistake Book with help tooltips (2027-01-02, local commits this session, no deploy).
+- Active; latest local work: smoothed the wrong-word shake; prior batch compacted the whole UI; earlier batches removed the checkmark and compacted Config/Mistake Book with help tooltips (2027-01-02, local commits this session, no deploy).
 - Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); no push/deploy this batch.
 
 ## Stack & Commands
@@ -13,7 +13,7 @@
 
 ## Conventions & Gotchas
 - Anki is read-only: never add `answerCards` or write to Anki.
-- Every wrong key adds 1 miss, shakes (~280 ms) and retries the same word after ~450 ms lock; miss tallies are red (`--bad`); active word bright, unfinished non-active dim, completed words green (`--good` on word/romaji, no checkmark); active romaji flows per key (typed bright/bold, next char accent + 2px underline, rest dim).
+- Every wrong key adds 1 miss, shakes (~320 ms, smooth dense sine-decay `translate3d`) and retries the same word after ~450 ms lock; miss tallies are red (`--bad`); active word bright, unfinished non-active dim, completed words green (`--good` on word/romaji, no checkmark); active romaji flows per key (typed bright/bold, next char accent + 2px underline, rest dim).
 - Reduced motion still plays the wrong-word shake; other feedback becomes instant.
 - Config Preview (`fork/configPreview.ts`): 18 sample words, current rows × words per row, font/sizes/spacing/theme; typing never writes history/snapshots/cache; keys ignored while a Config control or modal is focused. Full-width below settings.
 - Config layout: compact left-aligned header, three side-by-side settings cards on desktop (`Typing card text` | `Appearance` | `Session & feedback`), single column ≤920px; Preview full width below with tighter tiles/input and no tile history row. Color theme and Word spacing rows are removed from Config (theme stays in footer picker/Ctrl+K; word spacing stays Normal). Threshold number input hides native spinners and aligns with the `None (off)` checkbox.
@@ -35,9 +35,10 @@
 - Help tooltip batch: removed Config Color theme + Word spacing rows, converted help small print in Config/Mistakes/Anki/Profile/Progress to info triggers, aligned compact threshold controls, rebuilt compact Mistake Book header/rows/stats; `npm run build` + `node --check app.js` OK; docs updated; local commit `620a04b`.
 - Removed the completed-word checkmark from `createTile` (`boardTiles.ts`); completed words still turn green via `--good`; rebuilt/checked; docs updated; local commit this batch.
 - Compact UI pass: slimmer desktop navbar/footer, removed redundant footer Ctrl+K hint and dead `.tt-tile-mark` CSS; tightened headers, panels and spacing across TYPE, Session, Summary, Config, Anki, Progress, Mistake Book, Profile, palette and theme picker; mobile target sizes kept; `style.css` + `index.html`; rebuild/check OK; local commit this batch.
+- Smooth wrong-word shake: `tt-shake` now 320ms `linear` with 21 densely sampled decaying-sine horizontal `translate3d` keyframes (no rotation) for glide between direction changes; reduced-motion shake preserved; `style.css` only; rebuild/check OK; local commit this batch.
 
 ## Next Steps
-- Await Seki's browser check of the compact UI pass (nav/footer, TYPE, Summary, Anki, Progress, Profile, palette/theme).
+- Await Seki's browser check of the smoother wrong-word shake and the compact UI pass.
 - Deploy only when approved (`npm run deploy`).
 - Local folder rename `Kotoba Lab` → `Mekuri` remains pending until the folder is released.
 - Known: Google Fonts need network; Google sign-in is wired and local-only; long words wrap in narrow tiles.

@@ -9814,7 +9814,7 @@ body.palette-open {
     border-color: var(--bad);
     background: color-mix(in srgb, var(--bad) 16%, var(--surface));
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 38%, transparent);
-    animation: tt-shake 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: tt-shake 320ms linear both;
 }
 
 .tt-tile.is-correct {
@@ -9824,26 +9824,30 @@ body.palette-open {
     cursor: default;
 }
 
+/* Smooth horizontal sine decay sampled densely so the tile glides between
+   directions instead of snapping at a few eased keyframes. */
 @keyframes tt-shake {
-    0%,
-    100% {
-        transform: translateX(0) rotate(0deg);
-    }
-    16% {
-        transform: translateX(-6px) rotate(-0.45deg);
-    }
-    34% {
-        transform: translateX(5px) rotate(0.35deg);
-    }
-    52% {
-        transform: translateX(-4px) rotate(-0.25deg);
-    }
-    70% {
-        transform: translateX(3px);
-    }
-    86% {
-        transform: translateX(-1px);
-    }
+    0% { transform: translate3d(0, 0, 0); }
+    5% { transform: translate3d(-3.38px, 0, 0); }
+    10% { transform: translate3d(-4.57px, 0, 0); }
+    15% { transform: translate3d(-3.08px, 0, 0); }
+    20% { transform: translate3d(0, 0, 0); }
+    25% { transform: translate3d(2.77px, 0, 0); }
+    30% { transform: translate3d(3.69px, 0, 0); }
+    35% { transform: translate3d(2.45px, 0, 0); }
+    40% { transform: translate3d(0, 0, 0); }
+    45% { transform: translate3d(-2.13px, 0, 0); }
+    50% { transform: translate3d(-2.77px, 0, 0); }
+    55% { transform: translate3d(-1.79px, 0, 0); }
+    60% { transform: translate3d(0, 0, 0); }
+    65% { transform: translate3d(1.45px, 0, 0); }
+    70% { transform: translate3d(1.8px, 0, 0); }
+    75% { transform: translate3d(1.09px, 0, 0); }
+    80% { transform: translate3d(0, 0, 0); }
+    85% { transform: translate3d(-0.7px, 0, 0); }
+    90% { transform: translate3d(-0.71px, 0, 0); }
+    95% { transform: translate3d(-0.28px, 0, 0); }
+    100% { transform: translate3d(0, 0, 0); }
 }
 
 @keyframes tt-blink {
