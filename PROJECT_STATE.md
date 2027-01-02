@@ -1,7 +1,7 @@
 # `mekuri` (formerly `kotoba-lab`): Project State
 
 ## Status
-- Active; latest local work: removed the completed-word checkmark; prior batch compacted Config/Mistake Book with help tooltips (2027-01-02, local commits this session, no deploy).
+- Active; latest local work: compact UI pass across the whole app; prior batches removed the completed-word checkmark and compacted Config/Mistake Book with help tooltips (2027-01-02, local commits this session, no deploy).
 - Live site: `https://mekuri.uogh.workers.dev/` (Cloudflare Worker `mekuri`, static assets, account `uogh`); no push/deploy this batch.
 
 ## Stack & Commands
@@ -34,9 +34,10 @@
 - Green completed words: `.tt-tile.is-correct` / `.is-cleared` word, romaji and checkmark use `var(--good)`; `style.css` only, docs updated. Committed `83f16fb`.
 - Help tooltip batch: removed Config Color theme + Word spacing rows, converted help small print in Config/Mistakes/Anki/Profile/Progress to info triggers, aligned compact threshold controls, rebuilt compact Mistake Book header/rows/stats; `npm run build` + `node --check app.js` OK; docs updated; local commit `620a04b`.
 - Removed the completed-word checkmark from `createTile` (`boardTiles.ts`); completed words still turn green via `--good`; rebuilt/checked; docs updated; local commit this batch.
+- Compact UI pass: slimmer desktop navbar/footer, removed redundant footer Ctrl+K hint and dead `.tt-tile-mark` CSS; tightened headers, panels and spacing across TYPE, Session, Summary, Config, Anki, Progress, Mistake Book, Profile, palette and theme picker; mobile target sizes kept; `style.css` + `index.html`; rebuild/check OK; local commit this batch.
 
 ## Next Steps
-- Await Seki's browser check of the removed checkmark, help tooltips, compact Config threshold row and compact Mistake Book.
+- Await Seki's browser check of the compact UI pass (nav/footer, TYPE, Summary, Anki, Progress, Profile, palette/theme).
 - Deploy only when approved (`npm run deploy`).
 - Local folder rename `Kotoba Lab` → `Mekuri` remains pending until the folder is released.
 - Known: Google Fonts need network; Google sign-in is wired and local-only; long words wrap in narrow tiles.

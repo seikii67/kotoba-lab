@@ -7738,25 +7738,6 @@ body.typing-focus .top-navbar {
     color: var(--faint);
 }
 
-.footer-hint {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.footer-hint kbd {
-    display: inline-block;
-    padding: 1px 5px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--text) 5%, transparent);
-    color: var(--muted);
-    font-family: inherit;
-    font-size: 0.66rem;
-    font-weight: 600;
-    line-height: 1.4;
-}
-
 .footer-version {
     color: var(--faint);
     font-variant-numeric: tabular-nums;
@@ -9755,19 +9736,6 @@ body.palette-open {
         border-color 180ms ease;
 }
 
-.tt-tile-mark {
-    position: absolute;
-    top: 6px;
-    right: 8px;
-    font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.68rem;
-    font-weight: 700;
-    line-height: 1;
-    color: var(--muted);
-    opacity: 0;
-    transition: opacity 140ms ease;
-}
-
 .tt-word {
     max-width: 100%;
     font-size: var(--kanji-font-size);
@@ -9825,10 +9793,6 @@ body.palette-open {
     background: color-mix(in srgb, var(--good) 6%, color-mix(in srgb, var(--surface) 40%, transparent));
 }
 
-.tt-tile.is-cleared .tt-tile-mark {
-    opacity: 1;
-}
-
 .tt-tile.tt-active {
     opacity: 1;
     border-color: color-mix(in srgb, var(--accent-main) 42%, var(--line));
@@ -9860,11 +9824,6 @@ body.palette-open {
     cursor: default;
 }
 
-.tt-tile.is-correct .tt-tile-mark {
-    opacity: 1;
-    animation: tt-mark-pop 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 @keyframes tt-shake {
     0%,
     100% {
@@ -9884,17 +9843,6 @@ body.palette-open {
     }
     86% {
         transform: translateX(-1px);
-    }
-}
-
-@keyframes tt-mark-pop {
-    from {
-        opacity: 0;
-        transform: scale(0.72);
-    }
-    to {
-        opacity: 1;
-        transform: scale(1);
     }
 }
 
@@ -10910,12 +10858,6 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     line-height: 1.25;
 }
 
-.tt-tile-mark {
-    top: 0;
-    right: 2px;
-    font-size: 0.6rem;
-}
-
 .tt-tile-history {
     min-height: 9px;
     height: 9px;
@@ -11015,16 +10957,11 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
     text-shadow: none;
 }
 
-.tt-tile.tt-active .tt-tile-mark {
-    opacity: 0;
-}
-
 .tt-tile:not(.tt-active) .tt-word {
     color: color-mix(in srgb, var(--muted) 75%, var(--bg));
 }
 
-.tt-tile:not(.tt-active) .tt-romaji,
-.tt-tile:not(.tt-active) .tt-tile-mark {
+.tt-tile:not(.tt-active) .tt-romaji {
     color: color-mix(in srgb, var(--muted) 90%, var(--bg));
 }
 
@@ -11781,5 +11718,954 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
 
     .kl-mistakes-view .kl-mistakes-review-btn {
         width: 100%;
+    }
+}
+
+/* ==========================================================================
+   COMPACT UI PASS — tighter spacing across every view
+   ========================================================================== */
+
+/* ---------- desktop navigation + footer chrome ---------- */
+
+@media (min-width: 701px) {
+    .top-navbar .nav-content {
+        padding: 6px max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px));
+        padding-top: calc(6px + env(safe-area-inset-top, 0px));
+        gap: 8px;
+    }
+
+    .top-navbar .nav-brand {
+        gap: 6px;
+        font-size: 0.98rem;
+    }
+
+    .top-navbar .logo-text {
+        font-size: 0.98rem;
+    }
+
+    .top-navbar .logo-dot {
+        width: 8px;
+        height: 8px;
+    }
+
+    .top-navbar .nav-actions {
+        gap: 1px;
+        margin-left: 4px;
+    }
+
+    .top-navbar .nav-btn {
+        gap: 5px;
+        padding: 5px 9px;
+        font-size: 0.8rem;
+    }
+
+    .top-navbar .nav-btn svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    .nav-tools {
+        gap: 2px;
+    }
+
+    .palette-trigger {
+        height: 32px;
+        gap: 5px;
+        padding: 0 8px 0 6px;
+        border-radius: 8px;
+        font-size: 0.74rem;
+    }
+
+    .palette-trigger svg {
+        width: 13px;
+        height: 13px;
+    }
+
+    .palette-trigger-kbd {
+        padding: 1px 4px;
+        font-size: 0.58rem;
+    }
+
+    .nav-profile {
+        height: 32px;
+        max-width: 190px;
+        gap: 5px;
+        padding: 0 8px 0 3px;
+        font-size: 0.76rem;
+    }
+
+    .profile-chip-avatar {
+        width: 24px;
+        height: 24px;
+        font-size: 0.7rem;
+    }
+}
+
+.app-footer {
+    padding: 4px max(16px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+}
+
+.app-footer-inner {
+    gap: 4px 8px;
+    font-size: 0.72rem;
+    line-height: 1.4;
+}
+
+.footer-theme-btn {
+    padding: 2px 6px;
+    font-size: 0.72rem;
+}
+
+/* ---------- shared page chrome ---------- */
+
+.kl-view {
+    padding: 12px 0 14px;
+}
+
+.kl-view-header {
+    margin: 0 auto 0.7rem;
+}
+
+.kl-view-eyebrow {
+    margin-bottom: 0.12rem;
+    font-size: 0.7rem;
+}
+
+.kl-view-title,
+.kl-title {
+    font-size: clamp(1.3rem, 2.2vw, 1.55rem);
+}
+
+.kl-view-lead,
+.kl-lede {
+    margin-top: 0.25rem;
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+
+.kl-page {
+    padding-block: 8px 6px;
+}
+
+.kl-head {
+    margin-bottom: 0.65rem;
+}
+
+.kl-panel {
+    border-radius: 11px;
+}
+
+.kl-panel-pad {
+    padding: 0.7rem 0.85rem 0.8rem;
+}
+
+.kl-stack-lg {
+    gap: 0.65rem;
+}
+
+.kl-btn-lg {
+    --kl-btn-pad-x: 0.9rem;
+    padding: 0.52rem 0.9rem;
+    border-radius: 9px;
+    font-size: 0.86rem;
+}
+
+.kl-help-btn {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+.kl-title-with-help,
+.kl-panel-title-row,
+.kl-label-with-help {
+    gap: 0.08rem 0.22rem;
+}
+
+/* ---------- TYPE header, session popover, board ---------- */
+
+.kl-main > .tt-page {
+    padding-top: 4px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+}
+
+.tt-page > .tt-shell,
+.tt-shell {
+    gap: 5px;
+}
+
+.tt-head {
+    gap: 4px;
+}
+
+.tt-head-row {
+    gap: 5px;
+}
+
+.tt-tabs {
+    gap: 1px;
+    padding: 2px;
+    border-radius: 10px;
+}
+
+.tt-tab {
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 7px;
+    font-size: 0.76rem;
+}
+
+.tt-head-tools {
+    gap: 4px;
+}
+
+.tt-tool {
+    width: 29px;
+    height: 29px;
+    border-radius: 8px;
+}
+
+.tt-session-toggle {
+    height: 29px;
+    gap: 4px;
+    padding: 0 7px 0 8px;
+    font-size: 0.74rem;
+}
+
+.tt-head-meta {
+    gap: 3px 6px;
+    font-size: 0.74rem;
+}
+
+.tt-deck-kind {
+    font-size: 0.68rem;
+}
+
+.tt-session-pop {
+    top: calc(100% + 4px);
+    gap: 8px;
+    padding: 9px;
+    border-radius: 12px;
+}
+
+.tt-chips {
+    gap: 5px 12px;
+    padding: 7px 10px 8px;
+}
+
+.tt-session-pop .tt-chips {
+    gap: 5px 12px;
+    padding: 0;
+}
+
+.tt-chip-group {
+    gap: 2px;
+}
+
+.tt-chip-label {
+    font-size: 0.66rem;
+}
+
+.tt-chip-row {
+    gap: 3px;
+}
+
+.tt-chip {
+    gap: 4px;
+    padding: 2px 8px;
+    font-size: 0.72rem;
+}
+
+.tt-chip-hint {
+    font-size: 0.64rem;
+}
+
+.tt-shortcuts {
+    gap: 4px 10px;
+    padding-top: 7px;
+    font-size: 0.68rem;
+}
+
+.tt-key {
+    padding: 1px 5px;
+    font-size: 0.64rem;
+}
+
+.tt-book-note {
+    gap: 5px 8px;
+    padding: 6px 10px;
+    font-size: 0.72rem;
+}
+
+.tt-stage {
+    min-height: 340px;
+}
+
+.tt-state {
+    min-height: 300px;
+    gap: 8px;
+    padding: 24px 16px;
+}
+
+.tt-board {
+    gap: 5px;
+}
+
+.tt-hint-row {
+    min-height: 1.3em;
+    gap: 3px 8px;
+    font-size: 0.62rem;
+}
+
+.tt-grid {
+    gap: 3px;
+}
+
+.tt-row {
+    gap: 2px 10px;
+}
+
+.tt-tile-history {
+    min-height: 8px;
+    height: 8px;
+}
+
+.tt-input-box {
+    min-height: 36px;
+    padding: 5px 12px;
+}
+
+.tt-footer {
+    font-size: 0.66rem;
+}
+
+/* ---------- SUMMARY ---------- */
+
+.kl-summary-grid.tt-summary-grid {
+    margin-bottom: 0.65rem;
+}
+
+.tt-summary-grid .kl-summary-stat {
+    padding: 0.6rem 0.7rem;
+}
+
+.tt-summary-grid .kl-stat-num {
+    font-size: clamp(1.1rem, 1.8vw, 1.4rem);
+}
+
+.kl-stat-label {
+    margin-top: 0.15rem;
+    font-size: 0.74rem;
+}
+
+.kl-stat-sub {
+    margin-top: 0.05rem;
+    font-size: 0.69rem;
+}
+
+.kl-section-head {
+    gap: 0.2rem 0.6rem;
+    margin-bottom: 0.4rem;
+}
+
+.kl-section-title {
+    font-size: 0.88rem;
+}
+
+.kl-section-note {
+    font-size: 0.69rem;
+}
+
+.kl-summary-item {
+    padding: 0.42rem 0;
+}
+
+@media (min-width: 701px) {
+    .kl-summary-item {
+        gap: 0.7rem;
+    }
+}
+
+.kl-summary-item-tight {
+    padding: 0.34rem 0;
+}
+
+.kl-summary-prompt-sm {
+    font-size: 0.94rem;
+}
+
+.kl-summary-reading {
+    font-size: 0.8rem;
+}
+
+.kl-summary-meaning {
+    margin-top: 0.05rem;
+    font-size: 0.77rem;
+    line-height: 1.35;
+}
+
+.kl-summary-time {
+    font-size: 0.72rem;
+}
+
+.kl-summary-empty {
+    padding-top: 0.1rem;
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+
+.tt-summary-note {
+    margin-top: 0.65rem;
+    font-size: 0.74rem;
+    line-height: 1.4;
+}
+
+.kl-summary-actions {
+    gap: 0.45rem;
+    margin-top: 0.7rem;
+}
+
+/* ---------- CONFIG ---------- */
+
+.kl-config-view.kl-view {
+    padding: 6px 0 10px;
+}
+
+.kl-config-header {
+    margin-bottom: 0.4rem;
+}
+
+.kl-config-main {
+    gap: 0.45rem;
+}
+
+.kl-config-view .kl-config-panel {
+    gap: 0.25rem;
+    padding: 0.42rem 0.55rem 0.48rem;
+}
+
+.kl-config-view .kl-row {
+    padding: 0.16rem 0;
+}
+
+.kl-config-view .kl-row-label {
+    font-size: 0.75rem;
+}
+
+.kl-config-view .kl-row-body .kl-hint {
+    font-size: 0.7rem;
+}
+
+.kl-config-view .kl-row-body .kl-select {
+    padding: 0.22rem 1.7rem 0.22rem 0.5rem;
+    font-size: 0.77rem;
+}
+
+.kl-config-view .kl-number-input {
+    padding: 0.22rem 0.4rem;
+    font-size: 0.77rem;
+}
+
+.kl-config-view .kl-seg-btn {
+    padding: 0.16rem 0.45rem;
+    font-size: 0.73rem;
+}
+
+.kl-config-view .kl-config-preview {
+    padding: 0.4rem 0.55rem 0.45rem;
+}
+
+/* ---------- ANKI ---------- */
+
+.kl-anki-form {
+    margin-top: 0;
+}
+
+.kl-anki-mapping {
+    gap: 0.4rem;
+}
+
+.kl-anki-mapping-lead {
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+
+.kl-anki-mapping-body {
+    margin-top: 0.1rem;
+}
+
+.kl-anki-view .kl-config-panel {
+    padding: 0.6rem 0.75rem 0.65rem;
+}
+
+.kl-anki-view .kl-config-panel-title {
+    font-size: 0.88rem;
+}
+
+.kl-anki-aside {
+    gap: 0.65rem;
+}
+
+@media (min-width: 921px) {
+    .kl-anki-grid {
+        grid-template-columns: minmax(0, 1fr) 264px;
+        gap: 0.65rem;
+        margin-bottom: 0.65rem;
+    }
+}
+
+.kl-model-list {
+    gap: 0.55rem;
+}
+
+.kl-model-block {
+    gap: 0.5rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: 10px;
+}
+
+.kl-model-head {
+    gap: 0.5rem;
+}
+
+.kl-model-name {
+    font-size: 0.9rem;
+}
+
+.kl-mapping-grid {
+    gap: 0.45rem;
+}
+
+.kl-mapping-label {
+    margin-bottom: 0.18rem;
+}
+
+.kl-mapping-select {
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+    font-size: 0.77rem;
+}
+
+.kl-word-sample {
+    gap: 0.15rem 0.4rem;
+    padding: 0.32rem 0.5rem;
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+
+.kl-word-sample-prompt {
+    font-size: 0.95rem;
+}
+
+.kl-desk-stats {
+    gap: 0.35rem;
+}
+
+.kl-desk-stat {
+    padding: 0.45rem 0.3rem;
+    border-radius: 8px;
+}
+
+.kl-desk-value {
+    font-size: 1.15rem;
+}
+
+.kl-desk-label {
+    margin-top: 0.1rem;
+    font-size: 0.66rem;
+}
+
+/* ---------- PROGRESS ---------- */
+
+.kl-progress-stats {
+    gap: 0.45rem;
+    margin-bottom: 0.65rem;
+}
+
+.kl-progress-stat {
+    gap: 0.1rem;
+    padding: 0.55rem 0.7rem;
+}
+
+.kl-progress-stat-label {
+    font-size: 0.69rem;
+}
+
+.kl-progress-stat-value {
+    font-size: 1.25rem;
+}
+
+.kl-progress-stat-note {
+    font-size: 0.67rem;
+}
+
+.kl-progress-panel {
+    gap: 0.55rem;
+    margin-bottom: 0.65rem;
+    padding: 0.65rem 0.8rem 0.7rem;
+}
+
+.kl-progress-panel-head {
+    gap: 0.4rem;
+}
+
+.kl-progress-panel-title {
+    font-size: 0.92rem;
+}
+
+.kl-progress-panel-head .kl-hint {
+    margin-top: 0.05rem;
+    font-size: 0.72rem;
+}
+
+.kl-heat {
+    gap: 5px;
+}
+
+.kl-heat-days,
+.kl-heat-months,
+.kl-heat-grid {
+    gap: 2px;
+}
+
+.kl-heat-inner {
+    gap: 4px;
+}
+
+.kl-heat-legend {
+    font-size: 0.66rem;
+}
+
+.kl-progress-session {
+    gap: 0.35rem 0.75rem;
+    padding: 0.48rem 0;
+}
+
+.kl-progress-session:first-child {
+    padding-top: 0.1rem;
+}
+
+.kl-progress-session-deck {
+    font-size: 0.84rem;
+}
+
+.kl-progress-session-time {
+    font-size: 0.7rem;
+}
+
+.kl-progress-session-metrics {
+    gap: 0.25rem 0.7rem;
+    font-size: 0.72rem;
+}
+
+.kl-progress-empty {
+    gap: 0.3rem;
+    padding: 0.9rem 0.8rem;
+}
+
+/* ---------- MISTAKE BOOK ---------- */
+
+.kl-mistakes-view.kl-view {
+    padding: 10px 0 14px;
+}
+
+.kl-mistakes-header {
+    gap: 0.3rem;
+    margin-bottom: 0.6rem;
+}
+
+.kl-mistakes-body {
+    gap: 0.5rem;
+}
+
+.kl-mistakes-results {
+    gap: 0.45rem;
+}
+
+/* ---------- PROFILE MODAL ---------- */
+
+.kl-profile-backdrop {
+    padding: clamp(24px, 7vh, 72px) 16px 16px;
+}
+
+.kl-profile-modal {
+    gap: 0.6rem;
+    width: min(420px, 100%);
+    padding: 0.85rem 1rem 0.95rem;
+    border-radius: 13px;
+}
+
+.kl-profile-modal-head {
+    gap: 0.55rem;
+}
+
+.kl-profile-modal-title {
+    font-size: 1.1rem;
+}
+
+.kl-profile-modal-lead {
+    font-size: 0.78rem;
+    line-height: 1.45;
+}
+
+.kl-profile-list {
+    gap: 4px;
+}
+
+.kl-profile-row {
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 9px;
+}
+
+.kl-profile-avatar {
+    width: 27px;
+    height: 27px;
+    font-size: 0.78rem;
+}
+
+.kl-profile-row-name {
+    font-size: 0.84rem;
+}
+
+.kl-profile-row-meta {
+    font-size: 0.68rem;
+}
+
+.kl-profile-row-badge {
+    padding: 2px 6px;
+    font-size: 0.64rem;
+}
+
+.kl-profile-form,
+.kl-profile-google {
+    gap: 0.4rem;
+    padding-top: 0.65rem;
+}
+
+.kl-profile-google-head {
+    gap: 0.5rem;
+}
+
+.kl-profile-google-title {
+    font-size: 0.82rem;
+}
+
+.kl-profile-google-slot {
+    min-height: 36px;
+}
+
+.kl-profile-google-status {
+    font-size: 0.72rem;
+    line-height: 1.4;
+}
+
+.kl-profile-form .kl-label {
+    font-size: 0.74rem;
+}
+
+.kl-profile-form-row .kl-input {
+    padding: 0.4rem 0.6rem;
+    font-size: 0.84rem;
+}
+
+.kl-profile-form-row .kl-input::placeholder {
+    font-size: 0.84rem;
+}
+
+.kl-profile-form-row .kl-btn {
+    padding: 0.42rem 0.7rem;
+    font-size: 0.82rem;
+}
+
+/* ---------- COMMAND PALETTE + THEME PICKER ---------- */
+
+.kl-palette-backdrop {
+    padding: clamp(28px, 8vh, 80px) 16px 16px;
+}
+
+.kl-palette {
+    width: min(600px, 100%);
+    max-height: min(68vh, 500px);
+    border-radius: 13px;
+}
+
+.kl-palette-search {
+    gap: 0.5rem;
+    padding: 0.55rem 0.8rem;
+}
+
+.kl-palette-input,
+.kl-palette-input::placeholder {
+    font-size: 0.9rem;
+}
+
+.kl-palette-list {
+    padding: 0.3rem 0.4rem 0.45rem;
+}
+
+.kl-palette-group + .kl-palette-group {
+    margin-top: 0.15rem;
+}
+
+.kl-palette-group-label {
+    padding: 0.35rem 0.55rem 0.2rem;
+    font-size: 0.63rem;
+}
+
+.kl-palette-option {
+    gap: 0.7rem;
+    padding: 0.34rem 0.55rem;
+}
+
+.kl-palette-option-label {
+    font-size: 0.84rem;
+}
+
+.kl-palette-option-hint {
+    font-size: 0.7rem;
+}
+
+.kl-palette-option-check {
+    width: 14px;
+    height: 14px;
+}
+
+.kl-palette-empty {
+    padding: 1rem 0.8rem;
+    font-size: 0.8rem;
+}
+
+.kl-palette-foot {
+    gap: 0.25rem 0.8rem;
+    padding: 0.4rem 0.8rem;
+    font-size: 0.68rem;
+}
+
+.kl-theme-pop {
+    width: min(330px, calc(100vw - 16px));
+    max-height: min(68vh, 480px);
+    border-radius: 12px;
+}
+
+.kl-theme-pop-head {
+    gap: 0.5rem;
+    padding: 0.55rem 0.7rem 0.4rem 0.8rem;
+}
+
+.kl-theme-pop-title {
+    font-size: 0.78rem;
+}
+
+.kl-theme-close {
+    width: 24px;
+    height: 24px;
+}
+
+.kl-theme-pop-body {
+    padding: 0.05rem 0.7rem 0.75rem;
+}
+
+.kl-theme-group + .kl-theme-group {
+    margin-top: 0.6rem;
+}
+
+.kl-theme-group-label {
+    margin: 0.2rem 0 0.35rem;
+    font-size: 0.68rem;
+}
+
+.kl-theme-grid {
+    gap: 6px;
+}
+
+.kl-theme-swatch {
+    gap: 3px;
+    padding: 3px;
+    border-radius: 9px;
+}
+
+.kl-swatch-preview {
+    height: 44px;
+    border-radius: 7px;
+}
+
+.kl-swatch-bar {
+    height: 11px;
+}
+
+.kl-swatch-accent {
+    top: 17px;
+    left: 6px;
+    width: 18px;
+    height: 4px;
+}
+
+.kl-swatch-glyph {
+    left: 6px;
+    bottom: 5px;
+    font-size: 13px;
+}
+
+.kl-swatch-text {
+    top: 19px;
+    right: 6px;
+    width: 20px;
+    height: 3px;
+    box-shadow: 0 7px 0 var(--text-muted);
+}
+
+.kl-theme-swatch .kl-swatch-name {
+    padding: 0 1px 1px;
+    font-size: 0.68rem;
+}
+
+/* ---------- responsive tweaks for the compact pass ---------- */
+
+@media (max-width: 920px) {
+    .kl-config-view .kl-config-panel {
+        padding: 0.5rem 0.65rem 0.55rem;
+    }
+
+    .kl-config-view .kl-row {
+        padding: 0.28rem 0;
+    }
+}
+
+@media (max-width: 700px) {
+    .kl-palette-backdrop {
+        padding: 12px 10px;
+    }
+
+    .kl-palette {
+        max-height: calc(100dvh - 24px);
+    }
+
+    .tt-tool {
+        width: 32px;
+        height: 32px;
+    }
+
+    .tt-session-toggle {
+        height: 32px;
+    }
+
+    .tt-tab {
+        padding: 5px 10px;
+    }
+
+    .tt-chip {
+        padding: 3px 8px;
+    }
+
+    .tt-row {
+        gap: 2px 6px;
+    }
+
+    .tt-input-box {
+        min-height: 38px;
+    }
+
+    .kl-summary-actions .kl-btn-lg {
+        flex: 1 1 auto;
     }
 }
