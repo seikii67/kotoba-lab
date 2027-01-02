@@ -1,7 +1,7 @@
 import type { SessionConfig, SessionSummaryData } from './types';
 import { appendDailyLog, onProfileChange } from './lib/storage';
 import { applyAppearance } from './fork/appearance';
-import { byId, type AppContext, type AppTab, type AppView, type ViewHandle } from './fork/helpers';
+import { byId, initHelpTips, type AppContext, type AppTab, type AppView, type ViewHandle } from './fork/helpers';
 import { mountAnki } from './fork/anki';
 import { mountConfig } from './fork/config';
 import { mountMistakes } from './fork/mistakes';
@@ -150,6 +150,7 @@ function init(): void {
   profileButton = document.querySelector<HTMLButtonElement>('#profile-btn');
   footerThemeButton = document.querySelector<HTMLButtonElement>('#footer-theme-btn');
 
+  initHelpTips();
   initThemePicker();
   initProfileUI();
   initPalette({ go, refresh: refreshCurrentView });

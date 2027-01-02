@@ -10,7 +10,7 @@ import {
   type GoogleIdentity,
   type Profile,
 } from '../lib/storage';
-import { esc, icon, spinner } from './helpers';
+import { esc, helpTip, icon, spinner } from './helpers';
 
 interface GoogleCredentialResponse {
   credential?: string;
@@ -178,29 +178,35 @@ export function initProfileUI(): void {
     <div class="kl-profile-modal-head">
       <div>
         <p class="kl-view-eyebrow">Profiles</p>
-        <h2 class="kl-profile-modal-title" id="profile-modal-title">Your progress</h2>
+        <div class="kl-title-with-help">
+          <h2 class="kl-profile-modal-title" id="profile-modal-title">Your progress</h2>
+          ${helpTip('Profiles', 'Everything stays in this browser. Sign in with Google or a local name to keep a separate history, heatmap and mistake book for each person. Google sign-in creates a profile for that account — progress is not uploaded or synced.', '', 'profile-modal-lead')}
+        </div>
       </div>
       <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn" data-profile-close aria-label="Close profile dialog" title="Close">${icon('x', 16)}</button>
     </div>
-    <p class="kl-profile-modal-lead" id="profile-modal-lead">Everything stays in this browser. Sign in with Google or a local name to keep a separate history, heatmap and mistake book for each person. Google sign-in creates a profile for that account — progress is not uploaded or synced.</p>
     <div class="kl-profile-list" data-profile-list></div>
     <div class="kl-profile-google" data-google-block>
       <div class="kl-profile-google-head">
         <div>
-          <h3 class="kl-profile-google-title">Google account</h3>
-          <p class="kl-hint">Uses your Google account to open a profile in this browser. Progress stays local and nothing is sent to Anki.</p>
+          <div class="kl-panel-title-row">
+            <h3 class="kl-profile-google-title">Google account</h3>
+            ${helpTip('Google account', 'Uses your Google account to open a profile in this browser. Progress stays local and nothing is sent to Anki.')}
+          </div>
         </div>
       </div>
       <div class="kl-profile-google-slot" data-google-slot></div>
       <p class="kl-profile-google-status" data-google-status role="status" aria-live="polite"></p>
     </div>
     <form class="kl-profile-form" data-profile-form novalidate>
-      <label for="profile-name-input" class="kl-label">Or sign in with a name</label>
+      <div class="kl-label-with-help">
+        <label for="profile-name-input" class="kl-label">Or sign in with a name</label>
+        ${helpTip('Local profile', 'A new name creates a fresh local profile. An existing name opens it right away. Guest keeps the history you already have.')}
+      </div>
       <div class="kl-profile-form-row">
         <input id="profile-name-input" class="kl-input" type="text" maxlength="32" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Seki" />
         <button type="submit" class="kl-btn kl-btn-primary">${icon('arrowRight', 14)} Sign in</button>
       </div>
-      <p class="kl-hint">A new name creates a fresh local profile. An existing name opens it right away. Guest keeps the history you already have.</p>
       <p class="kl-profile-error" role="alert" data-profile-error hidden></p>
     </form>
   </div>`;

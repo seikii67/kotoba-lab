@@ -11,8 +11,6 @@ import {
   SIZE_LIMITS,
   SOUND_GROUPS,
   SOUND_IDS,
-  THEME_GROUPS,
-  THEME_IDS,
   WORDS_PER_ROW_AUTO,
   formatRem,
   getAppearance,
@@ -25,7 +23,7 @@ import {
   type OptionGroup,
 } from './appearance';
 import { mountConfigPreview, type ConfigPreviewHandle } from './configPreview';
-import { clamp, esc, icon, type ViewHandle } from './helpers';
+import { clamp, esc, helpTip, icon, type ViewHandle } from './helpers';
 
 type SizeKey = 'main' | 'sub' | 'meaning';
 
@@ -119,8 +117,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       );
     }
 
-    const themeSelect = root.querySelector<HTMLSelectElement>('select[data-change="theme"]');
-    if (themeSelect) themeSelect.value = a.theme;
     const fontSelect = root.querySelector<HTMLSelectElement>('select[data-change="font"]');
     if (fontSelect) fontSelect.value = a.font;
     const soundSelect = root.querySelector<HTMLSelectElement>('select[data-change="sound"]');
@@ -129,8 +125,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
     if (wordsSelect) wordsSelect.value = a.wordsPerRow;
 
     const buttonStates: Record<string, boolean> = {
-      'spacing-normal': !a.tightSpacing,
-      'spacing-tight': a.tightSpacing,
       'input-show': !a.inputBoxHidden,
       'input-hide': a.inputBoxHidden,
       'sound-on': a.soundOn,
@@ -160,13 +154,15 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       const value = row.key === 'main' ? appearance.mainFontSize : row.key === 'sub' ? appearance.subFontSize : appearance.meaningFontSize;
       const text = formatRem(value, row.key);
       return `<div class="kl-row">
-        <label for="${row.id}" class="kl-row-label">${esc(row.label)}</label>
+        <div class="kl-row-label kl-label-with-help">
+          <label for="${row.id}">${esc(row.label)}</label>
+          ${helpTip(row.label, row.hint)}
+        </div>
         <div class="kl-row-body">
           <div class="kl-slider-line">
             <input id="${row.id}" type="range" class="kl-slider kl-config-slider" data-slider="size" data-size-key="${row.key}" min="${row.limits.min}" max="${row.limits.max}" step="${row.limits.step}" value="${value}" style="--pct: ${percent(value, row.limits.min, row.limits.max)}" aria-valuetext="${esc(text)}" />
             <output for="${row.id}" class="kl-slider-value kl-tabular" data-slider-output="${row.key}" aria-live="polite">${esc(text)}</output>
           </div>
-          <p class="kl-hint">${esc(row.hint)}</p>
         </div>
       </div>`;
     }).join('');
@@ -179,9 +175,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       : 'Cumulative misses before a word joins the Mistake Book. Each wrong key adds 1; misses never reset.';
     const rows = appearance.rowCount;
     const rowsText = String(rows);
-
-    const wordSpacingButtons = `<button type="button" class="kl-seg-btn${!appearance.tightSpacing ? ' is-active' : ''}" data-action="spacing-normal" aria-pressed="${!appearance.tightSpacing}">Normal</button>
-      <button type="button" class="kl-seg-btn${appearance.tightSpacing ? ' is-active' : ''}" data-action="spacing-tight" aria-pressed="${appearance.tightSpacing}">No spaces</button>`;
 
     const liveInputButtons = `<button type="button" class="kl-seg-btn${!appearance.inputBoxHidden ? ' is-active' : ''}" data-action="input-show" aria-pressed="${!appearance.inputBoxHidden}">Show</button>
       <button type="button" class="kl-seg-btn${appearance.inputBoxHidden ? ' is-active' : ''}" data-action="input-hide" aria-pressed="${appearance.inputBoxHidden}">Hide</button>`;
@@ -199,8 +192,10 @@ export function mountConfig(root: HTMLElement): ViewHandle {
       <div class="kl-shell kl-view-shell">
         <header class="kl-view-header kl-config-header">
           <p class="kl-view-eyebrow">Config</p>
-          <h1 class="kl-view-title">Typing settings</h1>
-          <p class="kl-view-lead">Saved in this browser and applied to the live typing board.</p>
+          <div class="kl-title-with-help">
+            <h1 class="kl-view-title">Typing settings</h1>
+            ${helpTip('Config', 'Saved in this browser and applied to the live typing board.')}
+          </div>
         </header>
 
         <div class="kl-config-grid">
@@ -208,9 +203,9 @@ export function mountConfig(root: HTMLElement): ViewHandle {
             <div class="kl-config-col">
               <section class="kl-panel kl-config-panel" aria-label="Typing card text">
                 <div class="kl-config-panel-head">
-                  <div>
+                  <div class="kl-panel-title-row">
                     <h2 class="kl-config-panel-title">Typing card text</h2>
-                    <p class="kl-hint kl-config-panel-sub">Changes the typing card only; menus and lists stay normal.</p>
+                    ${helpTip('Typing card text', 'Changes the typing card only; menus and lists stay normal.')}
                   </div>
                   <button type="button" class="kl-btn kl-btn-ghost kl-btn-xs" data-action="reset">${icon('rotateCcw', 12)} Reset to defaults</button>
                 </div>
@@ -221,13 +216,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
                 <h2 class="kl-config-panel-title">Appearance</h2>
                 <div class="kl-config-rows">
                   <div class="kl-row">
-                    <label for="theme-select" class="kl-row-label">Color theme</label>
-                    <div class="kl-row-body">
-                      <select id="theme-select" class="kl-select kl-config-select" data-change="theme">${optionGroups(THEME_GROUPS, appearance.theme)}</select>
-                    </div>
-                  </div>
-
-                  <div class="kl-row">
                     <label for="font-select" class="kl-row-label">Japanese font</label>
                     <div class="kl-row-body">
                       <select id="font-select" class="kl-select kl-config-select" data-change="font">${optionGroups(FONT_GROUPS, appearance.font)}</select>
@@ -235,20 +223,15 @@ export function mountConfig(root: HTMLElement): ViewHandle {
                   </div>
 
                   <div class="kl-row">
-                    <span id="spacing-label" class="kl-row-label">Word spacing</span>
-                    <div class="kl-row-body">
-                      <div class="kl-seg kl-config-seg" role="group" aria-labelledby="spacing-label">${wordSpacingButtons}</div>
+                    <div class="kl-row-label kl-label-with-help">
+                      <label for="row-count">Visible rows</label>
+                      ${helpTip('Visible rows', 'Rows shown around the active word.')}
                     </div>
-                  </div>
-
-                  <div class="kl-row">
-                    <label for="row-count" class="kl-row-label">Visible rows</label>
                     <div class="kl-row-body">
                       <div class="kl-slider-line">
                         <input id="row-count" type="range" class="kl-slider kl-config-slider" data-slider="rows" min="${ROW_LIMITS.min}" max="${ROW_LIMITS.max}" step="1" value="${rows}" style="--pct: ${percent(rows, ROW_LIMITS.min, ROW_LIMITS.max)}" aria-valuetext="${rows} row${rows === 1 ? '' : 's'}" />
                         <output for="row-count" class="kl-slider-value kl-tabular" data-slider-output="rows" aria-live="polite">${rowsText}</output>
                       </div>
-                      <p class="kl-hint">Rows shown around the active word.</p>
                     </div>
                   </div>
 
@@ -282,40 +265,48 @@ export function mountConfig(root: HTMLElement): ViewHandle {
                 <h2 class="kl-config-panel-title">Session &amp; feedback</h2>
                 <div class="kl-config-rows">
                   <div class="kl-row">
-                    <label for="mistake-threshold" class="kl-row-label">Mistake Book threshold</label>
+                    <div class="kl-row-label kl-label-with-help">
+                      <label for="mistake-threshold">Mistake Book threshold</label>
+                      ${helpTip('Mistake Book threshold', thresholdHint)}
+                    </div>
                     <div class="kl-row-body">
                       <div class="kl-threshold-controls">
-                        <input id="mistake-threshold" type="number" class="kl-number-input kl-tabular" data-number="threshold" min="${MISTAKE_THRESHOLD_LIMITS.min}" step="${MISTAKE_THRESHOLD_LIMITS.step}" inputmode="numeric" placeholder="Off" value="${esc(thresholdValue)}"${thresholdOff ? ' disabled' : ''} aria-describedby="mistake-threshold-hint" />
+                        <input id="mistake-threshold" type="number" class="kl-number-input kl-tabular" data-number="threshold" min="${MISTAKE_THRESHOLD_LIMITS.min}" step="${MISTAKE_THRESHOLD_LIMITS.step}" inputmode="numeric" placeholder="Off" value="${esc(thresholdValue)}"${thresholdOff ? ' disabled' : ''} />
                         <label class="kl-check-row"><input type="checkbox" data-check="threshold-off"${thresholdOff ? ' checked' : ''} /><span>None (off)</span></label>
                       </div>
-                      <p id="mistake-threshold-hint" class="kl-hint">${esc(thresholdHint)}</p>
                     </div>
                   </div>
 
                   <div class="kl-row">
-                    <span id="sound-label" class="kl-row-label">Keystroke sound</span>
+                    <div class="kl-row-label kl-label-with-help">
+                      <span id="sound-label">Keystroke sound</span>
+                      ${helpTip('Keystroke sound', 'Short local tone per key; nothing is downloaded.')}
+                    </div>
                     <div class="kl-row-body">
                       <div class="kl-config-sound-row">
                         <div class="kl-seg kl-config-seg" role="group" aria-label="Keystroke sound on or off">${soundButtons}</div>
                         <select id="sound-select" class="kl-select kl-config-select kl-config-sound-select" data-change="sound" aria-label="Keystroke sound">${optionGroups(SOUND_GROUPS, appearance.sound)}</select>
                       </div>
-                      <p class="kl-hint">Short local tone per key; nothing is downloaded.</p>
                     </div>
                   </div>
 
                   <div class="kl-row">
-                    <span id="fail-on-reveal-label" class="kl-row-label">Fail on reveal</span>
+                    <div class="kl-row-label kl-label-with-help">
+                      <span id="fail-on-reveal-label">Fail on reveal</span>
+                      ${helpTip('Fail on reveal', 'Tab or Shift reveals count as 1 miss and keep the word. Also in TYPE → Session.')}
+                    </div>
                     <div class="kl-row-body">
                       <div class="kl-seg kl-config-seg" role="group" aria-labelledby="fail-on-reveal-label">${revealButtons}</div>
-                      <p class="kl-hint">Tab or Shift reveals count as 1 miss and keep the word. Also in TYPE → Session.</p>
                     </div>
                   </div>
 
                   <div class="kl-row">
-                    <span id="autoplay-audio-label" class="kl-row-label">Autoplay audio on correct word</span>
+                    <div class="kl-row-label kl-label-with-help">
+                      <span id="autoplay-audio-label">Autoplay audio on correct word</span>
+                      ${helpTip('Autoplay audio on correct word', "Plays the word's card audio when you complete it; Alt+P always plays. Also in TYPE → Session.")}
+                    </div>
                     <div class="kl-row-body">
                       <div class="kl-seg kl-config-seg" role="group" aria-labelledby="autoplay-audio-label">${autoplayButtons}</div>
-                      <p class="kl-hint">Plays the word's card audio when you complete it; Alt+P always plays. Also in TYPE → Session.</p>
                     </div>
                   </div>
                 </div>
@@ -323,9 +314,9 @@ export function mountConfig(root: HTMLElement): ViewHandle {
             </div>
             <section class="kl-panel kl-config-panel kl-config-preview" aria-label="Typing card board preview">
               <div class="kl-config-panel-head">
-                <div>
+                <div class="kl-panel-title-row">
                   <h2 class="kl-config-panel-title">Preview</h2>
-                  <p class="kl-hint kl-config-preview-note">Live board preview with your settings. Typing here is never saved.</p>
+                  ${helpTip('Preview', 'Live board preview with your settings. Typing here is never saved. Type to try the board; click a word to show its meaning.')}
                 </div>
               </div>
               <div class="kl-config-preview-stage" data-config-preview></div>
@@ -394,12 +385,6 @@ export function mountConfig(root: HTMLElement): ViewHandle {
         appearance = getAppearance();
         render();
         break;
-      case 'spacing-normal':
-        setAppearance({ tightSpacing: false });
-        break;
-      case 'spacing-tight':
-        setAppearance({ tightSpacing: true });
-        break;
       case 'input-show':
         setAppearance({ inputBoxHidden: false });
         break;
@@ -439,10 +424,7 @@ export function mountConfig(root: HTMLElement): ViewHandle {
   }
 
   function handleSelect(change: string, value: string): void {
-    if (change === 'theme') {
-      if (!(THEME_IDS as readonly string[]).includes(value)) return;
-      setAppearance({ theme: value });
-    } else if (change === 'font') {
+    if (change === 'font') {
       if (!(FONT_IDS as readonly string[]).includes(value)) return;
       setAppearance({ font: value });
     } else if (change === 'sound') {

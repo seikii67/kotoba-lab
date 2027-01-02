@@ -1,7 +1,7 @@
 import { readStats, summarizeDesk } from '../lib/history';
 import { loadDailyLog } from '../lib/storage';
 import type { SessionLogEntry } from '../types';
-import { esc, icon, type AppContext, type ViewHandle } from './helpers';
+import { esc, helpTip, icon, type AppContext, type ViewHandle } from './helpers';
 
 const WEEKS = 53;
 const DAYS = WEEKS * 7;
@@ -281,12 +281,11 @@ export function mountProgress(root: HTMLElement, ctx: AppContext): ViewHandle {
       <section class="kl-panel kl-progress-panel" aria-label="Recent sessions">
         <div class="kl-progress-panel-head">
           <div>
-            <h2 class="kl-progress-panel-title">Recent sessions</h2>
-            <p class="kl-hint">${
-              rows.length > RECENT_LIMIT
-                ? `Showing the latest ${RECENT_LIMIT} of ${formatCount(rows.length)} sessions.`
-                : 'Newest first, with how many cards you typed cleanly on the first try.'
-            }</p>
+            <div class="kl-panel-title-row">
+              <h2 class="kl-progress-panel-title">Recent sessions</h2>
+              ${helpTip('Recent sessions', 'Newest first, with how many cards you typed cleanly on the first try.')}
+            </div>
+            ${rows.length > RECENT_LIMIT ? `<p class="kl-hint">Showing the latest ${RECENT_LIMIT} of ${formatCount(rows.length)} sessions.</p>` : ''}
           </div>
         </div>
         ${recentHTML}

@@ -11361,3 +11361,428 @@ body.tt-focus-mode .tt-focus-exit:focus-visible {
         padding-top: 0;
     }
 }
+
+/* ==========================================================================
+   HELP TOOLTIPS + HELP-AWARE HEADINGS
+   ========================================================================== */
+
+.kl-help {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    vertical-align: middle;
+}
+
+.kl-help-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition:
+        color 120ms ease,
+        background-color 120ms ease;
+}
+
+.kl-help-btn .kl-icon {
+    display: block;
+}
+
+@media (hover: hover) {
+    .kl-help-btn:hover {
+        background: var(--accent-soft);
+        color: var(--accent-main);
+    }
+}
+
+.kl-help-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.kl-help-btn.is-open {
+    background: var(--accent-soft);
+    color: var(--accent-main);
+}
+
+.kl-help-tip {
+    position: fixed;
+    z-index: 200;
+    max-width: min(300px, calc(100vw - 16px));
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 9px;
+    background: var(--surface-2);
+    color: var(--text);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    font-size: 0.74rem;
+    font-weight: 450;
+    line-height: 1.45;
+    text-align: left;
+    white-space: normal;
+    pointer-events: none;
+}
+
+.kl-help-tip[hidden] {
+    display: none;
+}
+
+.kl-title-with-help,
+.kl-panel-title-row,
+.kl-label-with-help {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.3rem;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.kl-title-with-help-center {
+    justify-content: center;
+}
+
+.kl-config-preview .kl-config-panel-head > .kl-panel-title-row {
+    align-items: center;
+}
+
+.kl-label-with-help > label,
+.kl-label-with-help > span:first-child {
+    margin-bottom: 0;
+}
+
+/* ==========================================================================
+   CONFIG: compact threshold controls
+   ========================================================================== */
+
+.kl-config-view .kl-number-input {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.kl-config-view .kl-number-input::-webkit-inner-spin-button,
+.kl-config-view .kl-number-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.kl-config-view .kl-threshold-controls {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.45rem;
+}
+
+.kl-config-view .kl-threshold-controls .kl-number-input {
+    width: 3.9rem;
+    padding: 0.26rem 0.35rem;
+    text-align: center;
+    font-size: 0.78rem;
+    line-height: 1.25;
+}
+
+.kl-config-view .kl-threshold-controls .kl-check-row {
+    min-height: 1.7rem;
+    white-space: nowrap;
+}
+
+/* ==========================================================================
+   COMPACT MISTAKE BOOK
+   ========================================================================== */
+
+.kl-mistakes-view.kl-view {
+    padding: 16px 0 20px;
+}
+
+.kl-mistakes-header {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    gap: 0.4rem;
+    margin-bottom: 0.85rem;
+    text-align: left;
+}
+
+.kl-mistakes-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.3rem;
+    min-width: 0;
+}
+
+.kl-mistakes-view .kl-mistakes-title-row .kl-view-title {
+    margin: 0;
+    font-size: clamp(1.25rem, 2vw, 1.55rem);
+    line-height: 1.15;
+}
+
+.kl-mistakes-meta-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.45rem;
+}
+
+.kl-mistakes-summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding: 0;
+    font-size: 0.74rem;
+    color: var(--muted);
+}
+
+.kl-mistakes-stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.34rem;
+    padding: 0.14rem 0.52rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 74%, transparent);
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.kl-mistakes-stat-label {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.kl-mistakes-stat strong {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.kl-mistakes-refresh {
+    width: 1.75rem;
+    height: 1.75rem;
+    min-width: 1.75rem;
+    margin-left: 0;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 74%, transparent);
+    color: var(--muted);
+}
+
+.kl-mistakes-body {
+    gap: 0.65rem;
+}
+
+.kl-mistakes-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.kl-mistakes-controls .kl-mistakes-search-wrap {
+    flex: 1 1 260px;
+    max-width: none;
+    min-width: 0;
+}
+
+.kl-mistakes-search {
+    width: 100%;
+    padding: 0.42rem 0.7rem 0.42rem 2.15rem;
+    font-size: 0.84rem;
+}
+
+.kl-mistakes-search-icon {
+    left: 0.72rem;
+}
+
+.kl-mistakes-view .kl-mistakes-review-btn {
+    --kl-btn-pad-x: 0.78rem;
+    flex: 0 0 auto;
+    gap: 0.35rem;
+    padding: 0.44rem 0.78rem;
+    border-radius: 9px;
+    font-size: 0.8rem;
+}
+
+.kl-mistakes-notices {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.kl-mistakes-view .kl-mistakes-review-note {
+    margin: 0;
+    padding: 0.5rem 0.7rem;
+    border-color: color-mix(in srgb, var(--warn) 35%, var(--line));
+    background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+    color: var(--text);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    cursor: default;
+}
+
+.kl-mistakes-view .kl-mistakes-review-skip {
+    margin: 0;
+    font-size: 0.76rem;
+    line-height: 1.4;
+    color: var(--muted);
+}
+
+.kl-mistakes-results {
+    gap: 0.55rem;
+}
+
+.kl-mistakes-count {
+    margin: 0;
+    font-size: 0.74rem;
+    line-height: 1.4;
+    color: var(--faint);
+}
+
+.kl-mistakes-view .kl-mistakes-list {
+    border-radius: 12px;
+}
+
+.kl-mistake-row {
+    gap: 0.4rem;
+    padding: 0.62rem 0.8rem;
+}
+
+.kl-mistake-main {
+    align-items: flex-start;
+    gap: 0.7rem;
+    min-width: 0;
+}
+
+.kl-mistake-content {
+    gap: 0.1rem;
+}
+
+.kl-mistake-title-line {
+    gap: 0.22rem 0.45rem;
+}
+
+.kl-mistake-prompt {
+    font-size: 1.08rem;
+    line-height: 1.3;
+}
+
+.kl-mistake-reading {
+    font-size: 0.82rem;
+}
+
+.kl-mistake-row .kl-audio-btn {
+    width: 1.55rem;
+    height: 1.55rem;
+    min-width: 1.55rem;
+}
+
+.kl-mistake-row .kl-audio-btn .kl-icon {
+    width: 12px;
+    height: 12px;
+}
+
+.kl-mistake-status.kl-mistake-miss-badge {
+    padding: 0.06rem 0.48rem;
+    border-color: transparent;
+    background: var(--bad-solid);
+    color: var(--bad-ink);
+    font-size: 0.68rem;
+    font-weight: 700;
+    line-height: 1.55;
+    letter-spacing: 0.01em;
+}
+
+.kl-mistake-meaning {
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+
+.kl-mistake-meta {
+    font-size: 0.71rem;
+    line-height: 1.35;
+}
+
+.kl-mistake-stats {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 0.1rem 0.85rem;
+    flex-shrink: 0;
+    align-self: center;
+    min-width: 0;
+    margin: 0;
+    padding-left: 0.85rem;
+    border-left: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    text-align: right;
+}
+
+.kl-mistake-stat dt {
+    font-size: 0.61rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.3;
+    color: var(--faint);
+}
+
+.kl-mistake-stat dd {
+    margin: 0.02rem 0 0;
+    font-size: 0.8rem;
+    font-weight: 650;
+    line-height: 1.3;
+    color: var(--text);
+}
+
+@media (hover: hover) {
+    .kl-mistakes-refresh:hover:not(:disabled) {
+        border-color: var(--line-strong);
+        background: var(--surface-2);
+        color: var(--text);
+    }
+
+    .kl-mistake-row:hover {
+        background: color-mix(in srgb, var(--text) 3%, transparent);
+    }
+}
+
+@media (max-width: 700px) {
+    .kl-mistake-main {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .kl-mistake-stats {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.35rem 0.55rem;
+        width: 100%;
+        padding: 0.45rem 0 0;
+        border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+        border-left: 0;
+        text-align: left;
+    }
+
+    .kl-mistake-stat dd {
+        font-size: 0.78rem;
+    }
+}
+
+@media (max-width: 560px) {
+    .kl-mistake-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .kl-mistakes-controls .kl-mistakes-search-wrap {
+        flex-basis: 100%;
+    }
+
+    .kl-mistakes-view .kl-mistakes-review-btn {
+        width: 100%;
+    }
+}

@@ -49,7 +49,8 @@ export type IconName =
   | 'rotateCcw'
   | 'volume'
   | 'volumeOff'
-  | 'x';
+  | 'x'
+  | 'info';
 
 const ICON_PATHS: Record<IconName, string> = {
   arrowRight: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
@@ -80,6 +81,7 @@ const ICON_PATHS: Record<IconName, string> = {
   volumeOff:
     '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
 };
 
 export function icon(name: IconName, size = 16, extraClass = ''): string {
@@ -88,6 +90,128 @@ export function icon(name: IconName, size = 16, extraClass = ''): string {
 
 export function spinner(size = 14): string {
   return icon('loader', size, 'animate-spin');
+}
+
+let helpTipSeq = 0;
+
+/**
+ * Small info trigger whose help text appears on hover, keyboard focus, or tap.
+ * The description stays in the DOM for assistive tech via aria-describedby.
+ */
+export function helpTip(label: string, text: string, extraClass = '', descriptionId = ''): string {
+  const id = descriptionId || `kl-help-desc-${++helpTipSeq}`;
+  return `<span class="kl-help${extraClass ? ` ${extraClass}` : ''}">
+    <button type="button" class="kl-help-btn" data-help-trigger data-help-text="${esc(text)}" aria-label="${esc(`Help: ${label}`)}" aria-describedby="${esc(id)}">${icon('info', 14)}</button>
+    <span class="kl-sr-only" id="${esc(id)}">${esc(text)}</span>
+  </span>`;
+}
+
+/** Attach the shared hover/focus/tap tooltip used by helpTip() triggers. */
+export function initHelpTips(): void {
+  if (document.getElementById('kl-help-tip')) return;
+  const tip = document.createElement('div');
+  tip.id = 'kl-help-tip';
+  tip.className = 'kl-help-tip';
+  tip.setAttribute('role', 'tooltip');
+  tip.hidden = true;
+  document.body.appendChild(tip);
+
+  let active: HTMLElement | null = null;
+  let pinned: HTMLElement | null = null;
+
+  function triggerFromEvent(event: Event): HTMLElement | null {
+    const target = event.target;
+    return target instanceof Element ? target.closest<HTMLElement>('[data-help-trigger]') : null;
+  }
+
+  function position(trigger: HTMLElement): void {
+    const rect = trigger.getBoundingClientRect();
+    const tipRect = tip.getBoundingClientRect();
+    const gap = 8;
+    const maxLeft = Math.max(gap, window.innerWidth - tipRect.width - gap);
+    let left = rect.left + rect.width / 2 - tipRect.width / 2;
+    left = Math.min(Math.max(gap, left), maxLeft);
+    let top = rect.bottom + gap;
+    if (top + tipRect.height > window.innerHeight - gap) {
+      const above = rect.top - tipRect.height - gap;
+      top = above >= gap ? above : Math.max(gap, window.innerHeight - tipRect.height - gap);
+    }
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  }
+
+  function show(trigger: HTMLElement, pin: boolean): void {
+    const text = trigger.dataset.helpText || '';
+    if (!text) return;
+    if (active && active !== trigger) active.classList.remove('is-open');
+    active = trigger;
+    if (pin) pinned = trigger;
+    tip.textContent = text;
+    tip.hidden = false;
+    position(trigger);
+    trigger.classList.toggle('is-open', pinned === trigger);
+  }
+
+  function hide(): void {
+    if (active) active.classList.remove('is-open');
+    active = null;
+    pinned = null;
+    tip.hidden = true;
+    tip.textContent = '';
+  }
+
+  document.addEventListener('pointerover', (event) => {
+    if (event.pointerType === 'touch') return;
+    const trigger = triggerFromEvent(event);
+    if (!trigger || pinned) return;
+    if (active !== trigger) show(trigger, false);
+  });
+
+  document.addEventListener('pointerout', (event) => {
+    if (event.pointerType === 'touch') return;
+    const trigger = triggerFromEvent(event);
+    if (!trigger || trigger !== active || pinned === trigger) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && trigger.contains(next)) return;
+    hide();
+  });
+
+  document.addEventListener('focusin', (event) => {
+    const trigger = triggerFromEvent(event);
+    if (!trigger) return;
+    if (pinned && pinned !== trigger) pinned = null;
+    show(trigger, pinned === trigger);
+  });
+
+  document.addEventListener('focusout', (event) => {
+    const trigger = triggerFromEvent(event);
+    if (!trigger || trigger !== active || pinned === trigger) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && trigger.contains(next)) return;
+    hide();
+  });
+
+  document.addEventListener('click', (event) => {
+    const trigger = triggerFromEvent(event);
+    if (!trigger) return;
+    if (pinned === trigger) hide();
+    else show(trigger, true);
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    const trigger = triggerFromEvent(event);
+    if (!trigger && active) hide();
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !active) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    hide();
+  });
+
+  window.addEventListener('scroll', hide, true);
+  window.addEventListener('resize', hide);
 }
 
 export function byId<T extends HTMLElement = HTMLElement>(root: ParentNode, id: string): T {

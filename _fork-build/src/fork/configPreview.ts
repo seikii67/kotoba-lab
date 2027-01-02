@@ -98,11 +98,6 @@ export function mountConfigPreview(container: HTMLElement, initial: AppearanceSe
   boardEl.className = 'tt-board kl-config-preview-board';
   boardEl.innerHTML = `
     <div class="tt-grid"></div>
-    <div class="tt-hint-row" aria-hidden="true">
-      <span class="tt-hint"><kbd class="tt-key">Type</kbd> TRY THE BOARD</span>
-      <span class="tt-hint-dot">•</span>
-      <span class="tt-hint"><kbd class="tt-key">Click</kbd> SHOW MEANING</span>
-    </div>
     <div class="tt-input-wrap">
       <div class="tt-input-box">
         <span class="tt-input-placeholder">Type active word…</span>

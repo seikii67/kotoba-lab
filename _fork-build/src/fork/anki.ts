@@ -17,7 +17,7 @@ import {
 import { pickEvenly } from '../lib/session';
 import { loadFullPrefs, loadSavedMappings, saveMapping, updatePrefs } from '../lib/storage';
 import { MOCK_DECK_NAME } from '../data/mockDeck';
-import { esc, errorMessage, icon, spinner, type ViewHandle } from './helpers';
+import { esc, errorMessage, helpTip, icon, spinner, type ViewHandle } from './helpers';
 
 interface ModelMapping {
   modelName: string;
@@ -433,10 +433,12 @@ export function mountAnki(root: HTMLElement): ViewHandle {
           </div>
         </div>
 
-        <span id="pool-label" class="kl-label kl-config-label">Card pool</span>
+        <div class="kl-label kl-config-label kl-label-with-help">
+          <span id="pool-label">Card pool</span>
+          ${helpTip('Card pool', 'Counts are unsuspended cards in the deck. Field mapping previews sample from this pool.')}
+        </div>
         <div class="kl-config-field">
           <div class="kl-seg kl-anki-seg" role="group" aria-labelledby="pool-label">${sourceButtons}</div>
-          <p class="kl-hint">Counts are unsuspended cards in the deck. Field mapping previews sample from this pool.</p>
         </div>`;
     }
 
@@ -452,8 +454,10 @@ export function mountAnki(root: HTMLElement): ViewHandle {
       <div class="kl-shell kl-view-shell">
         <header class="kl-view-header kl-view-header-wide">
           <p class="kl-view-eyebrow">Anki</p>
-          <h1 class="kl-view-title">Deck &amp; fields</h1>
-          <p class="kl-view-lead">Connect AnkiConnect, choose the deck, and check the field mapping your sessions use.</p>
+          <div class="kl-title-with-help kl-title-with-help-center">
+            <h1 class="kl-view-title">Deck &amp; fields</h1>
+            ${helpTip('Deck & fields', 'Connect AnkiConnect, choose the deck, and check the field mapping your sessions use.')}
+          </div>
         </header>
 
         <div class="kl-anki-grid">
@@ -472,15 +476,19 @@ export function mountAnki(root: HTMLElement): ViewHandle {
 
           <aside class="kl-anki-aside">
             <section class="kl-panel kl-config-panel" aria-label="Typing settings">
-              <h2 class="kl-config-panel-title">Next step</h2>
-              <p class="kl-hint kl-desk-note">Card text sizes, Mistake Book threshold, font, theme and sounds live in Config (open Search with Ctrl+K). Pick your session pool, order and card count in the Session panel on the Type board.</p>
+              <div class="kl-panel-title-row">
+                <h2 class="kl-config-panel-title">Next step</h2>
+                ${helpTip('Next step', 'Card text sizes, Mistake Book threshold, font and sounds live in Config. Pick the theme from the footer theme picker or Search (Ctrl+K). Set your session pool, order and card count in the Session panel on the Type board.')}
+              </div>
             </section>
           </aside>
         </div>
 
         <section class="kl-panel kl-config-panel kl-anki-mapping" aria-label="Field mapping">
-          <h2 class="kl-config-panel-title">Field mapping</h2>
-          <p class="kl-anki-mapping-lead">${esc(mappingDescription)}</p>
+          <div class="kl-panel-title-row">
+            <h2 class="kl-config-panel-title">Field mapping</h2>
+            ${helpTip('Field mapping', mappingDescription)}
+          </div>
           <div class="kl-anki-mapping-body">${renderMappingBody()}</div>
         </section>
       </div>

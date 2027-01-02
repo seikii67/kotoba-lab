@@ -9,7 +9,7 @@ import {
 import { loadFullPrefs } from '../lib/storage';
 import { filterDrillCardsForBackend } from '../lib/session';
 import { jishoUrl } from '../lib/jisho';
-import { esc, errorMessage, icon, spinner, type AppContext, type ViewHandle } from './helpers';
+import { esc, errorMessage, helpTip, icon, spinner, type AppContext, type ViewHandle } from './helpers';
 import { requestMistakePool } from './type';
 
 function relativeDay(timestamp: number | null, now: number): string {
@@ -78,35 +78,37 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
     const usableCount = filterDrillCardsForBackend(loadFullPrefs().backend, mistakeRows).length;
     const lead =
       threshold === null
-        ? 'The Mistake Book is off: threshold is set to <strong class="kl-strong">None</strong>, so no words are collected. Nothing here writes to Anki — review book words in the live typing board instead.'
-        : `Words join the Book once their cumulative misses reach <strong class="kl-strong">${threshold}</strong>. Nothing here writes to Anki — review book words in the live typing board instead.`;
+        ? 'The Mistake Book is off: threshold is set to None, so no words are collected.'
+        : `Words join the Book once their cumulative misses reach ${threshold}.`;
     const legend =
       threshold === null
         ? 'Each wrong key still adds a miss, but no words join the Book while the threshold is None. Turn it back on in Config or the Session panel.'
         : `Each wrong key adds 1 miss. Misses are cumulative, so the Book keeps what needs work. Change the threshold in Config — currently ${missLabel(threshold)}.`;
+    const help = `${lead} ${legend} Nothing here writes to Anki — review book words in the live typing board instead. Review in typing board loads every usable Book word into the live typing board in endless cycles.`;
     return `<div class="kl-mistakes-header">
-      <div class="kl-mistakes-heading">
+      <div class="kl-mistakes-title-row">
         <h1 class="kl-view-title">Mistake book</h1>
-        <p class="kl-mistakes-lead">${lead}</p>
-        <p class="kl-mistakes-legend">${esc(legend)}</p>
+        ${helpTip('Mistake Book', help)}
       </div>
-      <div class="kl-mistakes-summary">
-        <span>${stats.length} tracked</span>
-        <span class="kl-mistakes-dot" aria-hidden="true">·</span>
-        <span>${mistakeRows.length} in the Book</span>
-        <span class="kl-mistakes-dot" aria-hidden="true">·</span>
-        <span>${usableCount} usable</span>
+      <div class="kl-mistakes-meta-row">
+        <div class="kl-mistakes-summary" aria-label="Mistake Book summary">
+          <span class="kl-mistakes-stat"><span class="kl-mistakes-stat-label">Tracked</span><strong class="kl-tabular">${stats.length}</strong></span>
+          <span class="kl-mistakes-stat"><span class="kl-mistakes-stat-label">In Book</span><strong class="kl-tabular">${mistakeRows.length}</strong></span>
+          <span class="kl-mistakes-stat"><span class="kl-mistakes-stat-label">Usable</span><strong class="kl-tabular">${usableCount}</strong></span>
+        </div>
         <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn kl-mistakes-refresh" data-action="refresh" aria-label="Refresh history" title="Refresh history">${icon('refresh', 14, loading ? 'animate-spin' : '')}</button>
       </div>
     </div>`;
   }
 
   function controlsHTML(): string {
+    const usableCount = filterDrillCardsForBackend(loadFullPrefs().backend, mistakeRows).length;
     return `<div class="kl-mistakes-controls">
       <div class="kl-mistakes-search-wrap">
         ${icon('search', 15, 'kl-mistakes-search-icon')}
         <input type="search" class="kl-search kl-mistakes-search" data-search value="${esc(query)}" placeholder="Search Mistake Book word, reading, meaning or deck" aria-label="Search Mistake Book" autocomplete="off" />
       </div>
+      <button type="button" class="kl-btn kl-btn-primary kl-mistakes-review-btn" data-action="review" ${usableCount === 0 ? 'disabled' : ''}>${icon('arrowRight', 15)} Review in typing board (${usableCount})</button>
     </div>`;
   }
 
@@ -125,7 +127,7 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
             <a href="${esc(jisho)}" target="_blank" rel="noopener noreferrer" class="kl-jisho-link font-jp kl-mistake-prompt" title="Open ${esc(stat.prompt)} on Jisho in a new tab">${esc(stat.prompt)}${icon('externalLink', 12, 'kl-jisho-icon')}</a>
             <span class="font-jp-sans kl-mistake-reading">${esc(stat.reading)}</span>
             <button type="button" class="kl-btn kl-btn-ghost kl-icon-btn kl-audio-btn" data-action="play-audio" data-id="${stat.cardId}" aria-label="Play audio for ${esc(stat.prompt)}" title="Play word audio">${icon('play', 13)}</button>
-            <span class="kl-mistake-status kl-tone-bad" title="${esc(statusTitle)}">${esc(missLabel(stat.misses))}</span>
+            <span class="kl-mistake-status kl-tone-bad kl-mistake-miss-badge" title="${esc(statusTitle)}">${esc(missLabel(stat.misses))}</span>
           </div>
           ${meaning}
           <p class="kl-mistake-meta">${esc(stat.deckName)} · last miss ${esc(lastMiss)}${stat.lastAttemptAt ? ` · last attempt ${esc(relativeDay(stat.lastAttemptAt, now))}` : ''}</p>
@@ -159,23 +161,19 @@ export function mountMistakes(root: HTMLElement, ctx: AppContext): ViewHandle {
         `${skippedDemo} demo-deck row${skippedDemo === 1 ? '' : 's'} skipped while Anki is the backend. `,
       )}</p>`;
     }
-
-    const reviewBar = `<div class="kl-mistakes-reviewbar">
-      <button type="button" class="kl-btn kl-btn-primary" data-action="review" ${usableCount === 0 ? 'disabled' : ''} title="Load the Mistake Book words into the live typing board">${icon('arrowRight', 15)} Review Mistake Book in typing board (${usableCount})</button>
-      <div class="kl-mistakes-review-copy">${reviewNote || 'Loads every usable Book word into the live typing board in endless cycles.'}</div>
-    </div>`;
+    const noticeHTML = reviewNote ? `<div class="kl-mistakes-notices">${reviewNote}</div>` : '';
 
     if (filtered.length === 0) {
       const label = query.trim()
         ? `No Mistake Book words match “${query.trim()}”.`
         : 'No Mistake Book words match.';
-      return `${reviewBar}<div class="kl-mistakes-empty-filter">
+      return `${noticeHTML}<div class="kl-mistakes-empty-filter">
         <p>${esc(label)}</p>
         <button type="button" class="kl-btn kl-btn-xs" data-action="clear-filters">Clear filters</button>
       </div>`;
     }
 
-    return `${reviewBar}
+    return `${noticeHTML}
       <p class="kl-mistakes-count">Showing ${filtered.length} of ${mistakeRows.length} Book word${mistakeRows.length === 1 ? '' : 's'} · sorted by misses</p>
       <ul class="kl-panel kl-mistakes-list">${filtered.map(rowHTML).join('')}</ul>`;
   }
